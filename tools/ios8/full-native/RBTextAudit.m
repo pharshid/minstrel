@@ -2,6 +2,8 @@
 #import "RBArchiveService.h"
 #import <libxml/parser.h>
 #import <libxml/tree.h>
+#import <CommonCrypto/CommonDigest.h>
+#import <sys/stat.h>
 #import <DTCoreText/DTHTMLAttributedStringBuilder.h>
 #import <DTCoreText/DTCoreTextConstants.h>
 
@@ -109,25 +111,147 @@ static xmlDocPtr RBXML(NSData *data) {
     if(!data.length||data.length>4*1024*1024)return NULL;
     return xmlReadMemory(data.bytes,(int)data.length,NULL,NULL,XML_PARSE_NONET|XML_PARSE_NOERROR|XML_PARSE_NOWARNING);
 }
+// Source identity changes on ordinary replacement/edit. The cache is not
+// a substitute for authenticating a maliciously modified source archive.
+static NSString *RBIdentity(NSString *path) {
+    struct stat s;
+    if(stat(path.fileSystemRepresentation,&s)!=0||!S_ISREG(s.st_mode))return nil;
+    return [NSString stringWithFormat:@"v1:%llu:%llu:%lld:%lld:%ld",
+        (unsigned long long)s.st_dev,(unsigned long long)s.st_ino,(long long)s.st_size,
+        (long long)s.st_mtimespec.tv_sec,s.st_mtimespec.tv_nsec];
+}
+static BOOL RBSafeCachedMember(NSString *name) {
+    if(![name isKindOfClass:[NSString class]]||!name.length||name.length>4096||[name hasPrefix:@"/"]||[name containsString:@"\\"]||[name containsString:@":"])return NO;
+    for(NSString *part in [name componentsSeparatedByString:@"/"])if(!part.length||[part isEqual:@"."]||[part isEqual:@".."])return NO;
+    return YES;
+}
+static NSString *RBDigest(NSString *file,NSUInteger maximum) {
+    struct stat s;
+    if(lstat(file.fileSystemRepresentation,&s)!=0||!S_ISREG(s.st_mode)||s.st_size<0||(uint64_t)s.st_size>maximum)return nil;
+    NSInputStream *stream=[NSInputStream inputStreamWithFileAtPath:file];[stream open];
+    CC_SHA256_CTX ctx;CC_SHA256_Init(&ctx);
+    uint8_t bytes[16384],digest[CC_SHA256_DIGEST_LENGTH];uint64_t total=0;
+    NSInteger n=0;
+    while((n=[stream read:bytes maxLength:sizeof(bytes)])>0){
+        total+=(uint64_t)n;if(total>maximum){n=-1;break;}
+        CC_SHA256_Update(&ctx,bytes,(CC_LONG)n);
+    }
+    [stream close];
+    if(n<0||total!=(uint64_t)s.st_size)return nil;
+    CC_SHA256_Final(digest,&ctx);
+    NSMutableString *hex=[NSMutableString stringWithCapacity:2*sizeof(digest)];
+    for(NSUInteger i=0;i<sizeof(digest);i++)[hex appendFormat:@"%02x",digest[i]];
+    return hex;
+}
 @interface RBTextAudit ()
 @property(nonatomic,readwrite) NSString *cache;
 @property(nonatomic,readwrite) NSString *bookPath;
+@property(nonatomic,readwrite) NSString *publicationIdentity;
+@property(nonatomic,readwrite) BOOL structureCacheHit;
+@property(nonatomic,readwrite) BOOL indexCacheHit;
+@property(nonatomic,readwrite) BOOL audioCacheHit;
+@property(nonatomic,strong) NSSet *audioMembers;
 @property(nonatomic,readwrite) NSArray *chapterPaths;
 @property(nonatomic,readwrite) NSDictionary *cuesByChapter;
 @property(nonatomic,strong) RBArchiveService *archive;
 @property(nonatomic,readwrite) NSString *activeAudio;
 @end
 @implementation RBTextAudit
+- (BOOL)adoptIndex:(NSDictionary *)index members:(NSSet *)members {
+    if(![index isKindOfClass:[NSDictionary class]])return NO;
+    NSArray *chapters=index[@"chapters"];NSDictionary *cues=index[@"cues"];
+    if(![chapters isKindOfClass:[NSArray class]]||!chapters.count||chapters.count>20000||
+        ![cues isKindOfClass:[NSDictionary class]]||chapters.count!=cues.count)return NO;
+    NSMutableSet *audio=[NSMutableSet set],*seen=[NSMutableSet set];NSUInteger count=0;
+    for(NSString *chapter in chapters){
+        if(!RBSafeCachedMember(chapter)||![members containsObject:chapter]||[seen containsObject:chapter])return NO;
+        [seen addObject:chapter];
+        NSArray *list=cues[chapter];
+        if(![list isKindOfClass:[NSArray class]]||!list.count||list.count>100000-count)return NO;
+        count+=list.count;
+        for(NSDictionary *cue in list){
+            if(![cue isKindOfClass:[NSDictionary class]])return NO;
+            NSString *fragment=cue[@"fragment"],*resource=cue[@"audio"];
+            NSNumber *begin=cue[@"begin"],*end=cue[@"end"];
+            if(![fragment isKindOfClass:[NSString class]]||!fragment.length||
+                !RBSafeCachedMember(resource)||![resource.pathExtension.lowercaseString isEqual:@"m4a"]||
+                ![begin isKindOfClass:[NSNumber class]]||![end isKindOfClass:[NSNumber class]]||
+                !isfinite(begin.doubleValue)||!isfinite(end.doubleValue)||begin.doubleValue<0||end.doubleValue<=begin.doubleValue)return NO;
+            [audio addObject:resource];
+        }
+    }
+    self.chapterPaths=[chapters copy];self.cuesByChapter=[cues copy];self.audioMembers=audio;
+    return YES;
+}
+- (BOOL)restoreIndexWithStructure:(NSString *)structure members:(NSSet *)members {
+    NSString *path=[self.cache stringByAppendingPathComponent:@".publication-index-v1.plist"];
+    NSString *receiptPath=[self.cache stringByAppendingPathComponent:@".publication-index-receipt-v1.plist"];
+    NSDictionary *receipt=[NSDictionary dictionaryWithContentsOfFile:receiptPath];
+    if(![receipt[@"identity"] isEqual:self.publicationIdentity]||![receipt[@"structure"] isEqual:structure])return NO;
+    NSString *digest=RBDigest(path,8*1024*1024);
+    if(!digest||![digest isEqual:receipt[@"digest"]])return NO;
+    NSData *data=[NSData dataWithContentsOfFile:path];
+    id index=data?[NSPropertyListSerialization propertyListWithData:data options:NSPropertyListImmutable format:NULL error:nil]:nil;
+    return [self adoptIndex:index members:members];
+}
+- (void)commitIndexWithStructure:(NSString *)structure {
+    if(!structure)return;
+    NSString *path=[self.cache stringByAppendingPathComponent:@".publication-index-v1.plist"];
+    NSString *receiptPath=[self.cache stringByAppendingPathComponent:@".publication-index-receipt-v1.plist"];
+    NSData *data=[NSPropertyListSerialization dataWithPropertyList:@{@"chapters":self.chapterPaths,@"cues":self.cuesByChapter} format:NSPropertyListBinaryFormat_v1_0 options:0 error:nil];
+    if(!data||data.length>8*1024*1024||![data writeToFile:path options:NSDataWritingAtomic error:nil])return;
+    NSString *digest=RBDigest(path,8*1024*1024);
+    if(digest)[@{@"identity":self.publicationIdentity,@"structure":structure,@"digest":digest} writeToFile:receiptPath atomically:YES];
+}
 - (BOOL)prepare:(NSError **)error {
     // Intentionally scoped to the user's already copied, known Moby-Dick fixture.
     self.bookPath=@"/var/mobile/Media/Downloads/Moby-Dick (Frank Muller, read-along).epub";
     self.archive=[RBArchiveService new];
     self.cache=[[NSSearchPathForDirectoriesInDomains(NSCachesDirectory,NSUserDomainMask,YES) firstObject] stringByAppendingPathComponent:@"NativeTextPrototype"];
     NSFileManager *fm=[NSFileManager defaultManager];
-    if([fm fileExistsAtPath:self.cache]&&![fm removeItemAtPath:self.cache error:error])return NO;
-    NSArray *members=[self.archive extractArchive:self.bookPath intoFolder:self.cache mode:@"allStructure" options:@{@"extensions":@[@".xml",@".opf",@".ncx",@".xhtml",@".html",@".smil",@".css",@".jpg",@".jpeg",@".png",@".gif",@".svg"]} error:error];
-    if(!members)return NO;
+    self.publicationIdentity=RBIdentity(self.bookPath);
+    if(!self.publicationIdentity)return RBFail(error,@"Book file is missing");
+    // All cached resources belong to this experiment's own Caches directory.
+    NSString *marker=[self.cache stringByAppendingPathComponent:@".structure-v1.plist"];
+    NSDictionary *saved=[NSDictionary dictionaryWithContentsOfFile:marker];
+    NSDictionary *digests=saved[@"digests"];
+    NSArray *members=nil;
+    self.structureCacheHit=NO;self.indexCacheHit=NO;self.audioCacheHit=NO;self.activeAudio=nil;
+    if([saved[@"identity"] isEqual:self.publicationIdentity]&&[digests isKindOfClass:[NSDictionary class]]&&digests.count>0&&digests.count<=20000){
+        BOOL valid=YES;
+        for(NSString *member in digests){
+            @autoreleasepool {
+                if(!RBSafeCachedMember(member)||![[digests objectForKey:member] isKindOfClass:[NSString class]]){valid=NO;break;}
+                NSString *path=[self.cache stringByAppendingPathComponent:member];
+                NSString *hash=RBDigest(path,256*1024*1024);
+                if(![hash isEqual:digests[member]]){valid=NO;break;}
+            }
+        }
+        if(valid){members=[digests.allKeys sortedArrayUsingSelector:@selector(compare:)];self.structureCacheHit=YES;}
+    }
+    if(!members){
+        if([fm fileExistsAtPath:self.cache]&&![fm removeItemAtPath:self.cache error:error])return NO;
+        members=[self.archive extractArchive:self.bookPath intoFolder:self.cache mode:@"allStructure" options:@{@"extensions":@[@".xml",@".opf",@".ncx",@".xhtml",@".html",@".smil",@".css",@".jpg",@".jpeg",@".png",@".gif",@".svg"]} error:error];
+        if(!members)return NO;
+        NSMutableDictionary *verified=[NSMutableDictionary dictionary];
+        BOOL valid=YES;
+        for(NSString *member in members){
+            @autoreleasepool {
+                NSString *hash=RBDigest([self.cache stringByAppendingPathComponent:member],256*1024*1024);
+                if(!RBSafeCachedMember(member)||!hash){valid=NO;break;}
+                verified[member]=hash;
+            }
+        }
+        if(!valid||![self.publicationIdentity isEqual:RBIdentity(self.bookPath)])return RBFail(error,@"Book changed or cached resource validation failed");
+        // Atomic marker written last; no partially extracted cache is reusable.
+        if(![@{@"identity":self.publicationIdentity,@"digests":verified} writeToFile:marker atomically:YES])
+            return RBFail(error,@"Could not commit structure cache");
+    }
     NSSet *memberSet=[NSSet setWithArray:members];
+    NSString *structure=RBDigest(marker,8*1024*1024);
+    if(self.structureCacheHit&&[self restoreIndexWithStructure:structure members:memberSet]){
+        self.indexCacheHit=YES;return YES;
+    }
     // Parse the package spine, not alphabetic ZIP member order.
     xmlDocPtr container=RBXML([NSData dataWithContentsOfFile:[self.cache stringByAppendingPathComponent:@"META-INF/container.xml"]]);
     if(!container)return RBFail(error,@"Invalid container.xml");
@@ -188,7 +312,8 @@ static xmlDocPtr RBXML(NSData *data) {
         if(path&&cues[path]&&![chapters containsObject:path])[chapters addObject:path];
     }
     if(chapters.count!=cues.count)return RBFail(error,@"A synchronized chapter is missing from the package spine");
-    self.chapterPaths=chapters;self.cuesByChapter=cues;
+    if(![self adoptIndex:@{@"chapters":chapters,@"cues":cues} members:memberSet])return RBFail(error,@"Invalid or unsupported publication timeline");
+    [self commitIndexWithStructure:structure];
     return YES;
 }
 - (NSDictionary *)renderChapter:(NSString *)chapter error:(NSError **)error {
@@ -275,12 +400,35 @@ static xmlDocPtr RBXML(NSData *data) {
 }
 
 - (NSString *)extractAudio:(NSString *)member error:(NSError **)error {
-    if(![member.pathExtension.lowercaseString isEqual:@"m4a"]){RBFail(error,@"Unsupported audio format");return nil;}
+    if(![self.audioMembers containsObject:member]||!RBSafeCachedMember(member)){RBFail(error,@"Unknown audio resource");return nil;}
+    if(![self.publicationIdentity isEqual:RBIdentity(self.bookPath)]){RBFail(error,@"Book changed while open");return nil;}
+    NSFileManager *fm=[NSFileManager defaultManager];
     NSString *path=[self.cache stringByAppendingPathComponent:member];
-    if([path isEqual:self.activeAudio]&&[[NSFileManager defaultManager] fileExistsAtPath:path])return path;
-    if(self.activeAudio)[[NSFileManager defaultManager] removeItemAtPath:self.activeAudio error:nil];
+    NSString *marker=[self.cache stringByAppendingPathComponent:@".audio-v1.plist"];
+    self.audioCacheHit=NO;
+    if([path isEqual:self.activeAudio]&&[fm fileExistsAtPath:path]){self.audioCacheHit=YES;return path;}
+    NSDictionary *saved=[NSDictionary dictionaryWithContentsOfFile:marker];
+    if([saved[@"identity"] isEqual:self.publicationIdentity]&&[saved[@"member"] isEqual:member]){
+        NSString *digest=RBDigest(path,256*1024*1024);
+        if(digest&&[digest isEqual:saved[@"digest"]]){
+            self.activeAudio=path;self.audioCacheHit=YES;return path;
+        }
+    }
+    // Remove only audio resources in our dedicated cache, including orphaned
+    // audio left if the process died before committing its marker.
+    [fm removeItemAtPath:marker error:nil];
+    NSMutableArray *stale=[NSMutableArray array];
+    for(NSString *entry in [fm enumeratorAtPath:self.cache]){
+        if(RBSafeCachedMember(entry)&&[entry.pathExtension.lowercaseString isEqual:@"m4a"])[stale addObject:entry];
+    }
+    for(NSString *entry in stale)if(![fm removeItemAtPath:[self.cache stringByAppendingPathComponent:entry] error:error])return nil;
     self.activeAudio=nil;
     if(![self.archive extractArchive:self.bookPath intoFolder:self.cache mode:@"selected" options:@{@"entries":@[member]} error:error])return nil;
+    NSString *digest=RBDigest(path,256*1024*1024);
+    if(!digest||![self.publicationIdentity isEqual:RBIdentity(self.bookPath)]||![@{@"identity":self.publicationIdentity,@"member":member,@"digest":digest} writeToFile:marker atomically:YES]){
+        [fm removeItemAtPath:path error:nil];
+        RBFail(error,@"Audio cache validation or commit failed");return nil;
+    }
     self.activeAudio=path;
     return path;
 }

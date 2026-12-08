@@ -54,7 +54,7 @@ static NSError *RBPlaybackError(NSString *text) {
     self.resource=nil;self.cues=nil;self.cueIndex=NSNotFound;
     [self updateState:RBPlaybackIdle];
 }
-- (void)openCues:(NSArray *)cues start:(NSUInteger)index autoplay:(BOOL)autoplay {
+- (void)openCues:(NSArray *)cues start:(NSUInteger)index offset:(double)offset autoplay:(BOOL)autoplay {
     [self stop];
     if(!cues.count||index>=cues.count){[self fail:RBPlaybackError(@"No playable SMIL cues")];return;}
     for(NSDictionary *cue in cues){
@@ -64,7 +64,7 @@ static NSError *RBPlaybackError(NSString *text) {
         }
     }
     self.cues=[cues copy];
-    [self seekToCue:index offset:0 autoplay:autoplay];
+    [self seekToCue:index offset:offset autoplay:autoplay];
 }
 - (void)announceCue {
     if(self.cueIndex<self.cues.count&&self.cueChanged)self.cueChanged(self.cueIndex,self.cues[self.cueIndex]);

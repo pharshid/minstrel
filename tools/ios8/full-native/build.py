@@ -136,11 +136,19 @@ if failed:
 link=[cc,"-target","armv7-apple-ios8.0","-isysroot",str(a.sdk),"-Wl,-no_deduplicate"]
 for framework in ("Foundation","UIKit","CoreGraphics","CoreFoundation","CoreText","ImageIO","QuartzCore","AVFoundation","MediaPlayer","AudioToolbox","CoreMedia","MobileCoreServices","SystemConfiguration","Security","CFNetwork"):
     link+=["-framework",framework]
-link += sorted(str(x[0]) for x in results)+["-lxml2","-lz","-o",str(app/"NativeText")]
+link += sorted(str(x[0]) for x in results)+["-lxml2","-lz","-lsqlite3","-o",str(app/"NativeText")]
 r=sp.run(link,stdout=sp.PIPE,stderr=sp.STDOUT,text=True)
 (build/"link.log").write_text(r.stdout)
+# Some legacy ld64 ARMv7 atom arrangements still crash with deduplication
+# disabled. Retry in deterministic compilation order, retaining unwind data.
+if r.returncode and "Segmentation fault" in r.stdout:
+    first_object=link.index(sorted(str(x[0]) for x in results)[0])
+    retry=link[:first_object]+[str(x[0]) for x in results]+link[first_object+len(results):]
+    r=sp.run(retry,stdout=sp.PIPE,stderr=sp.STDOUT,text=True)
+    (build/"link-retry.log").write_text(r.stdout)
+    print("Legacy ld64 retry (compilation order):",r.returncode,flush=True)
 if r.returncode:print(r.stdout[-10000:]);raise SystemExit("Link failed")
-info={"CFBundleExecutable":"NativeText","CFBundleIdentifier":"local.dev.minstreltext","CFBundleName":"MinstrelText","CFBundleDisplayName":"Minstrel Text","CFBundleVersion":"3","CFBundleShortVersionString":"0.3","CFBundlePackageType":"APPL","MinimumOSVersion":"8.0","UIDeviceFamily":[2],"UIFileSharingEnabled":True,"UISupportedInterfaceOrientations":["UIInterfaceOrientationPortrait","UIInterfaceOrientationPortraitUpsideDown","UIInterfaceOrientationLandscapeLeft","UIInterfaceOrientationLandscapeRight"]}
+info={"CFBundleExecutable":"NativeText","CFBundleIdentifier":"local.dev.minstreltext","CFBundleName":"MinstrelText","CFBundleDisplayName":"Minstrel Text","CFBundleVersion":"4","CFBundleShortVersionString":"0.4","CFBundlePackageType":"APPL","MinimumOSVersion":"8.0","UIDeviceFamily":[2],"UIFileSharingEnabled":True,"UISupportedInterfaceOrientations":["UIInterfaceOrientationPortrait","UIInterfaceOrientationPortraitUpsideDown","UIInterfaceOrientationLandscapeLeft","UIInterfaceOrientationLandscapeRight"]}
 (app/"Info.plist").write_bytes(plistlib.dumps(info))
 sp.run([str(a.signer),"-S","-Hsha1",str(app/"NativeText")],check=True)
 ipa=build/"MinstrelText.ipa"

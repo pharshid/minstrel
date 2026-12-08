@@ -226,3 +226,115 @@ by broader EPUB conformance and playback quality tests.
 
 Minstrel Text 0.3 is installed separately. The original book and other
 reader apps remain untouched; normal launch was requested after testing.
+
+## Milestone 0.4: native pagination, durable positions and reusable publication cache
+
+The reader now has a line-based RBPageMap built from the actual
+DTCoreText layout geometry. The scroll view acts as a line-aligned
+page viewport; page controls and horizontal swipe gestures navigate
+its ranges. The following page's partial lines are masked and the
+last page is padded when necessary. An oversized line/attachment
+uses continuous scrolling instead. Narration follows the current
+cue's first page; manual page navigation pauses audio. A cue that
+spans several pages is not yet timed at sub-cue granularity.
+
+RBReadingStore uses SQLite 3 with explicit transactions and synchronous
+FULL commits. Reading positions store a UTF-16 text anchor independently
+of the narration chapter, resource, cue ID/index and elapsed cue offset.
+The current renderer version and source identity scope the stored
+position. Page numbers are computed, not persisted. Positions are saved
+on page navigation, pause, chapter changes, background notification and
+every ten seconds during playback. Ordinary startup restores without
+autoplay. Tests use an isolated SQLite database. This is not yet a
+general multi-publication library or migration of the old WebView
+reader's saved positions.
+
+RBTextAudit now caches document resources, a binary publication index
+and at most one audio resource. SHA-256 receipts cover cached files
+and index data, tied to the source file's size/inode/device/mtime identity
+and the structure manifest. Cache records are atomically written after
+successful extraction/validation. Missing files trigger reconstruction;
+a bad index can be reparsed from valid resources. Cache reuse assumes
+a trusted source publication, not an adversarial filesystem; source
+identity is not a full EPUB content hash. No additional full EPUB copy
+is made.
+
+### Physical iPad results
+
+| Test | Result |
+|---|---|
+| Chapter 1 page map | 8 pages, 218 native layout lines, full range coverage |
+| Forward/backward turns and final page viewport | Pass |
+| Text-anchor mapping at a shorter viewport height | Pass |
+| SQLite write and process-relaunch restoration | Pass |
+| Restored position | Chapter 1 cue 12, 0.25 s into cue, text offset 3141 |
+| Structure/index/audio reuse after restart | Pass |
+| Missing stylesheet recovery | Pass; cache rebuilt from source |
+| Cached SMIL timeline vs independently parsed original | 10,181/10,181 |
+| Cached structure SHA-256 vs original archive members | 293/293 |
+| Native cue highlight and Chapter 1 to 2 transition | Pass |
+| All five actual audio-resource boundaries | Pass |
+| Pause and resume | Pass |
+
+A screenshot of the restored third page was inspected on the actual iPad.
+The shorter-viewport check exercises the page-map algorithm, not a physical
+rotation; full orientation and font-size UI regression tests remain open.
+
+| Startup case | Initial chapter ready |
+|---|---:|
+| 0.3 baseline | 7.868 s |
+| 0.4 structure/audio cache only | 7.150 s |
+| 0.4 with parsed index, write test | 2.543 s |
+| 0.4 with parsed index, restore test | 2.574 s |
+| 0.4 cold missing-resource reconstruction | 9.875 s |
+
+These are individual physical-device measurements, not controlled
+benchmark averages. Warm-startup peak process RSS in the two final
+storage tests was about 16.68-19.45 MiB; the transition suite peaked at
+25.36 MiB. The additional validation and cache digest creation increase
+cold reconstruction time. Seek-to-observed-handoff durations in the
+transition suite ranged from 0.97-2.20 s, including the end of the clip
+and the next audio resource's extraction/verification. Gapless playback
+has not been established.
+
+### Reproduce
+
+    python3 tools/ios8/full-native/build.py --build ~/tools/minstrel-ios8-build/audit/full-native/reading-v4
+
+Install MinstrelText.ipa with the existing USB workflow. Test flags:
+    --verify-native-cache-repair
+    --verify-native-storage-write
+    --verify-native-storage-restore
+    --verify-native-playback
+
+The cache-repair test deletes only a known extracted stylesheet inside
+this app's own cache. Run the write and restore tests in sequence
+using separate process launches; they never overwrite ordinary
+reading positions. Ordinary launch uses no test flags.
+
+The legacy ld64 toolchain exhibited intermittent ARMv7 link crashes
+during development. The builder retains unwind metadata and can retry
+in deterministic compilation order if the default lexical order crashes.
+The final executable was built, installed and tested on the iPad.
+
+Verified IPA SHA256:
+    fae3a6f36a5afb4cb7aebd75b456aa5ec8aaedc0ad5e31e7d6f8a92435f8ffba
+
+Raw device reports, cached-index receipts, tested IPA and build logs:
+    ~/tools/minstrel-ios8-build/audit/full-native/reading-v4/
+
+The rendering engine remains the 0.2/0.3 version that passed the earlier
+full logical-text audit; the full audit was not repeated for 0.4.
+The actual cached timeline and document-resource checksums were independently
+compared with the original EPUB on dev. ARMv7, minimum iOS 8.0, with
+no bundled JavaScript/HTML interface and no direct WebKit, JavaScriptCore
+or Cordova dependency.
+
+### Remaining gates
+
+Full visual fidelity, SVG/tables, selection, accessibility, actual
+device rotation, font controls, broader EPUB/SMIL conformance,
+background/lock-screen playback, interruptions, prefetch/gapless
+transitions and endurance testing remain open. Minstrel Text 0.4 is
+an experimental local reader for the known Moby-Dick fixture.
+The source EPUB and other installed readers were not modified.

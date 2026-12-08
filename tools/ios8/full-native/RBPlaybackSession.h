@@ -18,7 +18,7 @@ typedef void (^RBAssetLoader)(NSString *member,RBAssetCompletion completion);
 @property(nonatomic,readonly) NSString *resource;
 @property(nonatomic,readonly) double time;
 @property(nonatomic) BOOL muted;
-- (void)openCues:(NSArray *)cues start:(NSUInteger)index autoplay:(BOOL)autoplay;
+- (void)openCues:(NSArray *)cues start:(NSUInteger)index offset:(double)offset autoplay:(BOOL)autoplay;
 - (void)seekToCue:(NSUInteger)index offset:(double)offset autoplay:(BOOL)autoplay;
 - (void)play;
 - (void)pause;

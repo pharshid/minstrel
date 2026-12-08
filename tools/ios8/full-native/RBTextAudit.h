@@ -3,6 +3,10 @@
 @interface RBTextAudit : NSObject
 @property(nonatomic,readonly) NSString *cache;
 @property(nonatomic,readonly) NSString *bookPath;
+@property(nonatomic,readonly) NSString *publicationIdentity;
+@property(nonatomic,readonly) BOOL structureCacheHit;
+@property(nonatomic,readonly) BOOL indexCacheHit;
+@property(nonatomic,readonly) BOOL audioCacheHit;
 @property(nonatomic,readonly) NSArray *chapterPaths;
 @property(nonatomic,readonly) NSDictionary *cuesByChapter;
 - (BOOL)prepare:(NSError **)error;
