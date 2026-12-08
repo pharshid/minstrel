@@ -17,29 +17,35 @@ import xml.etree.ElementTree as ET
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[2]
-PIN = "QabDpmx+GFN3smVw+yhZBtebNBVHMkjqEwbMKrmKKYzpTZEGgErQ3pqgTOeoMT4cOagzYLEMfrYxrIm4ESCn5Q=="
+PINS = {
+    "3.8.0": "QabDpmx+GFN3smVw+yhZBtebNBVHMkjqEwbMKrmKKYzpTZEGgErQ3pqgTOeoMT4cOagzYLEMfrYxrIm4ESCn5Q==",
+    "4.3.1": "HxtmGXALsh28odDMRyAPTsEcKh8wPnRfTlk5cThBkwvA390eHxmU9fvvhSyrvJXBvB3KV9Aw+3md605vKhPEJA==",
+}
 NS = {"w":"http://www.w3.org/ns/widgets"}
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--build", type=Path, default=Path.home()/"tools/minstrel-ios8-build")
 parser.add_argument("--toolchain", type=Path, default=Path.home()/"tools/ipad-reader-build/toolchain/linux/iphone")
 parser.add_argument("--sdk", type=Path, default=Path.home()/"tools/ipad-reader-build/sdk/iPhoneOS10.3.sdk")
 parser.add_argument("--signer", type=Path, default=Path.home()/"tools/ipad-reader-build/ldid")
+parser.add_argument("--cordova", choices=[*PINS,"native"], default="3.8.0")
+parser.add_argument("--bundle-id", default="it.readbeyond.minstrel", help="Separate bundle ID for test installs")
 parser.add_argument("--smoke-test",action="store_true",help="Include the opt-in device smoke test")
 parser.add_argument("--jobs", type=int, default=min(8,os.cpu_count() or 2))
 args = parser.parse_args()
 build=args.build.resolve()
 deps=build/"deps"
 deps.mkdir(parents=True,exist_ok=True)
-package=deps/"cordova-ios-3.8.0.tgz"
-if not package.is_file():
-    subprocess.run(["npm","pack","cordova-ios@3.8.0","--ignore-scripts","--silent"], cwd=deps,check=True)
-if base64.b64encode(hashlib.sha512(package.read_bytes()).digest()).decode()!=PIN:
-    raise SystemExit("Cordova dependency integrity mismatch")
-cordova=deps/"cordova-ios"
-if not (cordova/"CordovaLib/cordova.js").is_file():
-    with tarfile.open(package) as t:
-        t.extractall(deps,filter="data")
-    (deps/"package").rename(cordova)
+if args.cordova!="native":
+    package=deps/("cordova-ios-"+args.cordova+".tgz")
+    if not package.is_file():
+        subprocess.run(["npm","pack","cordova-ios@"+args.cordova,"--ignore-scripts","--silent"], cwd=deps,check=True)
+    if base64.b64encode(hashlib.sha512(package.read_bytes()).digest()).decode()!=PINS[args.cordova]:
+        raise SystemExit("Cordova dependency integrity mismatch")
+    cordova=deps/("cordova-ios" if args.cordova=="3.8.0" else "cordova-ios-"+args.cordova)
+    if not (cordova/"CordovaLib/cordova.js").is_file():
+        with tarfile.open(package) as t:
+            t.extractall(deps,filter="data")
+        (deps/"package").rename(cordova)
 appsrc=ROOT/"cordova/src_minstrel"
 plugins=ROOT/"cordova/src_plugins"
 stage=build/"stage"
@@ -52,10 +58,47 @@ for directory in (app,native,objects):
     directory.mkdir(parents=True)
 www=app/"www"
 shutil.copytree(appsrc/"www",www)
-shutil.copy2(cordova/"CordovaLib/cordova.js",www/"cordova.js")
-shutil.copytree(cordova/"CordovaLib/Classes",native/"Cordova")
-for f in ("AppDelegate.m","MainViewController.m","MainViewController.h"):
-    shutil.copy2(appsrc/"static/ios"/f,native/f)
+if args.cordova=="native":
+    host=ROOT/"tools/ios8/native"
+    for f in host.iterdir():
+        if f.suffix in (".m",".h"): shutil.copy2(f,native/f.name)
+    (native/"main.m").write_text('#import "AppDelegate.h"\nint main(int argc,char **argv){@autoreleasepool{return UIApplicationMain(argc,argv,nil,NSStringFromClass([AppDelegate class]));}}\n')
+    for f in www.glob("*.html"):
+        f.write_text(f.read_text().replace('src="cordova.js"','src="native-bridge.js"'))
+    shutil.copy2(host/"bridge.js",www/"native-bridge.js")
+else:
+    shutil.copy2(cordova/"CordovaLib/cordova.js",www/"cordova.js")
+    # Flatten headers into the same include layout used by older plugins.
+    (native/"Cordova").mkdir()
+    for f in (cordova/"CordovaLib/Classes").rglob("*"):
+        if f.suffix not in (".h", ".m", ".c"): continue
+        dest=native/"Cordova"/f.name
+        if dest.exists() and dest.read_bytes()!=f.read_bytes(): raise SystemExit("Cordova header collision: "+f.name)
+        shutil.copy2(f,dest)
+    for f in ("AppDelegate.m","MainViewController.m","MainViewController.h"):
+        shutil.copy2(appsrc/"static/ios"/f,native/f)
+if args.cordova=="4.3.1":
+    f=native/"MainViewController.m"
+    # Cordova 4 uses a separate navigation delegate. Move the view-load hook
+    # onto its page-load notification; retain the UIWebView engine for now.
+    source=f.read_text()
+    source=source.replace("[super viewDidLoad];","[super viewDidLoad];\n    [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(legacyPageLoaded:) name:CDVPageDidLoadNotification object:self.webView];")
+    start=source.index("- (void)webViewDidFinishLoad:")
+    end=source.index("// CUSTOM BEGIN\n// set orientation",start)
+    source=source[:start]+"""- (void)legacyPageLoaded:(NSNotification *)notification
+{
+    self.webView.backgroundColor = [UIColor clearColor];
+}
+- (void)dealloc
+{
+    [[NSNotificationCenter defaultCenter] removeObserver:self];
+}
+
+"""+source[end:]
+    start=source.index("- (BOOL) webView:(UIWebView*)theWebView shouldStartLoadWithRequest:")
+    end=source.index("\n@end",start)
+    source=source[:start]+source[end:]
+    f.write_text(source)
 if args.smoke_test:
     html=www/"epub.reader.html"
     hs=html.read_text()
@@ -63,13 +106,28 @@ if args.smoke_test:
     html.write_text(hs)
     f=native/"MainViewController.m"
     source=f.read_text()
-    source=source.replace('#import "MainViewController.h"','#import "MainViewController.h"\n#import "RBSound.h"')
-    source=source.replace('return [super webViewDidFinishLoad:theWebView];','[super webViewDidFinishLoad:theWebView];\n    [self startLegacySmokeTest];\n    return;')
-    source=source.replace('@end', (ROOT/"tools/ios8/SmokeTest.inc").read_text()+'\n@end',1)
+    source=source.replace('#import "MainViewController.h"','#import "MainViewController.h"\n#import "RBSound.h"\n#import <mach/mach.h>')
+    if args.cordova=="native":
+        source=source.replace('[web stringByEvaluatingJavaScriptFromString:[NSString stringWithFormat:@"if(window.MinstrelNative)MinstrelNative.connect(\'%@\')",self.token]];','[web stringByEvaluatingJavaScriptFromString:[NSString stringWithFormat:@"if(window.MinstrelNative)MinstrelNative.connect(\'%@\')",self.token]];\n    [self startLegacySmokeTest];')
+    elif args.cordova=="4.3.1":
+        source=source.replace('self.webView.backgroundColor = [UIColor clearColor];','self.webView.backgroundColor = [UIColor clearColor];\n    [self startLegacySmokeTest];')
+    else: source=source.replace('return [super webViewDidFinishLoad:theWebView];','[super webViewDidFinishLoad:theWebView];\n    [self startLegacySmokeTest];\n    return;')
+    marker='\n@end' if args.cordova!='native' else '\n@end'
+    if args.cordova=='native':
+        index=source.rindex(marker)
+        source=source[:index]+'\n'+(ROOT/"tools/ios8/SmokeTest.inc").read_text()+source[index:]
+    else: source=source.replace('@end', (ROOT/"tools/ios8/SmokeTest.inc").read_text()+'\n@end',1)
     f.write_text(source)
-template=cordova/"bin/templates/project/__PROJECT_NAME__"
-shutil.copy2(template/"Classes/AppDelegate.h",native/"AppDelegate.h")
-shutil.copy2(template/"main.m",native/"main.m")
+if args.cordova!="native":
+    template=cordova/"bin/templates/project/__PROJECT_NAME__"
+    # Keep the custom import / lifecycle delegate. Cordova 4's template
+    # subclasses CDVAppDelegate, while our delegate implements its own window.
+    if args.cordova=="4.3.1":
+        legacy=ROOT/"cordova/src_minstrel/static/ios"
+        # The legacy template's header expresses the required ownership.
+        (native/"AppDelegate.h").write_text('#import <UIKit/UIKit.h>\n#import <Cordova/CDVViewController.h>\n@interface AppDelegate : NSObject <UIApplicationDelegate>\n@property (nonatomic, strong) UIWindow *window;\n@property (nonatomic, strong) CDVViewController *viewController;\n@end\n')
+    else: shutil.copy2(template/"Classes/AppDelegate.h",native/"AppDelegate.h")
+    shutil.copy2(template/"main.m",native/"main.m")
 # Flatten the legacy source tree's Xcode-generated header placement.
 plugin_native=native/"Plugins"; plugin_native.mkdir()
 modules=[]
@@ -80,8 +138,23 @@ for plug in sorted(plugins.iterdir()):
     root=ET.parse(plug/"plugin.xml").getroot()
     pid=root.get("id")
     metadata[pid]=root.get("version")
-    for mod in root.findall(".//{*}js-module"):
+    for mod in root.findall("{*}js-module") if args.cordova=="native" else root.findall(".//{*}js-module"):
         src=mod.get("src"); ident=pid+"."+mod.get("name")
+        if args.cordova=="native":
+            if mod.get("name") not in ("Commander","Librarian","Unzipper","MediaRB","MediaErrorRB"): continue
+            code=(plug/src).read_text()
+            code=code.replace("cordova.exec(","MinstrelNative.exec(")
+            if mod.get("name")=="MediaRB":
+                start=code.index("var argscheck =")
+                end=code.index("var mediaObjects",start)
+                code=code[:start]+"""var argscheck={checkArgs:function(){}},utils={createUUID:function(){return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g,function(c){var r=Math.random()*16|0;return (c==='x'?r:(r&3|8)).toString(16);});}},exec=MinstrelNative.exec;
+"""+code[end:]
+                code=code[:code.index("if (cordova.platformId")]
+            code=re.sub(r"module\.exports\s*=\s*([A-Za-z_$][\w$]*)\s*;", lambda m:"window."+mod.get("name")+" = "+m.group(1)+";", code)
+            if "module.exports" in code or "require(" in code:
+                raise SystemExit("Unresolved module dependency in "+ident)
+            with (www/"native-bridge.js").open("a") as out: out.write("\n(function(){\n"+code+"\n}());\n")
+            continue
         dest=www/"plugins"/pid/src
         dest.parent.mkdir(parents=True,exist_ok=True)
         dest.write_text("cordova.define("+json.dumps(ident)+", function(require, exports, module) {\n"+(plug/src).read_text()+"\n});\n")
@@ -99,15 +172,24 @@ for plug in sorted(plugins.iterdir()):
             src=plug/entry.get("src"); dest=plugin_native/src.name
             if dest.exists() and dest.read_bytes()!=src.read_bytes(): raise SystemExit("Header collision: "+src.name)
             shutil.copy2(src,dest)
-(www/"cordova_plugins.js").write_text("cordova.define('cordova/plugin_list', function(require, exports, module) {\nmodule.exports = "+json.dumps(modules,indent=2)+";\nmodule.exports.metadata = "+json.dumps(metadata,indent=2)+";\n});\n")
+if args.cordova!="native":
+    (www/"cordova_plugins.js").write_text("cordova.define('cordova/plugin_list', function(require, exports, module) {\nmodule.exports = "+json.dumps(modules,indent=2)+";\nmodule.exports.metadata = "+json.dumps(metadata,indent=2)+";\n});\n")
 for f in plugin_native.glob("*"):
     if f.suffix not in (".m",".h"): continue
     s=f.read_text(errors="surrogateescape").replace("../../Objective-Zip/","").replace("FIleInZipInfo.h","FileInZipInfo.h")
+    if args.cordova=="native":
+        s=re.sub(r'^#import <Cordova/[^>]+>.*$', '#import "RBService.h"', s, flags=re.M)
+        for before,after in {"CDVPluginResult":"RBResult","CDVInvokedUrlCommand":"RBRequest","CDVCommandStatus_OK":"RBResultOK","CDVCommandStatus_ERROR":"RBResultError","CDVPlugin":"RBService","cordova.require('readbeyond-plugin-mediarb.MediaRB').onStatus":"MediaRB.onStatus"}.items():
+            s=s.replace(before,after)
+        s=re.sub(r' CDV_DEPRECATED\([^;]*\)', '',s)
+    if args.cordova=="4.3.1" and f.name=="RBSound.m":
+        # Unused imports removed in Cordova 4; command argumentAtIndex is already used.
+        s=s.replace('#import <Cordova/NSArray+Comparisons.h>','').replace('#import <Cordova/CDVJSON.h>','')
     f.write_text(s,errors="surrogateescape")
 # Use the original config, dropping Android-only items and restricting remote
 # Cordova navigation. EPUB scripts remain disabled by default.
 original=ET.parse(appsrc/"config.xml").getroot()
-config=ET.Element("widget",{"id":"it.readbeyond.minstrel","version":"3.0.1"})
+config=ET.Element("widget",{"id":args.bundle_id,"version":"3.0.1"})
 for node in original:
     tag=node.tag.rsplit("}",1)[-1]
     if tag in ("name","description","author","content","preference"):
@@ -117,15 +199,25 @@ for node in original:
             if child.tag.rsplit("}",1)[-1]=="preference": ET.SubElement(config,"preference",child.attrib)
 for name,cls in features.items():
     f=ET.SubElement(config,"feature",{"name":name}); ET.SubElement(f,"param",{"name":"ios-package","value":cls})
+if args.cordova=="4.3.1":
+    for name,cls in (("HandleOpenUrl","CDVHandleOpenURL"),("IntentAndNavigationFilter","CDVIntentAndNavigationFilter"),("GestureHandler","CDVGestureHandler")):
+        f=ET.SubElement(config,"feature",{"name":name})
+        ET.SubElement(f,"param",{"name":"ios-package","value":cls})
+        ET.SubElement(f,"param",{"name":"onload","value":"true"})
+    ET.SubElement(config,"preference",{"name":"CordovaWebViewEngine","value":"CDVUIWebViewEngine"})
 ET.ElementTree(config).write(app/"config.xml",encoding="utf-8",xml_declaration=True)
 info=plistlib.loads((appsrc/"static/ios/Minstrel-Info.plist").read_bytes())
-info.update(CFBundleExecutable="Minstrel",CFBundleName="Minstrel",CFBundleDisplayName="Minstrel",CFBundleIdentifier="it.readbeyond.minstrel",MinimumOSVersion="8.0",UIDeviceFamily=[1,2],CFBundleVersion="3.0.1",CFBundleShortVersionString="3.0.1")
+info.update(CFBundleExecutable="Minstrel",CFBundleName="Minstrel",CFBundleDisplayName=("Minstrel" if args.bundle_id=="it.readbeyond.minstrel" else ("Minstrel Native" if args.cordova=="native" else "Minstrel Lab")),CFBundleIdentifier=args.bundle_id,MinimumOSVersion="8.0",UIDeviceFamily=[1,2],CFBundleVersion="3.0.1",CFBundleShortVersionString="3.0.1")
 for k in ("NSMainNibFile","NSMainNibFile~ipad"): info.pop(k,None)
 (app/"Info.plist").write_bytes(plistlib.dumps(info))
 for f in (appsrc/"res/icon/ios").glob("*.png"): shutil.copy2(f,app/f.name)
 for f in (appsrc/"res/splash/ios").glob("*.png"): shutil.copy2(f,app/f.name)
 shutil.copy2(ROOT/"LICENSE",app/"Minstrel-LICENSE.txt")
-for n in ("LICENSE","NOTICE"): shutil.copy2(cordova/n,app/("Cordova-"+n+".txt"))
+if args.cordova!="native":
+    for n in ("LICENSE","NOTICE"): shutil.copy2(cordova/n,app/("Cordova-"+n+".txt"))
+else:
+    (app/"config.xml").unlink()
+    for f in www.glob("cordova*.js"): f.unlink()
 compiler=str(args.toolchain/"bin/clang")
 base=[compiler,"-target","armv7-apple-ios8.0","-isysroot",str(args.sdk),"-fblocks","-O2","-I"+str(native),"-I"+str(native/"Cordova"),"-I"+str(plugin_native),"-Wno-deprecated-declarations","-Wno-incompatible-pointer-types","-Wno-nullability-completeness"]
 # The trimmed SDK's text stubs omit public libc resolver symbols.
