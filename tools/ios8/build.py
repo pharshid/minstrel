@@ -114,8 +114,33 @@ if args.smoke_test:
     else: source=source.replace('return [super webViewDidFinishLoad:theWebView];','[super webViewDidFinishLoad:theWebView];\n    [self startLegacySmokeTest];\n    return;')
     marker='\n@end' if args.cordova!='native' else '\n@end'
     if args.cordova=='native':
+        fixture_dir=app/"ArchiveTests"
+        fixture_dir.mkdir()
+        with zipfile.ZipFile(fixture_dir/"valid.zip","w") as fixture:
+            fixture.writestr("text/chapter.xhtml","verified chapter")
+            fixture.writestr("audio/chapter.m4a",b"synthetic audio")
+        with zipfile.ZipFile(fixture_dir/"corrupt.zip","w") as fixture:
+            fixture.writestr("text/chapter.xhtml","corrupted chapter")
+        corrupt=fixture_dir/"corrupt.zip"
+        raw=bytearray(corrupt.read_bytes())
+        raw[30+len("text/chapter.xhtml")] ^= 1
+        corrupt.write_bytes(raw)
+        with zipfile.ZipFile(fixture_dir/"unsafe.zip","w") as fixture:
+            fixture.writestr("../outside-test-root.txt","synthetic fixture")
+        with zipfile.ZipFile(fixture_dir/"symlink.zip","w") as fixture:
+            entry=zipfile.ZipInfo("link")
+            entry.create_system=3
+            entry.external_attr=0o120777<<16
+            fixture.writestr(entry,"synthetic-target")
+        source=source.replace('#import <mach/mach.h>','#import <mach/mach.h>\n'+(ROOT/"tools/ios8/native/RBArchiveSmoke.inc").read_text())
         index=source.rindex(marker)
-        source=source[:index]+'\n'+(ROOT/"tools/ios8/SmokeTest.inc").read_text()+source[index:]
+        smoke=(ROOT/"tools/ios8/SmokeTest.inc").read_text()
+        smoke=smoke.replace("started = YES;", """started = YES;
+    NSString *report=[[NSSearchPathForDirectoriesInDomains(NSDocumentDirectory,NSUserDomainMask,YES) firstObject] stringByAppendingPathComponent:@".minstrel-archive-selftest.plist"];
+    if([[[NSProcessInfo processInfo] arguments] containsObject:@"--archive-test"]){
+        [RBArchiveSmoke() writeToFile:report atomically:YES];
+    }""")
+        source=source[:index]+'\n'+smoke+source[index:]
     else: source=source.replace('@end', (ROOT/"tools/ios8/SmokeTest.inc").read_text()+'\n@end',1)
     f.write_text(source)
 if args.cordova!="native":
@@ -186,6 +211,8 @@ for f in plugin_native.glob("*"):
         # Unused imports removed in Cordova 4; command argumentAtIndex is already used.
         s=s.replace('#import <Cordova/NSArray+Comparisons.h>','').replace('#import <Cordova/CDVJSON.h>','')
     f.write_text(s,errors="surrogateescape")
+if args.cordova=="native":
+    shutil.copy2(ROOT/"tools/ios8/native/RBArchiveAdapter.inc",plugin_native/"RBUnzipper.m")
 # Use the original config, dropping Android-only items and restricting remote
 # Cordova navigation. EPUB scripts remain disabled by default.
 original=ET.parse(appsrc/"config.xml").getroot()

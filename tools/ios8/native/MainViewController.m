@@ -35,6 +35,7 @@ static BOOL RBNumber(id v){return [v isKindOfClass:[NSNumber class]]&&isfinite([
 @property(nonatomic,strong,readwrite) UIWebView *webView;
 @property(nonatomic,strong) NSDictionary *services;
 @property(nonatomic,strong) NSString *token;
+@property(nonatomic,strong) NSString *documentID;
 @property(nonatomic,strong) dispatch_queue_t serviceQueue;
 @property(nonatomic,strong) NSMutableSet *activeRequests;
 @end
@@ -68,27 +69,40 @@ static BOOL RBNumber(id v){return [v isKindOfClass:[NSNumber class]]&&isfinite([
     if(![path.stringByDeletingLastPathComponent isEqual:root.stringByResolvingSymlinksInPath])return NO;
     return [@[@"index.html",@"epub.reader.html",@"epub.settings.html",@"abz.reader.html",@"abz.settings.html",@"cbz.reader.html",@"cbz.settings.html",@"preview.html",@"settings.html",@"help.html",@"filechooser.html"] containsObject:path.lastPathComponent];
 }
+// UIWebView.request may describe an iframe navigation, rather than the
+// application document. Inspect the top-level document on the main thread.
+- (BOOL)currentDocumentIsAppPage {
+    NSString *location=[self.webView stringByEvaluatingJavaScriptFromString:@"window.location.href"];
+    return location.length && [self isAppPage:[NSURL URLWithString:location]];
+}
+- (BOOL)currentDocumentMatches {
+    if(!self.documentID || ![self currentDocumentIsAppPage])return NO;
+    NSString *identifier=[self.webView stringByEvaluatingJavaScriptFromString:@"window.MinstrelNative ? MinstrelNative.documentID : ''"];
+    return [self.documentID isEqual:identifier];
+}
 - (void)webViewDidFinishLoad:(UIWebView *)web {
-    if(![self isAppPage:web.request.URL])return;
-    if(!self.token)self.token=[NSUUID UUID].UUIDString;
+    if(![self currentDocumentIsAppPage])return;
+    NSString *identifier=[web stringByEvaluatingJavaScriptFromString:@"window.MinstrelNative ? MinstrelNative.documentID : ''"];
+    if(!identifier.length || identifier.length>100)return;
+    if(![self.documentID isEqual:identifier]){
+        self.documentID=identifier;
+        self.token=[NSUUID UUID].UUIDString;
+        [self.activeRequests removeAllObjects];
+        [self.services[@"MediaRB"] onReset];
+    }
     [web stringByEvaluatingJavaScriptFromString:[NSString stringWithFormat:@"if(window.MinstrelNative)MinstrelNative.connect('%@')",self.token]];
 }
 - (BOOL)webView:(UIWebView *)web shouldStartLoadWithRequest:(NSURLRequest *)request navigationType:(UIWebViewNavigationType)type {
     NSURL *url=request.URL;
     if([url.scheme isEqual:@"minstrel-native"]) {
-        if([url.host isEqual:@"dispatch"]&&[url.path.lastPathComponent isEqual:self.token]&&[self isAppPage:web.request.URL]){
-            // Avoid re-entering WebKit from its navigation callback.
-            dispatch_async(dispatch_get_main_queue(),^{[self drain];});
+        if([url.host isEqual:@"dispatch"]&&[url.path.lastPathComponent isEqual:self.token]){
+            // Validate the actual application document after the delegate returns.
+            NSString *generation=self.token;
+            dispatch_async(dispatch_get_main_queue(),^{if([generation isEqual:self.token])[self drain];});
         }
         return NO;
     }
-    if([self isAppPage:url]){
-        if(![web.request.URL isEqual:url]||[request.mainDocumentURL isEqual:url]||!request.mainDocumentURL){
-            self.token=nil; [self.activeRequests removeAllObjects];
-            [self.services[@"MediaRB"] onReset];
-        }
-        return YES;
-    }
+    if([self isAppPage:url])return YES;
     // Local app resources are loaded by the page, not exposed as privileged navigation targets.
     return NO;
 }
@@ -98,11 +112,11 @@ static BOOL RBNumber(id v){return [v isKindOfClass:[NSNumber class]]&&isfinite([
 - (void)runInBackground:(dispatch_block_t)block {dispatch_async(self.serviceQueue,^{@autoreleasepool{block();}});}
 - (void)evalJs:(NSString *)script {
     NSString *token=self.token;
-    dispatch_async(dispatch_get_main_queue(),^{if(token&&[token isEqual:self.token]&&[self isAppPage:self.webView.request.URL])[self.webView stringByEvaluatingJavaScriptFromString:script];});
+    dispatch_async(dispatch_get_main_queue(),^{if(token&&[token isEqual:self.token]&&[self currentDocumentMatches])[self.webView stringByEvaluatingJavaScriptFromString:script];});
 }
 - (void)sendPluginResult:(RBResult *)result callbackId:(NSString *)callbackId {
     dispatch_async(dispatch_get_main_queue(),^{
-        if(![self.activeRequests containsObject:callbackId])return;
+        if(![self.activeRequests containsObject:callbackId]||![self currentDocumentMatches])return;
         [self.activeRequests removeObject:callbackId];
         NSString *json=RBJSON(@[callbackId,@(result.status==RBResultOK),result.payload?:[NSNull null]]);
         if(json)[self.webView stringByEvaluatingJavaScriptFromString:[NSString stringWithFormat:@"MinstrelNative.resolve.apply(null,%@)",json]];
@@ -170,7 +184,7 @@ static BOOL RBNumber(id v){return [v isKindOfClass:[NSNumber class]]&&isfinite([
     return NO;
 }
 - (void)drain {
-    if(!self.token||![self isAppPage:self.webView.request.URL])return;
+    if(!self.token||![self currentDocumentMatches])return;
     NSString *json=[self.webView stringByEvaluatingJavaScriptFromString:@"window.MinstrelNative ? MinstrelNative.drain() : '[]'"];
     if(!json||json.length>4*1024*1024)return;
     id requests=[NSJSONSerialization JSONObjectWithData:[json dataUsingEncoding:NSUTF8StringEncoding] options:0 error:nil];

@@ -35,6 +35,7 @@
     }
     window.MinstrelNative = {
         exec:exec,
+        documentID:documentID,
         debug:function(){return {connected:!!token,queued:queue.length,pending:Object.keys(pending).length,trace:trace,wakeups:wakeups,attempts:attempts};},
         connect:function(value) { if(token) return; token=value; event("deviceready"); if(queue.length) flush(); },
         drain:function() { if(retry!==null){clearTimeout(retry);retry=null;} attempts=0;var batch=queue.splice(0,32); if(queue.length&&!scheduled){scheduled=true;setTimeout(flush,0);} return JSON.stringify(batch); },
