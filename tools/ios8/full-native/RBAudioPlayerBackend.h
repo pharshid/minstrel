@@ -8,5 +8,6 @@
 @property(nonatomic,copy) void (^chapterFinished)(void);
 @property(nonatomic,copy) void (^failed)(NSError *error);
 @property(nonatomic) BOOL muted;
+@property(nonatomic) double playbackRate;
 @property(nonatomic) double diagnosticTailDrainSeconds;
 @end

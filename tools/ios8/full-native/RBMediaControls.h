@@ -8,6 +8,9 @@
 @property(nonatomic,copy) void (^pauseRequested)(void);
 @property(nonatomic,copy) void (^toggleRequested)(void);
 @property(nonatomic,copy) void (^skipRequested)(double seconds);
+@property(nonatomic,copy) void (^rateRequested)(double rate);
+// Optional diagnostic observer; receives commands without claiming input origin.
+@property(nonatomic,copy) void (^commandObserved)(NSString *name,MPRemoteCommandEvent *event);
 @property(nonatomic,readonly) BOOL registered;
 - (void)install;
 - (void)publishTitle:(NSString *)title chapter:(NSString *)chapter session:(RBPlaybackSession *)session chapterIndex:(NSUInteger)index chapterCount:(NSUInteger)count;
@@ -17,4 +20,5 @@
 - (MPRemoteCommandHandlerStatus)toggle:(MPRemoteCommandEvent *)event;
 - (MPRemoteCommandHandlerStatus)forward:(MPRemoteCommandEvent *)event;
 - (MPRemoteCommandHandlerStatus)backward:(MPRemoteCommandEvent *)event;
+- (MPRemoteCommandHandlerStatus)changeRate:(MPRemoteCommandEvent *)event;
 @end

@@ -2,6 +2,7 @@
 #import "RBTextAudit.h"
 #import "RBPageMap.h"
 #import "RBPlaybackSession.h"
+#import "RBReadingPositionCoordinator.h"
 #import <objc/runtime.h>
 #import <mach/mach.h>
 #import <math.h>
@@ -261,8 +262,10 @@ static void CollectLabels(UIView *root,NSMutableArray *strings) {
         [playback play];[self advance];break;
     case 14:{
         if([[r valueForKey:@"chapterIndex"] integerValue]!=1)return;
-        UIButton *play=[r valueForKey:@"playButton"];
-        BOOL ok=playback.state==RBPlaybackIdle&&!play.enabled&&[[[r valueForKey:@"chapter"] objectForKey:@"cues"] count]==0;
+        RBReadingPositionCoordinator *positions=[r valueForKey:@"positionCoordinator"];
+        BOOL ok=playback.state==RBPlaybackIdle&&[[[r valueForKey:@"chapter"] objectForKey:@"cues"] count]==0;
+        ok=ok&&!positions.followsPlayback&&[positions.resumeMode isEqual:@"reading"]&&[positions.readingPosition[@"chapter"] isEqual:[r valueForKey:@"chapterPath"]];
+        if(![self check:positions.listeningPosition!=nil name:@"timedToUntimedRetainsListeningResume"])return;
         if(![self check:ok name:@"naturalTimedToUntimedTransition"])return;
         [self finish:YES error:nil];break;
     }

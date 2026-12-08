@@ -9,6 +9,18 @@ UIColor *RBReadingForeground(NSDictionary *options);
 @interface RBAccessibleTextView : DTAttributedTextView
 @property(nonatomic,copy) BOOL (^pageTurn)(BOOL forward);
 @property(nonatomic,copy) NSArray *readingAccessibilityElements;
+// Hit testing is restricted to visible text lines; margins, attachments and
+// links never become narration targets. Point uses this scroll view's coordinates.
+- (NSUInteger)narrationTextIndexAtPoint:(CGPoint)point;
+@end
+
+// Select the narrowest timed text range containing the index. Repeated cues
+// for the same range start at its first cue; untimed text returns NSNotFound.
+NSUInteger RBNarrationCueAtTextIndex(NSUInteger index,NSArray *cues,NSDictionary *ranges);
+
+@interface RBReadingParagraphElement : UIAccessibilityElement
+@property(nonatomic,copy) BOOL (^playFromHere)(void);
+- (UIAccessibilityCustomAction *)narrationAction;
 @end
 
 @interface RBReadingSettingsController : UITableViewController

@@ -14,6 +14,7 @@ typedef NS_ENUM(NSInteger,RBPlaybackBackendPreference) {
 @property(nonatomic,readonly) NSDictionary *diagnostics;
 @property(nonatomic,readonly) NSSet *protectedResources;
 @property(nonatomic,readonly) AVAudioPlayerNode *diagnosticPlayerNode;
+@property(nonatomic,readonly) AVAudioNode *diagnosticOutputNode;
 @property(nonatomic) double diagnosticTailDrainSeconds;
 @property(nonatomic,copy) RBAssetLoader assetLoader;
 @property(nonatomic,copy) void (^cueChanged)(NSUInteger index,NSDictionary *cue);
@@ -32,6 +33,7 @@ typedef NS_ENUM(NSInteger,RBPlaybackBackendPreference) {
 - (BOOL)hasPreparedResource:(NSString *)resource;
 - (void)discardPreparation;
 @property(nonatomic) BOOL muted;
+@property(nonatomic) double playbackRate;
 - (void)openCues:(NSArray *)cues start:(NSUInteger)index offset:(double)offset autoplay:(BOOL)autoplay;
 - (void)seekToCue:(NSUInteger)index offset:(double)offset autoplay:(BOOL)autoplay;
 - (void)skipBySeconds:(double)seconds;

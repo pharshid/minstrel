@@ -1,5 +1,12 @@
 #import <Foundation/Foundation.h>
 #import <AVFoundation/AVFoundation.h>
+#import <math.h>
+
+// The public speed range is shared by the engine and compatibility decoder.
+// Persist and display this normalized value; positions stay in source seconds.
+static inline double RBClampedPlaybackRate(double value) {
+    return isfinite(value)?(double)(float)MAX(0.5,MIN(2.0,value)):1.0;
+}
 
 // All commands, callbacks and property reads are confined to the main thread.
 typedef NS_ENUM(NSInteger,RBPlaybackState) {
@@ -32,6 +39,11 @@ typedef void (^RBAssetLoader)(NSString *member,RBAssetCompletion completion);
 // Test instrumentation only. Remove an installed tap before seek/reset/stop.
 // It is nil for the compatibility backend and until an engine graph is built.
 @property(nonatomic,readonly) AVAudioPlayerNode *diagnosticPlayerNode;
+// Post-effect, pre-volume output for explicit device pitch/tempo measurement.
+// Nil for AVAudioPlayer, which has no public output capture API.
+@property(nonatomic,readonly) AVAudioNode *diagnosticOutputNode;
+// Pitch preserving; does not seek or change persisted source/chapter positions.
+@property(nonatomic) double playbackRate;
 // Optional tap-delivery drain for measurement only; default0, clamped to0...1s.
 // Production uses the output route's reported presentation/buffer latency.
 @property(nonatomic) double diagnosticTailDrainSeconds;

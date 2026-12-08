@@ -1,4 +1,7 @@
 #import "RBReadingUI.h"
+#import <DTCoreText/DTCoreTextConstants.h>
+#import <DTCoreText/DTCoreTextLayoutFrame.h>
+#import <DTCoreText/DTCoreTextLayoutLine.h>
 #import <math.h>
 
 NSDictionary *RBValidatedReadingOptions(NSDictionary *options) {
@@ -20,6 +23,35 @@ UIColor *RBReadingForeground(NSDictionary *options) {
     return [options[@"theme"] isEqual:@"night"]?[UIColor colorWithWhite:0.91 alpha:1]:[UIColor colorWithWhite:0.12 alpha:1];
 }
 @implementation RBAccessibleTextView
+- (NSUInteger)narrationTextIndexAtPoint:(CGPoint)point {
+    if(!isfinite(point.x)||!isfinite(point.y)||!CGRectContainsPoint(self.bounds,point))return NSNotFound;
+    DTAttributedTextContentView *content=self.attributedTextContentView;
+    NSAttributedString *text=self.attributedString;
+    if(!content||!text.length)return NSNotFound;
+    CGPoint local=[content convertPoint:point fromView:self];
+    DTCoreTextLayoutLine *hit=nil;
+    for(DTCoreTextLayoutLine *line in content.layoutFrame.lines){
+        CGRect frame=line.frame;
+        if(CGRectContainsPoint(frame,local)){hit=line;break;}
+    }
+    if(!hit)return NSNotFound;
+    // Use the glyph's source index, not the nearest insertion point: the
+    // trailing half of a glyph must not start the next SMIL cue or a link.
+    NSArray *indices=hit.stringIndices;NSUInteger index=NSNotFound;
+    NSUInteger count=MIN(indices.count,(NSUInteger)MAX(0,hit.numberOfGlyphs));
+    for(NSUInteger glyph=0;glyph<count;glyph++){
+        CGRect frame=[hit frameOfGlyphAtIndex:(NSInteger)glyph];
+        if(!CGRectIsEmpty(frame)&&CGRectContainsPoint(frame,local)){
+            index=[indices[glyph] unsignedIntegerValue];break;
+        }
+    }
+    if(index==NSNotFound||index>=text.length)return NSNotFound;
+    unichar character=[text.string characterAtIndex:index];
+    if(character==0xFFFC||[[NSCharacterSet whitespaceAndNewlineCharacterSet] characterIsMember:character])return NSNotFound;
+    NSDictionary *attributes=[text attributesAtIndex:index effectiveRange:NULL];
+    if(attributes[DTLinkAttribute]||attributes[NSLinkAttributeName])return NSNotFound;
+    return index;
+}
 - (BOOL)isAccessibilityElement {return NO;}
 - (NSInteger)accessibilityElementCount {return self.readingAccessibilityElements.count;}
 - (id)accessibilityElementAtIndex:(NSInteger)index {return index>=0&&index<(NSInteger)self.readingAccessibilityElements.count?self.readingAccessibilityElements[index]:nil;}
@@ -32,6 +64,35 @@ UIColor *RBReadingForeground(NSDictionary *options) {
     }
     return [super accessibilityScroll:direction];
 }
+@end
+
+static BOOL RBIsRangeValue(NSValue *value) {
+    if(![value isKindOfClass:[NSValue class]])return NO;
+    const char *actual=value.objCType,*expected=@encode(NSRange);
+    if(!actual)return NO;
+    while(*actual&&*expected&&*actual==*expected){actual++;expected++;}
+    return *actual==0&&*expected==0;
+}
+NSUInteger RBNarrationCueAtTextIndex(NSUInteger index,NSArray *cues,NSDictionary *ranges) {
+    if(index==NSNotFound||![cues isKindOfClass:[NSArray class]]||![ranges isKindOfClass:[NSDictionary class]])return NSNotFound;
+    NSUInteger result=NSNotFound,shortest=NSUIntegerMax;
+    for(NSUInteger i=0;i<cues.count;i++){
+        NSDictionary *cue=[cues[i] isKindOfClass:[NSDictionary class]]?cues[i]:nil;
+        NSString *fragment=[cue[@"fragment"] isKindOfClass:[NSString class]]?cue[@"fragment"]:nil;
+        NSValue *value=fragment?[ranges objectForKey:fragment]:nil;
+        if(!RBIsRangeValue(value))continue;
+        NSRange range=value.rangeValue;
+        // Avoid NSMaxRange overflow when rejecting malformed persisted data.
+        if(range.location==NSNotFound||index<range.location||index-range.location>=range.length)continue;
+        if(range.length<shortest){shortest=range.length;result=i;}
+    }return result;
+}
+
+@implementation RBReadingParagraphElement
+- (UIAccessibilityCustomAction *)narrationAction {
+    return [[UIAccessibilityCustomAction alloc] initWithName:@"Play narration from here" target:self selector:@selector(playNarration:)];
+}
+- (BOOL)playNarration:(UIAccessibilityCustomAction *)action {return self.playFromHere?self.playFromHere():NO;}
 @end
 
 @interface RBReadingSettingsController ()

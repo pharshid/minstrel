@@ -18,6 +18,10 @@
 @end
 
 @implementation RBPlaybackSession
+- (instancetype)init {
+    if((self=[super init]))_playbackRate=1.0;
+    return self;
+}
 - (void)dealloc {
     _backend.cueChanged=nil;_backend.stateChanged=nil;_backend.chapterFinished=nil;_backend.failed=nil;
     [_backend stop];[_retiringFallbackBackend stop];
@@ -32,10 +36,12 @@
 - (BOOL)lastHandoffPrepared { return self.backend.lastHandoffPrepared; }
 - (NSString *)backendName { return self.backend?self.backend.backendName:@"Unopened"; }
 - (AVAudioPlayerNode *)diagnosticPlayerNode { return self.backend.diagnosticPlayerNode; }
+- (AVAudioNode *)diagnosticOutputNode { return self.backend.diagnosticOutputNode; }
 - (NSSet *)protectedResources { return self.backend.protectedResources?:[NSSet set]; }
 - (NSDictionary *)diagnostics {
     NSMutableDictionary *result=[(self.backend.diagnostics?:@{}) mutableCopy];
     result[@"backend"]=self.backendName;result[@"preference"]=@(self.backendPreference);
+    result[@"playbackRate"]=@(self.playbackRate);
     result[@"fallbackCount"]=@(self.fallbackCount);result[@"fallbackReason"]=self.fallbackReason?:@"";
     result[@"fallbackGraphPending"]=@(self.retiringFallbackBackend!=nil);
     result[@"fallbackPositionPending"]=@(self.fallbackPosition!=nil);
@@ -44,6 +50,9 @@
     return result;
 }
 - (void)setMuted:(BOOL)muted { _muted=muted;self.backend.muted=muted; }
+- (void)setPlaybackRate:(double)rate {
+    _playbackRate=RBClampedPlaybackRate(rate);self.backend.playbackRate=_playbackRate;
+}
 - (void)setDiagnosticTailDrainSeconds:(double)seconds {
     _diagnosticTailDrainSeconds=isfinite(seconds)?MAX(0,MIN(1,seconds)):0;
     self.backend.diagnosticTailDrainSeconds=_diagnosticTailDrainSeconds;
@@ -63,6 +72,7 @@
     [self detachBackend];
     self.backend=legacy?(id<RBPlaybackBackend>)[RBAudioPlayerBackend new]:(id<RBPlaybackBackend>)[RBScheduledPlaybackBackend new];
     self.installedPreference=self.backendPreference;self.backend.muted=self.muted;
+    self.backend.playbackRate=self.playbackRate;
     self.backend.diagnosticTailDrainSeconds=self.diagnosticTailDrainSeconds;
     NSUInteger token=self.backendGeneration;
     __weak RBPlaybackSession *weakSelf=self;

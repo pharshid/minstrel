@@ -1,9 +1,45 @@
-# Native reading controls and content — 0.8
+# Native reading controls and content — 0.9
 
 Minstrel Text now provides native reading appearance controls, local links and
 footnotes, image details, readable table details, and a selectable text panel.
 The chapter remains a DTCoreText/Core Text document; these features introduce no
 JavaScript or WebView.
+
+### Playback and independent positions
+
+The footer provides play/pause, back 15 seconds, forward 30 seconds, a seek
+slider, playback speed, Resume Reading, Resume Listening, and Follow. Speed is
+global and ranges from 0.5× to 2× with pitch preservation. Displayed times,
+skips, seeks, and saved offsets always use the original narration timeline.
+Dragging the slider previews a position; release commits it once, while cancel
+returns the display to the current audio clock.
+
+A tap on narrated text starts its corresponding SMIL cue and enables Follow.
+Untimed text, margins, whitespace, and native links do not start playback.
+Page turns, section changes, and local-fragment navigation turn Follow off and
+update the independent reading anchor; they leave the listening session intact.
+The displayed chapter and listening chapter can therefore differ, including
+reading an untimed section while audio from a timed section continues.
+Automatic following waits for audio readiness before changing the chapter view.
+During background listening it defers chapter layout; on return, Follow reveals
+the latest listening chapter and cue.
+Large unprepared section jumps can take several seconds to load, particularly
+with the AVAudioPlayer compatibility backend.
+
+Resume Reading restores the manual reading anchor without seeking or pausing
+audio. Resume Listening reveals and resumes the saved listening cue and enables
+Follow. Enabling Follow reveals the current cue without itself seeking. Both
+positions, their separate chapters, Follow state, and resume mode persist across
+reopening; existing SQLite positions migrate without losing their offsets.
+An existing reading-resume position stays visible while restored audio is paused,
+even when Follow is enabled for later playback. Initial cue publication and
+foreground restoration do not replace that page. Explicit Follow or Resume
+Listening reveals the cue; ordinary Play also follows when Follow is enabled.
+
+A natural transition from narration into an untimed linear section stops
+autoplay and enters reading mode there. Resume Listening remains available from
+the retained audio anchor even though the displayed section has no narration.
+See [MILESTONE-0.9.md](MILESTONE-0.9.md) for backend and validation details.
 
 ### Reading appearance and position
 
@@ -15,7 +51,7 @@ Appearance changes rerender on the publication worker and restore the visible
 UTF-16 text anchor. Pagination also restores that anchor when the viewport changes
 between portrait and landscape dimensions.
 
-The controls retain the reader's appearance preferences. Prepared chapters use
+The controls retain the reader's global appearance preferences. Prepared chapters use
 the same presentation settings so that chapter navigation does not revert to an
 earlier font choice. Appearance changes preserve the playback session rather than
 opening the audio again.
@@ -42,6 +78,11 @@ the selectable string restores the source spelling. Length-changing case
 conversions retain the rendered spelling so that stored offsets remain valid.
 Selection handles belong to the native text panel; they are not drawn directly
 over the paginated Core Text surface.
+
+Text selection, image details, table details, and footnote panels turn Follow off
+and retain the underlying reading location. Opening those panels leaves narration
+playing or paused as it was. Typography and speed panels also preserve the audio
+session; opening them does not independently switch the reading mode.
 
 ### Images
 
@@ -97,18 +138,45 @@ The reading surface exposes visible paragraphs as accessibility elements, with
 meaningful labels and frames. Controls, image descriptions, selectable text, and
 native detail panels have accessibility labels or native UIKit accessibility.
 The text panel provides the system's native text-navigation and selection surface.
+Timed paragraphs expose a Play narration from here action. The seek slider has
+native adjustable accessibility actions operating in source seconds.
 This does not establish full EPUB semantic accessibility, a custom heading/link
 rotor on the paginated surface, or complete screen-reader conformance.
 
-### Verified on the iPad
+### Validation evidence
 
-The reader fixture passed the on-device checks for font family and size, position
-retention after typography changes, portrait/landscape viewport reflow, native
-selection ranges, visible-paragraph accessibility metadata, footnote text and
-return position, cross-section fragment navigation, readable table contents, and
-image detail presentation. The fixture's SVG passed pixel-color checks and its
-2.5:1 aspect-ratio check. The natural transition from its timed section to its
-text-only section also passed.
+Both v9j workflows passed 35 host, 16 storage/model, and 19 controls/hit-testing
+checks: engine `E2C4E7D2-F55F-438D-A5B1-F8318799E248` and player
+`0DBA0F37-6747-4710-94D0-98DB21A66A25`. They cover independent position restoration,
+foreground automatic following after a timed chapter boundary, and paused legacy
+reading restoration with follow enabled.
+
+The full v9j content fixture passed, run
+`2AAD5591-193A-4360-9441-65337E3E3072`, with peak RSS of 29,204,480 bytes.
+The checks cover font family/size and anchor retention, portrait/landscape viewport
+reflow, native selection ranges,
+visible-paragraph accessibility metadata, footnote text/return position,
+cross-section fragments, table contents, images, and readable-content limits.
+The SVG passed pixel-color and 2.5:1 aspect-ratio checks. The timed-to-untimed
+transition applied the deferred reading target and stopped autoplay while retaining
+Resume Listening.
+
+The installed v9j host adds a paused reading-resume correction. Its four focused
+regression checks passed on both backends. The actual ordinary database also
+migrated from schema 0 to 2 without changing the saved reading anchor 1302 or
+audio offset. After a real Settings-to-reader roundtrip, that anchor remained
+visible while cue zero stayed paused, with Follow enabled and reading resume selected.
+Live-cue/page restoration also passed after the player's 60-second and engine's
+600-second background runs on v9i, both at 2×. These foreground checks remain separate
+from the original successful audio measurements.
+UI test launches begin with a fresh isolated database and leave ordinary reading
+positions intact. Final cleanup removed the two fixture EPUBs and temporary
+validation harness; the original publication and application versions were retained.
+Earlier 0.8 content evidence remains in
+[MILESTONE-0.8.md](MILESTONE-0.8.md), under its original build provenance.
+
+See [MILESTONE-0.9.md](MILESTONE-0.9.md) for precise acceptance evidence, scope,
+and build hashes.
 
 The orientation test changes view bounds programmatically; it does not exercise
 physical device rotation. Accessibility validation inspects the native elements
@@ -126,7 +194,7 @@ vendored in the repository.
 
 ```bash
 cd /home/pharshid/workspace/ipad-reader-research/minstrel
-NATIVE_AUDIT=/home/pharshid/tools/minstrel-ios8-build/audit/full-native/reader-0.8-validation
+NATIVE_AUDIT=/home/pharshid/tools/minstrel-ios8-build/audit/full-native/reader-0.9-validation
 mkdir -p "$NATIVE_AUDIT"
 python3 tools/ios8/full-native/tests/make-reader-fixture.py \
   "$NATIVE_AUDIT/Minstrel-reader-fixture.epub" \

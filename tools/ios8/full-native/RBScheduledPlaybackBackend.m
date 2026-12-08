@@ -2,6 +2,7 @@
 #import "RBAudioSessionCoordinator.h"
 #import <math.h>
 #import <stdint.h>
+#import <AudioToolbox/AudioToolbox.h>
 
 // File segments contain compressed source frames, not decoded chapter buffers.
 // At most two files and 128 queued segments are retained. The usual window is
@@ -31,6 +32,7 @@ static NSError *RBEngineSourceFormatError(NSString *message) {
 @property(nonatomic,strong) NSMutableDictionary *resourceLengths;
 @property(nonatomic,strong) AVAudioEngine *engine;
 @property(nonatomic,strong) AVAudioPlayerNode *node;
+@property(nonatomic,strong) AVAudioUnitTimePitch *timePitch;
 @property(nonatomic,strong) AVAudioFormat *format;
 @property(nonatomic,strong) NSMutableDictionary *files;
 @property(nonatomic,strong) NSMutableDictionary *paths;
@@ -49,6 +51,9 @@ static NSError *RBEngineSourceFormatError(NSString *message) {
 @property(nonatomic) AVAudioFramePosition enqueuedFrames;
 @property(nonatomic) AVAudioFramePosition endDrainFrames;
 @property(nonatomic) double productionTailDrainSeconds;
+@property(nonatomic) double routeTailDrainSeconds;
+@property(nonatomic) double timePitchLatencySeconds;
+@property(nonatomic) double timePitchTailSeconds;
 @property(nonatomic) NSUInteger generation;
 @property(nonatomic) NSUInteger rebuildCount;
 @property(nonatomic) NSUInteger seekCount;
@@ -73,7 +78,7 @@ static NSError *RBEngineSourceFormatError(NSString *message) {
 @implementation RBScheduledPlaybackBackend
 - (instancetype)init {
     if((self=[super init])){
-        _cueIndex=NSNotFound;
+        _cueIndex=NSNotFound;_playbackRate=1.0;
         _files=[NSMutableDictionary dictionary];_paths=[NSMutableDictionary dictionary];
         _segments=[NSMutableArray array];_resourceLengths=[NSMutableDictionary dictionary];
         NSNotificationCenter *center=[NSNotificationCenter defaultCenter];
@@ -91,6 +96,7 @@ static NSError *RBEngineSourceFormatError(NSString *message) {
 }
 - (NSString *)backendName { return @"AVAudioEngine"; }
 - (AVAudioPlayerNode *)diagnosticPlayerNode { return self.node; }
+- (AVAudioNode *)diagnosticOutputNode { return self.timePitch; }
 - (NSSet *)protectedResources {
     NSMutableSet *resources=[NSMutableSet setWithArray:self.files.allKeys];
     if(self.preparedFile&&self.preparedResource)[resources addObject:self.preparedResource];
@@ -117,7 +123,9 @@ static NSError *RBEngineSourceFormatError(NSString *message) {
 - (void)stopGraph {
     AVAudioPlayerNode *node=self.node;AVAudioEngine *engine=self.engine;
     // Ignore configuration notifications from the graph being torn down.
-    self.node=nil;self.engine=nil;
+    self.node=nil;self.engine=nil;self.timePitch=nil;
+    self.routeTailDrainSeconds=0;self.timePitchLatencySeconds=0;self.timePitchTailSeconds=0;
+    self.productionTailDrainSeconds=0;self.endDrainFrames=0;
     [node stop];[engine stop];
     [self.segments removeAllObjects];[self.files removeAllObjects];[self.paths removeAllObjects];
     self.loadingResource=nil;self.needsRebuild=NO;self.recoveryScheduled=NO;
@@ -127,6 +135,9 @@ static NSError *RBEngineSourceFormatError(NSString *message) {
     AVAudioTime *render=self.node.lastRenderTime;
     AVAudioTime *player=render?[self.node playerTimeForNodeTime:render]:nil;
     if(!player.isSampleTimeValid||player.sampleTime<0)return;
+    // This is the source player clock, upstream of time stretching. Never
+    // multiply it by playbackRate: the time effect already consumes source
+    // frames at that rate. Schedule/cue/seek positions remain source frames.
     // A reset is handled by tick/configuration recovery, never interpreted as
     // a backwards user seek. Keep the last authoritative position meanwhile.
     if(player.sampleTime+1<self.lastNodeSample){self.needsRebuild=YES;return;}
@@ -160,6 +171,10 @@ static NSError *RBEngineSourceFormatError(NSString *message) {
 - (NSDictionary *)diagnostics {
     [self refreshPosition];
     return @{@"backend":self.backendName,@"audioSession":[RBAudioSessionCoordinator diagnostics],@"sampleRate":@(self.sampleRate),@"channels":@(self.format.channelCount),
+             @"playbackRate":@(self.playbackRate),@"effectiveTimePitchRate":@(self.timePitch?self.timePitch.rate:self.playbackRate),
+             @"timePitchBypassed":@(self.timePitch?self.timePitch.bypass:YES),
+             @"timePitchLatencySeconds":@(self.timePitchLatencySeconds),@"timePitchTailSeconds":@(self.timePitchTailSeconds),
+             @"pitchCents":@(self.timePitch?self.timePitch.pitch:0),@"clockDomain":@"source-player-sample-frames",
              @"retainsRunningGraphForFallback":@(self.state==RBPlaybackFailed&&self.engine.isRunning),
              @"renderedFrames":@(self.positionFrame),@"playerSampleFrames":@(self.lastNodeSample),
              @"scheduledFrames":@(self.scheduledCursor),@"enqueuedFrames":@(self.enqueuedFrames),
@@ -177,9 +192,39 @@ static NSError *RBEngineSourceFormatError(NSString *message) {
 - (void)setMuted:(BOOL)muted {
     _muted=muted;self.engine.mainMixerNode.outputVolume=muted?0:1;
 }
+- (void)updateDrainFrames {
+    // AVAudioNode.latency is newer than iOS 8. Query the underlying v2 unit.
+    self.timePitchLatencySeconds=0;self.timePitchTailSeconds=0;
+    if(self.timePitch&&!self.timePitch.bypass){
+        Float64 latency=0,tail=0;UInt32 size=sizeof(Float64);
+        if(AudioUnitGetProperty(self.timePitch.audioUnit,kAudioUnitProperty_Latency,kAudioUnitScope_Global,0,&latency,&size)==noErr&&isfinite(latency)&&latency>=0)
+            self.timePitchLatencySeconds=latency;
+        size=sizeof(Float64);
+        if(AudioUnitGetProperty(self.timePitch.audioUnit,kAudioUnitProperty_TailTime,kAudioUnitScope_Global,0,&tail,&size)==noErr&&isfinite(tail)&&tail>=0)
+            self.timePitchTailSeconds=tail;
+    }
+    self.productionTailDrainSeconds=self.routeTailDrainSeconds+self.timePitchLatencySeconds+self.timePitchTailSeconds;
+    // Drain allowances are wall seconds; the upstream clock runs at source
+    // frames consumed by the effect, so this conversion includes playbackRate.
+    self.endDrainFrames=(AVAudioFramePosition)ceil((self.productionTailDrainSeconds+self.diagnosticTailDrainSeconds)*self.sampleRate*self.playbackRate);
+}
+- (void)setPlaybackRate:(double)rate {
+    [self refreshPosition];
+    _playbackRate=RBClampedPlaybackRate(rate);
+    @try {
+        self.timePitch.rate=_playbackRate;self.timePitch.pitch=0;
+        // A graph opened at 1× bypasses the effect, preserving the verified PCM
+        // path. Once enabled, keep processing even on a live return to 1× so a
+        // bypass toggle cannot discard the effect's buffered source audio.
+        if(_playbackRate!=1.0)self.timePitch.bypass=NO;
+        [self updateDrainFrames];
+    }@catch(NSException *exception){
+        if(self.cues.count)[self fail:RBEngineError(exception.reason?:@"Playback speed could not be applied")];
+    }
+}
 - (void)setDiagnosticTailDrainSeconds:(double)seconds {
     _diagnosticTailDrainSeconds=isfinite(seconds)?MAX(0,MIN(1,seconds)):0;
-    self.endDrainFrames=(AVAudioFramePosition)ceil((self.productionTailDrainSeconds+_diagnosticTailDrainSeconds)*self.sampleRate);
+    [self updateDrainFrames];
 }
 - (void)announceCue {
     if(self.cueIndex<self.cues.count&&self.cueChanged)self.cueChanged(self.cueIndex,self.cues[self.cueIndex]);
@@ -310,9 +355,12 @@ static NSError *RBEngineSourceFormatError(NSString *message) {
     @try {
         [self trace:@"creating-graph"];
         self.engine=[AVAudioEngine new];self.node=[AVAudioPlayerNode new];
-        [self.engine attachNode:self.node];
+        self.timePitch=[AVAudioUnitTimePitch new];self.timePitch.pitch=0;self.timePitch.rate=self.playbackRate;
+        self.timePitch.bypass=self.playbackRate==1.0;
+        [self.engine attachNode:self.node];[self.engine attachNode:self.timePitch];
         [self trace:@"connecting-graph"];
-        [self.engine connect:self.node to:self.engine.mainMixerNode format:self.format];
+        [self.engine connect:self.node to:self.timePitch format:self.format];
+        [self.engine connect:self.timePitch to:self.engine.mainMixerNode format:self.format];
         self.engine.mainMixerNode.outputVolume=self.muted?0:1;
         // Do not prepare/activate the audio session when merely opening a book.
         // On iOS 8, graph preparation belongs after session activation at play.
@@ -479,8 +527,8 @@ static NSError *RBEngineSourceFormatError(NSString *message) {
             if(!isfinite(latency)||latency<0||!isfinite(buffers)||buffers<0){
                 [self fail:RBEngineError(@"The output route did not report a valid drain latency")];return;
             }
-            self.productionTailDrainSeconds=latency+buffers;
-            self.endDrainFrames=(AVAudioFramePosition)ceil((self.productionTailDrainSeconds+self.diagnosticTailDrainSeconds)*self.sampleRate);
+            self.routeTailDrainSeconds=latency+buffers;
+            [self updateDrainFrames];
             [self.node play];[self trace:@"playing"];
         }@catch(NSException *exception){[self fail:RBEngineError(exception.reason)];return;}
         if(self.boundaryStart>0){self.lastHandoffSeconds=[NSProcessInfo processInfo].systemUptime-self.boundaryStart;self.boundaryStart=0;}
@@ -555,7 +603,7 @@ static NSError *RBEngineSourceFormatError(NSString *message) {
     if(self.positionFrame>=self.totalFrames){
         [self synchronizeCue];
         // lastRenderTime precedes presentation. Keep the graph running through
-        // the route's reported latency and two IO buffers before retiring it.
+        // the route/effect's reported latency, tail and two IO buffers before retiring it.
         // Diagnostic taps may request an additional bounded delivery drain;
         // that allowance is zero in the reader and never changes book progress.
         if(self.originFrame+self.lastNodeSample>=self.totalFrames+self.endDrainFrames)[self finishChapter];

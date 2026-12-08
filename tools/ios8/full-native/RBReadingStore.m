@@ -1,4 +1,5 @@
 #import "RBReadingStore.h"
+#import "RBReadingPositionCoordinator.h"
 #import <sqlite3.h>
 #import <math.h>
 
@@ -11,7 +12,31 @@ static BOOL RBDBBind(sqlite3_stmt *stmt,int index,NSString *value) {
 }
 static NSString *RBDBText(sqlite3_stmt *stmt,int column) {
     const unsigned char *value=sqlite3_column_text(stmt,column);
-    return value?[[NSString alloc] initWithUTF8String:(const char *)value]:@"";
+    return value?([[NSString alloc] initWithUTF8String:(const char *)value]?:@""):@"";
+}
+static BOOL RBDBMigratePositions(sqlite3 *db,NSError **error) {
+    NSMutableSet *columns=[NSMutableSet set];sqlite3_stmt *stmt=NULL;
+    int rc=sqlite3_prepare_v2(db,"PRAGMA table_info(reading_position)",-1,&stmt,NULL);
+    if(rc==SQLITE_OK)while((rc=sqlite3_step(stmt))==SQLITE_ROW)[columns addObject:RBDBText(stmt,1)];
+    sqlite3_finalize(stmt);
+    if(rc!=SQLITE_DONE){if(error)*error=RBDBError(db,@"Inspect reading database");return NO;}
+    BOOL addChapter=![columns containsObject:@"listening_chapter"],addAnchor=![columns containsObject:@"listening_text_anchor"];
+    BOOL addFollow=![columns containsObject:@"follow_playback"],addMode=![columns containsObject:@"resume_mode"];
+    if(!addChapter&&!addAnchor&&!addFollow&&!addMode)return YES;
+    if(sqlite3_exec(db,"BEGIN IMMEDIATE",NULL,NULL,NULL)!=SQLITE_OK){if(error)*error=RBDBError(db,@"Begin reading database migration");return NO;}
+    BOOL ok=YES;
+    if(addChapter)ok=sqlite3_exec(db,"ALTER TABLE reading_position ADD COLUMN listening_chapter TEXT NOT NULL DEFAULT ''",NULL,NULL,NULL)==SQLITE_OK;
+    if(ok&&addAnchor)ok=sqlite3_exec(db,"ALTER TABLE reading_position ADD COLUMN listening_text_anchor INTEGER NOT NULL DEFAULT 0",NULL,NULL,NULL)==SQLITE_OK;
+    if(ok&&addFollow)ok=sqlite3_exec(db,"ALTER TABLE reading_position ADD COLUMN follow_playback INTEGER NOT NULL DEFAULT 1",NULL,NULL,NULL)==SQLITE_OK;
+    if(ok&&addMode)ok=sqlite3_exec(db,"ALTER TABLE reading_position ADD COLUMN resume_mode TEXT NOT NULL DEFAULT 'reading'",NULL,NULL,NULL)==SQLITE_OK;
+    // Populate each new column only once. Reopening must never copy the reading
+    // chapter over a subsequently independent listening chapter.
+    if(ok&&addChapter)ok=sqlite3_exec(db,"UPDATE reading_position SET listening_chapter=chapter WHERE resource<>''",NULL,NULL,NULL)==SQLITE_OK;
+    if(ok&&addAnchor)ok=sqlite3_exec(db,"UPDATE reading_position SET listening_text_anchor=text_anchor WHERE resource<>''",NULL,NULL,NULL)==SQLITE_OK;
+    if(ok)ok=sqlite3_exec(db,"PRAGMA user_version=2",NULL,NULL,NULL)==SQLITE_OK;
+    if(ok)ok=sqlite3_exec(db,"COMMIT",NULL,NULL,NULL)==SQLITE_OK;
+    if(!ok){NSError *failure=RBDBError(db,@"Migrate independent reading positions");sqlite3_exec(db,"ROLLBACK",NULL,NULL,NULL);if(error)*error=failure;}
+    return ok;
 }
 @implementation RBReadingStore {
     sqlite3 *_db;
@@ -30,24 +55,27 @@ static NSString *RBDBText(sqlite3_stmt *stmt,int column) {
     if(sqlite3_exec(_db,schema,NULL,NULL,NULL)!=SQLITE_OK){
         if(error)*error=RBDBError(_db,@"Initialize reading database");return nil;
     }
+    if(!RBDBMigratePositions(_db,error))return nil;
     return self;
 }
 - (void)dealloc { if(_db)sqlite3_close(_db); }
 - (NSDictionary *)positionForBook:(NSString *)book error:(NSError **)error {
     sqlite3_stmt *stmt=NULL;NSDictionary *position=nil;
-    const char *sql="SELECT chapter, fragment, resource, cue, offset, text_anchor FROM reading_position WHERE book=?";
+    const char *sql="SELECT chapter, fragment, resource, cue, offset, text_anchor, listening_chapter, listening_text_anchor, follow_playback, resume_mode FROM reading_position WHERE book=?";
     int rc=sqlite3_prepare_v2(_db,sql,-1,&stmt,NULL);
     if(rc==SQLITE_OK&&RBDBBind(stmt,1,book)){
         rc=sqlite3_step(stmt);
-        if(rc==SQLITE_ROW)position=@{@"chapter":RBDBText(stmt,0),@"fragment":RBDBText(stmt,1),@"resource":RBDBText(stmt,2),@"cue":@(sqlite3_column_int64(stmt,3)),@"offset":@(sqlite3_column_double(stmt,4)),@"textAnchor":@(sqlite3_column_int64(stmt,5))};
+        if(rc==SQLITE_ROW)position=RBValidatedReadingPosition(@{@"chapter":RBDBText(stmt,0),@"fragment":RBDBText(stmt,1),@"resource":RBDBText(stmt,2),@"cue":@(sqlite3_column_int64(stmt,3)),@"offset":@(sqlite3_column_double(stmt,4)),@"textAnchor":@(sqlite3_column_int64(stmt,5)),@"listeningChapter":RBDBText(stmt,6),@"listeningTextAnchor":@(sqlite3_column_int64(stmt,7)),@"followPlayback":@(sqlite3_column_int(stmt,8)!=0),@"resumeMode":RBDBText(stmt,9)},error);
     }else if(rc==SQLITE_OK)rc=SQLITE_MISUSE;
     if(rc!=SQLITE_ROW&&rc!=SQLITE_DONE&&error)*error=RBDBError(_db,@"Read position");
     sqlite3_finalize(stmt);return position;
 }
-- (BOOL)savePosition:(NSDictionary *)p forBook:(NSString *)book error:(NSError **)error {
+- (BOOL)savePosition:(NSDictionary *)position forBook:(NSString *)book error:(NSError **)error {
+    NSDictionary *p=RBValidatedReadingPosition(position,error);
+    if(!p)return NO;
     double offset=[p[@"offset"] doubleValue];
     long long cue=[p[@"cue"] longLongValue],anchor=[p[@"textAnchor"] longLongValue];
-    if(!book.length||!isfinite(offset)||offset<0||cue<0||anchor<0){
+    if(![book isKindOfClass:[NSString class]]||!book.length||![p[@"chapter"] length]){
         if(error)*error=[NSError errorWithDomain:@"Minstrel.ReadingStore" code:SQLITE_MISUSE userInfo:@{NSLocalizedDescriptionKey:@"Invalid position"}];
         return NO;
     }
@@ -55,11 +83,12 @@ static NSString *RBDBText(sqlite3_stmt *stmt,int column) {
     if(sqlite3_exec(_db,"BEGIN IMMEDIATE",NULL,NULL,NULL)!=SQLITE_OK){
         if(error)*error=RBDBError(_db,@"Begin position transaction");return NO;
     }
-    const char *sql="INSERT OR REPLACE INTO reading_position(book,chapter,fragment,resource,cue,offset,text_anchor,updated) VALUES(?,?,?,?,?,?,?,?)";
+    const char *sql="INSERT OR REPLACE INTO reading_position(book,chapter,fragment,resource,cue,offset,text_anchor,updated,listening_chapter,listening_text_anchor,follow_playback,resume_mode) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)";
     sqlite3_stmt *stmt=NULL;
     int rc=sqlite3_prepare_v2(_db,sql,-1,&stmt,NULL);
     BOOL bound=rc==SQLITE_OK&&RBDBBind(stmt,1,book)&&RBDBBind(stmt,2,p[@"chapter"])&&RBDBBind(stmt,3,p[@"fragment"])&&RBDBBind(stmt,4,p[@"resource"])&&
-        sqlite3_bind_int64(stmt,5,cue)==SQLITE_OK&&sqlite3_bind_double(stmt,6,offset)==SQLITE_OK&&sqlite3_bind_int64(stmt,7,anchor)==SQLITE_OK&&sqlite3_bind_double(stmt,8,[NSDate date].timeIntervalSince1970)==SQLITE_OK;
+        sqlite3_bind_int64(stmt,5,cue)==SQLITE_OK&&sqlite3_bind_double(stmt,6,offset)==SQLITE_OK&&sqlite3_bind_int64(stmt,7,anchor)==SQLITE_OK&&sqlite3_bind_double(stmt,8,[NSDate date].timeIntervalSince1970)==SQLITE_OK&&
+        RBDBBind(stmt,9,p[@"listeningChapter"])&&sqlite3_bind_int64(stmt,10,[p[@"listeningTextAnchor"] longLongValue])==SQLITE_OK&&sqlite3_bind_int(stmt,11,[p[@"followPlayback"] boolValue]?1:0)==SQLITE_OK&&RBDBBind(stmt,12,p[@"resumeMode"]);
     BOOL ok=bound&&sqlite3_step(stmt)==SQLITE_DONE;
     NSError *failure=ok?nil:RBDBError(_db,@"Write reading position");
     sqlite3_finalize(stmt);

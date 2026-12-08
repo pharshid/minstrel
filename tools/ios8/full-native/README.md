@@ -1,14 +1,20 @@
 # Minstrel Text: zero-JavaScript rendering experiment
 
-**Current milestone: [0.8 — scheduled audio and native reading](MILESTONE-0.8.md).**
-The reader now prefers AVAudioEngine, retains an AVAudioPlayer compatibility
-backend, and includes native appearance, content-detail, selection and
-accessibility controls. The sections below preserve the earlier milestone
-history; their remaining-work lists describe those earlier builds.
+**Current milestone: [0.9 — playback controls and independent positions](MILESTONE-0.9.md).**
+The reader provides 0.5–2× pitch-preserving playback on its AVAudioEngine and
+AVAudioPlayer backends, tap-to-play and source-time transport controls, and
+independent reading/listening positions with resume and follow modes. Native
+appearance, content details, selection and accessibility controls remain available.
+See the [current controls guide](READING-CONTROLS.md),
+[playback acceptance guide](PLAYBACK-CONTROLS.md), and [priority roadmap](ROADMAP.md).
+The sections below preserve the earlier milestone history; their remaining-work
+lists describe those earlier builds. The [0.8 milestone](MILESTONE-0.8.md) retains
+its original scheduling, content and full-book validation receipts.
 
 Target: iPad mini 1 (iPad2,6), iOS 8.4.1, ARMv7. This is a separate
-experimental reader, not the current production Minstrel. It is intentionally
-limited to the user's existing Moby-Dick (Frank Muller, read-along) EPUB.
+experimental reader, separate from the current production Minstrel. Validation
+uses the user's Moby-Dick (Frank Muller, read-along) EPUB and generated fixtures;
+broader EPUB/SMIL compatibility remains a roadmap item.
 
 ## Build and installation
 
