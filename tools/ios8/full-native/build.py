@@ -1,0 +1,131 @@
+#!/usr/bin/env python3
+"""Build a separate, zero-JavaScript ARMv7 DTCoreText experiment."""
+from pathlib import Path
+import subprocess as sp
+import shutil
+import plistlib
+import zipfile
+import concurrent.futures
+import argparse
+
+parser=argparse.ArgumentParser(description=__doc__)
+parser.add_argument("--build",type=Path,default=Path.home()/"tools/minstrel-ios8-build/audit/full-native/prototype")
+parser.add_argument("--refs",type=Path,default=Path.home()/"tools/minstrel-ios8-build/audit/full-native")
+parser.add_argument("--toolchain",type=Path,default=Path.home()/"tools/ipad-reader-build/toolchain/linux/iphone")
+parser.add_argument("--sdk",type=Path,default=Path.home()/"tools/ipad-reader-build/sdk/iPhoneOS10.3.sdk")
+parser.add_argument("--signer",type=Path,default=Path.home()/"tools/ipad-reader-build/ldid")
+a=parser.parse_args()
+here=Path(__file__).resolve().parent
+repo=here.parents[2]
+build=a.build.resolve()
+build.mkdir(parents=True,exist_ok=True)
+refs=a.refs.resolve()
+libs=[("DTCoreText","1.6.27","https://github.com/Cocoanetics/DTCoreText.git","9d2d4d2296e5d2d852a7d3c592b817d913a5d020"),("DTFoundation","1.7.5","https://github.com/Cocoanetics/DTFoundation.git","988a96d96e2136eecdfdf0b308f8d4cd7a748cf9")]
+for name,tag,url,revision in libs:
+    path=refs/(name+"-"+tag)
+    if not path.exists():
+        sp.run(["git","clone","--depth","1","--branch",tag,url,str(path)],check=True)
+    actual=sp.check_output(["git","-C",str(path),"rev-parse","HEAD"],text=True).strip()
+    if actual!=revision:raise SystemExit("Unexpected revision "+actual)
+    if sp.check_output(["git","-C",str(path),"status","--porcelain"],text=True).strip():
+        raise SystemExit("Reference checkout is modified: "+str(path))
+dt=refs/"DTCoreText-1.6.27/Core/Source"
+foundation=refs/"DTFoundation-1.7.5/Core/Source"
+stage=build/"stage"
+if stage.exists():shutil.rmtree(stage)
+src=stage/"src";src.mkdir(parents=True)
+app=stage/"Payload/NativeText.app";app.mkdir(parents=True)
+objects=stage/"objects";objects.mkdir()
+inc=src/"include"
+for key in ("DTCoreText","DTFoundation"):
+    (inc/key).mkdir(parents=True)
+# Copy only relevant DTFoundation subspecs, deliberately exclude its WebView category.
+foundation_dirs=[foundation,foundation/"iOS",foundation/"DTHTMLParser",foundation/"iOS/DTAnimatedGIF"]
+sources=[]
+for directory in foundation_dirs:
+    for file in sorted(directory.glob("*")):
+        if file.suffix not in (".h",".m") or "UIWebView" in file.name:continue
+        dst=inc/"DTFoundation"/file.name
+        shutil.copy2(file,dst)
+        if file.suffix==".m":sources.append(dst)
+for file in sorted(dt.glob("*")):
+    if file.suffix not in (".h",".m",".c"):continue
+    dst=inc/"DTCoreText"/file.name
+    shutil.copy2(file,dst)
+    if file.suffix in (".m",".c"):sources.append(dst)
+# DTCoreText 1.6.27 still contains a redundant iOS 11 safe-area hook.
+# Remove it only from the staged copy; no pre-iOS-11 behavior changes.
+f=inc/"DTCoreText/DTAttributedTextView.m"
+s=f.read_text()
+old="- (void)safeAreaInsetsDidChange\n{\n\t[super safeAreaInsetsDidChange];\n}"
+assert s.count(old)==1
+f.write_text(s.replace(old,""))
+# Existing indexed archive service and vetted MiniZip subset.
+mini=repo/"cordova/src_plugins/readbeyond-plugin-unzipper/src/ios/MiniZip"
+for file in mini.glob("*.h"):shutil.copy2(file,src/file.name)
+for name in ("ioapi.c","unzip.c"):
+    dst=src/name;shutil.copy2(mini/name,dst);sources.append(dst)
+for file in (here.parent/"native").glob("RBArchiveService.*"):
+    dst=src/file.name;shutil.copy2(file,dst)
+    if file.suffix==".m":sources.append(dst)
+for file in here.glob("*"):
+    if file.suffix not in (".m",".h"):continue
+    dst=src/file.name;shutil.copy2(file,dst)
+    if file.suffix==".m":sources.append(dst)
+shutil.copy2(dt/"default.css",app/"default.css")
+for name,tag,_,_ in libs:
+    root=refs/(name+"-"+tag)
+    license=next((x for x in root.iterdir() if x.name.upper().startswith("LICENSE") and x.is_file()),None)
+    if license:shutil.copy2(license,app/(name+"-LICENSE.txt"))
+shutil.copy2(repo/"LICENSE",app/"Minstrel-LICENSE.txt")
+# Match the existing build's compatibility shim for missing trimmed-SDK symbols.
+compat=src/"LegacyCCompat.c"
+compat.write_text("""
+#include <stddef.h>
+#undef memcpy
+__attribute__((visibility("hidden"))) void *memcpy(void *dst,const void *src,size_t n) {
+    volatile unsigned char *d=dst; const volatile unsigned char *s=src;
+    while(n--) *d++=*s++;
+    return dst;
+}
+void *minstrel_memcpy(void *dst,const void *src,size_t n) { return memcpy(dst,src,n); }
+int minstrel_strcmp(const char *a,const char *b) {
+    while(*a && *a==*b) { ++a; ++b; }
+    return (unsigned char)*a-(unsigned char)*b;
+}
+""")
+sources.append(compat)
+cc=str(a.toolchain/"bin/clang")
+base=[cc,"-target","armv7-apple-ios8.0","-isysroot",str(a.sdk),"-O2","-fblocks","-I"+str(src),"-I"+str(inc),"-I"+str(inc/"DTCoreText"),"-I"+str(inc/"DTFoundation"),"-I"+str(a.sdk/"usr/include/libxml2"),"-Wno-deprecated-declarations","-Wno-nullability-completeness","-Wno-incompatible-pointer-types","-Wno-unguarded-availability"]
+def compile_one(item):
+    i,f=item
+    o=objects/(str(i)+"-"+f.stem+".o")
+    command=base.copy()
+    if f.suffix==".m":command+=["-fobjc-arc","-include","UIKit/UIKit.h","-include","CoreText/CoreText.h"]
+    else:command+=["-fno-builtin","-Dmemcpy=minstrel_memcpy","-Dstrcmp=minstrel_strcmp"]
+    r=sp.run(command+["-c",str(f),"-o",str(o)],stdout=sp.PIPE,stderr=sp.STDOUT,text=True)
+    (objects/(str(i)+"-"+f.stem+".log")).write_text(r.stdout)
+    return o,f,r
+print("Compiling",len(sources),"native source files",flush=True)
+with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
+    results=list(pool.map(compile_one,enumerate(sources)))
+failed=[x for x in results if x[2].returncode]
+if failed:
+    for o,f,r in failed:print("ERROR",f.name,r.stdout[-1800:])
+    raise SystemExit(str(len(failed))+" compilation failures")
+# ld64-609 crashes deduplicating some ARMv7 code in the parser.
+link=[cc,"-target","armv7-apple-ios8.0","-isysroot",str(a.sdk),"-Wl,-no_deduplicate"]
+for framework in ("Foundation","UIKit","CoreGraphics","CoreFoundation","CoreText","ImageIO","QuartzCore","AVFoundation","MediaPlayer","AudioToolbox","CoreMedia","MobileCoreServices","SystemConfiguration","Security","CFNetwork"):
+    link+=["-framework",framework]
+link += sorted(str(x[0]) for x in results)+["-lxml2","-lz","-o",str(app/"NativeText")]
+r=sp.run(link,stdout=sp.PIPE,stderr=sp.STDOUT,text=True)
+(build/"link.log").write_text(r.stdout)
+if r.returncode:print(r.stdout[-10000:]);raise SystemExit("Link failed")
+info={"CFBundleExecutable":"NativeText","CFBundleIdentifier":"local.dev.minstreltext","CFBundleName":"MinstrelText","CFBundleDisplayName":"Minstrel Text","CFBundleVersion":"1","CFBundleShortVersionString":"0.1","CFBundlePackageType":"APPL","MinimumOSVersion":"8.0","UIDeviceFamily":[2],"UIFileSharingEnabled":True,"UISupportedInterfaceOrientations":["UIInterfaceOrientationPortrait","UIInterfaceOrientationPortraitUpsideDown","UIInterfaceOrientationLandscapeLeft","UIInterfaceOrientationLandscapeRight"]}
+(app/"Info.plist").write_bytes(plistlib.dumps(info))
+sp.run([str(a.signer),"-S","-Hsha1",str(app/"NativeText")],check=True)
+ipa=build/"MinstrelText.ipa"
+with zipfile.ZipFile(ipa,"w",compression=zipfile.ZIP_DEFLATED) as z:
+    for f in app.rglob("*"):
+        if f.is_file():z.write(f,f.relative_to(stage))
+print("IPA:",ipa,ipa.stat().st_size,"bytes")
