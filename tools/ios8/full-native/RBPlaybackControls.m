@@ -36,7 +36,7 @@ static NSString *RBSpokenPlaybackTime(double seconds) {
 @end
 
 @interface RBPlaybackControls ()
-@property(nonatomic,readwrite,strong) UIButton *playButton,*backButton,*forwardButton,*rateButton,*readingButton,*listeningButton,*followButton;
+@property(nonatomic,readwrite,strong) UIButton *playButton,*backButton,*forwardButton,*rateButton,*sleepButton,*readingButton,*listeningButton,*followButton;
 @property(nonatomic,readwrite,strong) UISlider *seekSlider;
 @property(nonatomic,strong) UILabel *timeLabel,*durationLabel;
 @property(nonatomic,readwrite) BOOL scrubbing;
@@ -59,6 +59,9 @@ static NSString *RBSpokenPlaybackTime(double seconds) {
         _playButton=[self button:@"Play" label:@"Play narration" action:@selector(toggle)];
         _forwardButton=[self button:@"+30" label:@"Skip forward 30 seconds" action:@selector(forward)];
         _rateButton=[self button:@"1×" label:@"Playback speed" action:@selector(rate)];
+        _sleepButton=[self button:@"Sleep" label:@"Sleep timer and automatic rewind" action:@selector(listeningOptions)];
+        _sleepButton.accessibilityHint=@"Sets when narration stops and how far to rewind when resuming.";
+        [self updateSleepMode:RBSleepOff remaining:0 rewind:0 available:NO];
         _readingButton=[self button:@"Resume reading" label:@"Resume reading" action:@selector(read)];
         _listeningButton=[self button:@"Resume listening" label:@"Resume listening" action:@selector(listen)];
         _followButton=[self button:@"Follow: On" label:@"Follow narration" action:@selector(follow)];
@@ -83,13 +86,13 @@ static NSString *RBSpokenPlaybackTime(double seconds) {
 }
 - (void)layoutSubviews {
     [super layoutSubviews];CGFloat w=MAX(0,self.bounds.size.width),inset=8,usable=MAX(0,w-2*inset);
-    NSArray *transport=@[self.backButton,self.playButton,self.forwardButton,self.rateButton];
+    NSArray *transport=@[self.backButton,self.playButton,self.forwardButton,self.rateButton,self.sleepButton];
     NSArray *positions=@[self.readingButton,self.listeningButton,self.followButton];
     CGFloat seekY=44;
     if(w>=700){
         [self.readingButton setTitle:@"Resume reading" forState:UIControlStateNormal];
         [self.listeningButton setTitle:@"Resume listening" forState:UIControlStateNormal];
-        CGFloat widths[]={56,72,56,64};CGFloat x=inset;
+        CGFloat widths[]={52,64,52,60,78};CGFloat x=inset;
         for(NSUInteger i=0;i<transport.count;i++){UIView *view=transport[i];view.frame=CGRectMake(x,0,widths[i],44);x+=widths[i];}
         CGFloat positionStart=x,positionSpace=MAX(132,w-inset-positionStart);
         for(NSUInteger i=0;i<positions.count;i++){
@@ -113,6 +116,18 @@ static NSString *RBSpokenPlaybackTime(double seconds) {
     self.timeLabel.frame=CGRectMake(inset,seekY,timeWidth,44);
     self.durationLabel.frame=CGRectMake(w-inset-timeWidth,seekY,timeWidth,44);
     self.seekSlider.frame=CGRectMake(inset+timeWidth,seekY,MAX(44,w-2*(inset+timeWidth)),44);
+}
+- (void)updateSleepMode:(RBSleepMode)mode remaining:(double)seconds rewind:(unsigned)rewind available:(BOOL)available {
+    self.sleepButton.enabled=available;
+    NSString *timerValue=@"Off",*title=@"Sleep";
+    if(mode==RBSleepSectionEnd){title=@"End";timerValue=@"End of listening section";}
+    else if(mode==RBSleepCountdown){
+        unsigned minutes=(unsigned)ceil(MAX(0,MIN(7200,isfinite(seconds)?seconds:0))/60.0);
+        title=[NSString stringWithFormat:@"%um",minutes];
+        timerValue=[NSString stringWithFormat:@"%u minutes remaining",minutes];
+    }
+    [self.sleepButton setTitle:title forState:UIControlStateNormal];
+    self.sleepButton.accessibilityValue=[NSString stringWithFormat:@"Timer: %@. Automatic rewind: %@.",timerValue,rewind?[NSString stringWithFormat:@"%u seconds",rewind]:@"Off"];
 }
 - (void)applyReadingOptions:(NSDictionary *)options {
     self.backgroundColor=RBReadingBackground(options);UIColor *foreground=RBReadingForeground(options);
@@ -153,6 +168,7 @@ static NSString *RBSpokenPlaybackTime(double seconds) {
 - (void)back {if(self.skipBySeconds)self.skipBySeconds(-15);}
 - (void)forward {if(self.skipBySeconds)self.skipBySeconds(30);}
 - (void)rate {if(self.chooseRate)self.chooseRate();}
+- (void)listeningOptions {if(self.chooseListeningOptions)self.chooseListeningOptions();}
 - (void)read {if(self.resumeReading)self.resumeReading();}
 - (void)listen {if(self.resumeListening)self.resumeListening();}
 - (void)follow {if(self.followChanged)self.followChanged(!self.following);}

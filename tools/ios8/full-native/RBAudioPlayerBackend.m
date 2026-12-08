@@ -86,15 +86,26 @@ static NSError *RBPlaybackError(NSString *text) {
     double begin=[cue[@"begin"] doubleValue],end=[cue[@"end"] doubleValue];
     return [self.chapterStarts[self.cueIndex] doubleValue]+MAX(0,MIN(end-begin,self.time-begin));
 }
-- (void)skipBySeconds:(double)seconds {
-    if(!isfinite(seconds)||!self.cues.count||!self.player||self.state==RBPlaybackLoading)return;
+- (BOOL)seekRelativeSeconds:(double)seconds autoplay:(BOOL)autoplay {
+    if(!isfinite(seconds)||!self.cues.count||!self.player||self.state==RBPlaybackLoading)return NO;
     double target=MAX(0,MIN(MAX(0,self.chapterDuration-0.01),self.chapterTime+seconds));
     NSUInteger lo=0,hi=self.chapterStarts.count;
     while(lo+1<hi){
         NSUInteger mid=lo+(hi-lo)/2;
         if([self.chapterStarts[mid] doubleValue]<=target)lo=mid;else hi=mid;
     }
-    [self seekToCue:lo offset:target-[self.chapterStarts[lo] doubleValue] autoplay:self.state==RBPlaybackPlaying];
+    [self seekToCue:lo offset:target-[self.chapterStarts[lo] doubleValue] autoplay:autoplay];
+    return YES;
+}
+- (void)skipBySeconds:(double)seconds {
+    [self seekRelativeSeconds:seconds autoplay:self.state==RBPlaybackPlaying];
+}
+- (BOOL)resumeRewindingBySeconds:(double)seconds {
+    // Explicit Play must still reacquire an interrupted session. Do not
+    // replace that path with an asynchronous seek when interrupted.
+    if(!isfinite(seconds)||seconds<=0||self.interrupted||
+       (self.state!=RBPlaybackPaused&&self.state!=RBPlaybackFinished))return NO;
+    return [self seekRelativeSeconds:-seconds autoplay:YES];
 }
 - (void)discardPreparation {
     [self.preparedPlayer stop];self.preparedPlayer=nil;self.preparedResource=nil;self.preparedPath=nil;

@@ -37,6 +37,9 @@ typedef NS_ENUM(NSInteger,RBPlaybackBackendPreference) {
 - (void)openCues:(NSArray *)cues start:(NSUInteger)index offset:(double)offset autoplay:(BOOL)autoplay;
 - (void)seekToCue:(NSUInteger)index offset:(double)offset autoplay:(BOOL)autoplay;
 - (void)skipBySeconds:(double)seconds;
+// Resume from a paused/finished position with one source-clock seek.
+// Returns NO without a seek if the backend cannot do this safely.
+- (BOOL)resumeRewindingBySeconds:(double)seconds;
 - (void)play;
 - (void)pause;
 - (void)stop;

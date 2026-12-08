@@ -11,6 +11,8 @@
 #import "RBReadingStore.h"
 #import "RBReadingPositionCoordinator.h"
 #import "RBPlaybackControls.h"
+#import "RBListeningPolicy.h"
+#import "RBListeningValidation.h"
 #import "RBP0ReaderValidation.h"
 #import "RBSpeedValidation.h"
 #import "RBHardwareValidationObserver.h"
@@ -50,6 +52,9 @@ static NSDictionary *RBMemory(void) {
 @property(nonatomic,strong) UIButton *fullscreenButton;
 @property(nonatomic) UIInterfaceOrientationMask lockedOrientationMask;
 @property(nonatomic) BOOL fullscreen;
+@property(nonatomic) BOOL listeningTesting;
+@property(nonatomic) BOOL listeningBackgroundTesting;
+@property(nonatomic) BOOL listeningTestStarted;
 @property(nonatomic) BOOL appearanceTesting;
 @property(nonatomic) BOOL appearanceTestStarted;
 @property(nonatomic) BOOL typographyRendering;
@@ -192,7 +197,11 @@ static NSDictionary *RBMemory(void) {
 @property(nonatomic,strong) dispatch_queue_t work;
 @end
 
-@implementation RBReader
+static double RBListeningWall(void){return [NSDate timeIntervalSinceReferenceDate];}
+static double RBListeningUptime(void){return [NSProcessInfo processInfo].systemUptime;}
+@implementation RBReader {
+    RBListeningPolicy _listeningPolicy;
+}
 - (UIButton *)button:(NSString *)title action:(SEL)action {
     UIButton *b=[UIButton buttonWithType:UIButtonTypeSystem];[b setTitle:title forState:UIControlStateNormal];
     b.titleLabel.font=[UIFont systemFontOfSize:20];[b addTarget:self action:action forControlEvents:UIControlEventTouchUpInside];return b;
@@ -200,6 +209,8 @@ static NSDictionary *RBMemory(void) {
 - (void)viewDidLoad {
     [super viewDidLoad];
     NSArray *args=[[NSProcessInfo processInfo] arguments];
+    self.listeningBackgroundTesting=[args containsObject:@"--verify-native-listening-background"];
+    self.listeningTesting=self.listeningBackgroundTesting||[args containsObject:@"--verify-native-listening"];
     self.appearanceTesting=[args containsObject:@"--verify-native-appearance"];
     self.catalogTesting=[args containsObject:@"--verify-native-catalog"];
     self.catalogObservation=[args containsObject:@"--observe-native-library"];
@@ -238,10 +249,10 @@ static NSDictionary *RBMemory(void) {
     [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(restoreBookBrightness:) name:UIApplicationWillResignActiveNotification object:nil];
     self.view.backgroundColor=RBReadingBackground(self.typographyOptions);
     NSError *storeError=nil;
-    NSString *database=self.appearanceTesting?@"native-appearance-test.sqlite":self.p0Testing?@"native-p0-test.sqlite":self.readerUITesting?@"native-reader-ui-test.sqlite":self.textLibraryTesting?@"native-plain-test.sqlite":self.libraryTesting?@"native-library-test.sqlite":((self.storageWriteTest||self.storageRestoreTest)?@"native-reading-test.sqlite":@"native-reading.sqlite");
+    NSString *database=self.listeningTesting?@"native-listening-test.sqlite":self.appearanceTesting?@"native-appearance-test.sqlite":self.p0Testing?@"native-p0-test.sqlite":self.readerUITesting?@"native-reader-ui-test.sqlite":self.textLibraryTesting?@"native-plain-test.sqlite":self.libraryTesting?@"native-library-test.sqlite":((self.storageWriteTest||self.storageRestoreTest)?@"native-reading-test.sqlite":@"native-reading.sqlite");
     // Independent validation launches always begin at their fixture's initial
     // chapter. Reopening books within a run still exercises saved positions.
-    if(self.p0Testing||self.readerUITesting||self.appearanceTesting)[[NSFileManager defaultManager] removeItemAtPath:RBReportPath(database) error:nil];
+    if(self.p0Testing||self.readerUITesting||self.appearanceTesting||self.listeningTesting)[[NSFileManager defaultManager] removeItemAtPath:RBReportPath(database) error:nil];
     if(!self.catalogTesting&&!self.testing&&!self.transitionTesting&&!self.cacheRepairTest&&!self.lifecycleTesting&&!self.realInterruptionTesting&&!self.backgroundFallbackTesting&&!self.speedTesting)
         self.readingStore=[[RBReadingStore alloc] initWithPath:RBReportPath(database) error:&storeError];
     self.storageFailed=storeError!=nil;
@@ -255,13 +266,15 @@ static NSDictionary *RBMemory(void) {
     self.playback.muted=[self isTestLaunch];
     NSNumber *savedRate=[self isTestLaunch]?nil:[[NSUserDefaults standardUserDefaults] objectForKey:@"RBPlaybackRate"];
     self.playback.playbackRate=savedRate?savedRate.doubleValue:1.0;
+    NSInteger rewind=[self isTestLaunch]?0:[[NSUserDefaults standardUserDefaults] integerForKey:@"RBAutomaticRewindSeconds"];
+    RBRewindSet(&_listeningPolicy,rewind>=0&&rewind<=30?(unsigned)rewind:0);
     self.media=[RBMediaControls new];
     self.lifecycleReport=[NSMutableDictionary dictionary];
     [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(enteredForeground:) name:UIApplicationDidBecomeActiveNotification object:nil];
     self.transitionReport=[NSMutableDictionary dictionaryWithDictionary:@{@"runID":[NSUUID UUID].UUIDString,@"startedAt":[NSDate date]}];
     __weak RBReader *weakSelf=self;
     self.media.playRequested=^{[weakSelf playNarration];};
-    self.media.pauseRequested=^{RBReader *r=weakSelf;[r.playback pause];[r savePosition];};
+    self.media.pauseRequested=^{[weakSelf pauseNarration];};
     self.media.toggleRequested=^{[weakSelf toggle];};
     self.media.skipRequested=^(double seconds){[weakSelf skipNarrationBySeconds:seconds];};
     self.media.rateRequested=^(double rate){[weakSelf setPlaybackRate:rate];};
@@ -329,6 +342,7 @@ static NSDictionary *RBMemory(void) {
     self.playbackControls.skipBySeconds=^(double seconds){[weakSelf skipNarrationBySeconds:seconds];};
     self.playbackControls.seekToChapterTime=^(double seconds){[weakSelf seekToChapterTime:seconds];};
     self.playbackControls.chooseRate=^{[weakSelf showPlaybackRate];};
+    self.playbackControls.chooseListeningOptions=^{[weakSelf showListeningOptions];};
     self.playbackControls.resumeReading=^{[weakSelf resumeReading];};
     self.playbackControls.resumeListening=^{[weakSelf resumeListening];};
     self.playbackControls.followChanged=^(BOOL following){[weakSelf setFollowPlayback:following];};
@@ -363,11 +377,11 @@ static NSDictionary *RBMemory(void) {
     else {self.status.text=@"Copy a reflowable EPUB into Downloads or app Documents.";[self controls];}
 }
 - (BOOL)isTestLaunch {
-    return self.appearanceTesting||self.catalogTesting||self.p0Testing||self.speedTesting||self.testing||self.transitionTesting||self.lifecycleTesting||self.libraryTesting||self.textLibraryTesting||self.storageWriteTest||self.storageRestoreTest||self.cacheRepairTest||self.readerUITesting||self.realInterruptionTesting||self.backgroundFallbackTesting;
+    return self.listeningTesting||self.appearanceTesting||self.catalogTesting||self.p0Testing||self.speedTesting||self.testing||self.transitionTesting||self.lifecycleTesting||self.libraryTesting||self.textLibraryTesting||self.storageWriteTest||self.storageRestoreTest||self.cacheRepairTest||self.readerUITesting||self.realInterruptionTesting||self.backgroundFallbackTesting;
 }
 - (void)openPublication:(NSString *)path {
     if(![RBLocalLibrary containsPath:path]){self.status.text=@"Local EPUB is no longer available.";return;}
-    [self savePosition];[self.brightnessSession restore];[self cancelAutomaticChapterDisplay];self.busy=YES;self.typographyRendering=NO;self.renderGeneration++;self.chapterRequestGeneration++;[self.playback stop];[self.playback discardPreparation];[self.media clear];
+    [self savePosition];RBListeningBookChanged(&_listeningPolicy);[self.brightnessSession restore];[self cancelAutomaticChapterDisplay];self.busy=YES;self.typographyRendering=NO;self.renderGeneration++;self.chapterRequestGeneration++;[self.playback stop];[self.playback discardPreparation];[self.media clear];
     self.chapter=nil;self.pageMap=nil;self.preservesReflowAnchor=NO;self.currentID=nil;self.pendingPosition=nil;self.pendingNavFragment=nil;self.lastSavedPosition=nil;
     self.positionCoordinator=nil;self.listeningChapterPath=nil;self.listeningCues=nil;self.listeningChapterIndex=NSNotFound;self.displayLoading=NO;self.openingListening=NO;
     self.preparedChapter=nil;self.preparedChapterPath=nil;self.prefetchReady=nil;self.prefetchRequestedFor=nil;
@@ -779,6 +793,9 @@ static NSDictionary *RBMemory(void) {
 - (void)scrollViewWillBeginDragging:(UIScrollView *)scrollView {if(scrollView==self.reader){self.preservesReflowAnchor=NO;[self beginManualReading];}}
 - (void)scrollViewDidEndDragging:(UIScrollView *)scrollView willDecelerate:(BOOL)decelerate {if(scrollView==self.reader&&!decelerate){[self recordReadingPosition];[self updatePageAccessibility];[self savePosition];}}
 - (void)startReaderUIValidationIfNeeded {
+    if(self.listeningTesting&&!self.listeningTestStarted&&!self.busy&&self.chapter&&self.playback.state==RBPlaybackPaused){
+        self.listeningTestStarted=YES;dispatch_async(dispatch_get_main_queue(),^{RBRunListeningValidation(self,self.listeningBackgroundTesting);});
+    }
     if(self.appearanceTesting&&!self.appearanceTestStarted&&!self.busy&&self.chapter){
         self.appearanceTestStarted=YES;dispatch_async(dispatch_get_main_queue(),^{RBRunAppearanceValidation(self);});
     }
@@ -1024,6 +1041,7 @@ static NSDictionary *RBMemory(void) {
     }});
 }
 - (void)saveBeforeBackground:(NSNotification *)note {
+    [self expireSleepAtSectionEnd:NO];
     [self recordReadingPosition];[self savePosition];
     if(self.busy)[self beginHandoffTask];
     if(self.lifecycleTesting&&!self.lifecycleDone&&self.lifecycleStarted&&!self.backgroundObserved&&[self.lifecycleReport[@"readyForBackground"] boolValue]){
@@ -1036,6 +1054,7 @@ static NSDictionary *RBMemory(void) {
     }
 }
 - (void)enteredForeground:(NSNotification *)note {
+    [self expireSleepAtSectionEnd:NO];
     // Paused legacy restoration may deliberately show the manual reading page.
     // Only resume active listening-follow intent, or an explicitly deferred target.
     if(self.positionCoordinator.followsPlayback&&self.listeningChapterPath&&
@@ -1051,10 +1070,14 @@ static NSDictionary *RBMemory(void) {
     BOOL listening=self.listeningCues.count>0||self.positionCoordinator.listeningPosition!=nil;
     RBPlaybackState state=self.playback.state;
     [self.playbackControls updateState:state time:self.playback.chapterTime duration:self.playback.chapterDuration rate:self.playback.playbackRate following:self.positionCoordinator.followsPlayback readingAvailable:self.chapter!=nil&&!self.busy listeningAvailable:listening];
+    [self.playbackControls updateSleepMode:_listeningPolicy.mode remaining:RBSleepRemaining(&_listeningPolicy,RBListeningWall(),RBListeningUptime()) rewind:_listeningPolicy.rewindSeconds available:listening&&self.readingKey.length>0];
     BOOL testing=(self.transitionTesting&&!self.testDone)||(self.testing&&!self.testDone)||(self.lifecycleTesting&&!self.lifecycleDone);
     self.playbackControls.userInteractionEnabled=!self.auditRunning&&!testing;
 }
 - (void)playbackUITick:(NSTimer *)timer {
+    // This existing common-mode timer also runs during active background
+    // audio. No background task is held solely to service a sleep timer.
+    [self expireSleepAtSectionEnd:NO];
     if([UIApplication sharedApplication].applicationState!=UIApplicationStateBackground)[self updatePlaybackControls];
 }
 - (void)controls {
@@ -1195,6 +1218,8 @@ static NSDictionary *RBMemory(void) {
     if(index<0||index>=(NSInteger)self.publication.chapterPaths.count)return;
     NSString *path=self.publication.chapterPaths[index];NSArray *cues=self.publication.cuesByChapter[path];
     if(!cues.count)return;
+    RBListeningSeeked(&_listeningPolicy);
+    if(_listeningPolicy.mode==RBSleepSectionEnd&&self.listeningChapterPath&&![self.listeningChapterPath isEqual:path])RBSleepCancel(&_listeningPolicy);
     [self recordListeningPosition];self.openingListening=YES;
     if(!autoplay)[self.playback discardPreparation];
     [self.playback stop];self.listeningChapterPath=path;self.listeningChapterIndex=index;self.listeningCues=cues;
@@ -1227,11 +1252,13 @@ static NSDictionary *RBMemory(void) {
     }];
 }
 - (void)advanceListeningChapter {
+    if([self expireSleepAtSectionEnd:YES])return;
     [self recordListeningPosition];[self savePosition];
     NSInteger next=self.listeningChapterIndex+1;
     while(next<(NSInteger)self.publication.chapterPaths.count&&[self.publication.nonlinearChapters containsObject:self.publication.chapterPaths[next]])next++;
-    if(next>=(NSInteger)self.publication.chapterPaths.count)return;
+    if(next>=(NSInteger)self.publication.chapterPaths.count){RBSleepCancel(&_listeningPolicy);[self updatePlaybackControls];return;}
     NSString *path=self.publication.chapterPaths[next];BOOL timed=[self.publication.cuesByChapter[path] count]>0;
+    if(!timed){RBSleepCancel(&_listeningPolicy);[self updatePlaybackControls];}
     if(timed){
         [self beginHandoffTask];
         self.pendingStoppedReadingChapterPath=nil;
@@ -1260,6 +1287,8 @@ static NSDictionary *RBMemory(void) {
     [self startReaderUIValidationIfNeeded];[self observeLibraryIfReady];
 }
 - (void)playbackState:(RBPlaybackState)state {
+    if(state==RBPlaybackPlaying)RBRewindCancel(&_listeningPolicy);
+    if(state==RBPlaybackFailed)RBListeningBookChanged(&_listeningPolicy);
     if(state==RBPlaybackLoading)self.status.text=@"Preparing audio resource…";
     if(state==RBPlaybackPaused||state==RBPlaybackPlaying){
         self.busy=self.typographyRendering||self.displayLoading;
@@ -1829,6 +1858,60 @@ static NSDictionary *RBMemory(void) {
         [report writeToFile:RBReportPath(@"native-storage-restore.plist") atomically:YES];
     }
 }
+- (RBSleepMode)sleepMode {return _listeningPolicy.mode;}
+- (BOOL)stoppedAtSleepBoundary {return _listeningPolicy.stoppedAtBoundary;}
+- (BOOL)configureSleepMode:(RBSleepMode)mode duration:(double)seconds {
+    if(mode!=RBSleepOff&&(!self.readingKey.length||(!self.listeningCues.count&&!self.positionCoordinator.listeningPosition)))return NO;
+    BOOL ok=RBSleepArm(&_listeningPolicy,mode,seconds,RBListeningWall(),RBListeningUptime());
+    if(ok)[self updatePlaybackControls];
+    return ok;
+}
+- (void)setAutomaticRewindSeconds:(unsigned)seconds {
+    RBRewindSet(&_listeningPolicy,seconds);
+    if(![self isTestLaunch])[[NSUserDefaults standardUserDefaults] setInteger:_listeningPolicy.rewindSeconds forKey:@"RBAutomaticRewindSeconds"];
+    [self updatePlaybackControls];
+}
+- (void)showListeningOptions {
+    if(self.presentedViewController||self.auditRunning||!self.readingKey.length)return;
+    [self expireSleepAtSectionEnd:NO];
+    double remaining=RBSleepRemaining(&_listeningPolicy,RBListeningWall(),RBListeningUptime());
+    NSString *timerDetail=_listeningPolicy.mode==RBSleepCountdown?[NSString stringWithFormat:@"Currently %u min remaining",(unsigned)ceil(remaining/60)]:_listeningPolicy.mode==RBSleepSectionEnd?@"Currently stops at section end":@"Currently off";
+    NSMutableArray *entries=[NSMutableArray arrayWithObject:@{@"title":@"Sleep timer: Off",@"detail":timerDetail,@"kind":@"sleep",@"mode":@(RBSleepOff),@"seconds":@0,@"selected":@(_listeningPolicy.mode==RBSleepOff)}];
+    for(NSNumber *minutes in @[@5,@10,@15,@30,@45,@60,@90]){
+        double seconds=60*minutes.doubleValue;
+        [entries addObject:@{@"title":[NSString stringWithFormat:@"Sleep after %@ min",minutes],@"detail":@"Elapsed time, including pauses; starts now",@"kind":@"sleep",@"mode":@(RBSleepCountdown),@"seconds":@(seconds),@"selected":@(_listeningPolicy.mode==RBSleepCountdown&&_listeningPolicy.duration==seconds)}];
+    }
+    [entries addObject:@{@"title":@"Sleep at end of listening section",@"detail":@"Stop before the next narrated section starts",@"kind":@"sleep",@"mode":@(RBSleepSectionEnd),@"seconds":@0,@"selected":@(_listeningPolicy.mode==RBSleepSectionEnd)}];
+    for(NSNumber *seconds in @[@0,@5,@10,@15,@30]){
+        NSString *title=seconds.unsignedIntValue?[NSString stringWithFormat:@"Automatic rewind: %@ s",seconds]:@"Automatic rewind: Off";
+        [entries addObject:@{@"title":title,@"detail":@"When explicitly resuming after a pause of at least five seconds",@"kind":@"rewind",@"seconds":seconds,@"selected":@(_listeningPolicy.rewindSeconds==seconds.unsignedIntValue)}];
+    }
+    NSString *key=self.readingKey;
+    __weak RBReader *weakSelf=self;
+    [self presentSelection:@"Sleep timer & rewind" entries:entries action:^(NSDictionary *row){
+        RBReader *r=weakSelf;if(!r||![r.readingKey isEqual:key])return;
+        if([row[@"kind"] isEqual:@"sleep"])[r configureSleepMode:(RBSleepMode)[row[@"mode"] intValue] duration:[row[@"seconds"] doubleValue]];
+        else if([row[@"kind"] isEqual:@"rewind"])[r setAutomaticRewindSeconds:[row[@"seconds"] unsignedIntValue]];
+    }];
+}
+- (void)pauseNarration {
+    BOOL wasPlaying=self.playback.state==RBPlaybackPlaying;
+    // Calling pause even during Loading or an interruption cancels the
+    // backend's pending autoplay/resume intent.
+    [self.playback pause];
+    if(wasPlaying&&self.playback.state==RBPlaybackPaused)
+        RBRewindNotePause(&_listeningPolicy,RBListeningWall(),RBListeningUptime(),self.playback.chapterTime);
+    [self savePosition];[self publishMedia];[self controls];
+}
+- (BOOL)expireSleepAtSectionEnd:(BOOL)sectionEnded {
+    if(!RBSleepConsume(&_listeningPolicy,RBListeningWall(),RBListeningUptime(),sectionEnded))return NO;
+    if(sectionEnded){
+        RBRewindNotePause(&_listeningPolicy,RBListeningWall(),RBListeningUptime(),self.playback.chapterTime);
+        [self endHandoffTask];[self savePosition];[self publishMedia];[self controls];
+    }else [self pauseNarration];
+    self.status.text=@"Sleep timer ended • Narration paused";
+    return YES;
+}
 - (void)showPlaybackRate {
     if(self.presentedViewController)return;
     __weak RBReader *weakSelf=self;
@@ -1841,6 +1924,7 @@ static NSDictionary *RBMemory(void) {
 }
 - (void)seekToChapterTime:(double)seconds {
     if(!isfinite(seconds)||self.playback.state==RBPlaybackLoading||!self.listeningCues.count)return;
+    [self expireSleepAtSectionEnd:NO];RBListeningSeeked(&_listeningPolicy);
     if(self.positionCoordinator.followsPlayback){self.positionCoordinator.followsPlayback=YES;[self revealListeningPosition];}
     double target=MAX(0,MIN(self.playback.chapterDuration,seconds));
     [self.playback skipBySeconds:target-self.playback.chapterTime];
@@ -1851,8 +1935,24 @@ static NSDictionary *RBMemory(void) {
 }
 - (void)playNarration {
     if(self.auditRunning||self.playback.state==RBPlaybackLoading)return;
-    if(self.listeningCues.count&&(self.playback.state==RBPlaybackPaused||self.playback.state==RBPlaybackPlaying||self.playback.state==RBPlaybackFinished)){
+    [self expireSleepAtSectionEnd:NO];
+    RBPlaybackState state=self.playback.state;
+    if(self.listeningCues.count&&(state==RBPlaybackPaused||state==RBPlaybackPlaying||state==RBPlaybackFinished)){
+        double rewind=(state==RBPlaybackPaused||state==RBPlaybackFinished)?RBRewindConsume(&_listeningPolicy,RBListeningWall(),RBListeningUptime(),self.playback.chapterTime):0;
+        BOOL boundary=_listeningPolicy.stoppedAtBoundary&&state==RBPlaybackFinished;
         if(self.positionCoordinator.followsPlayback){self.positionCoordinator.followsPlayback=YES;[self revealListeningPosition];}
+        if(rewind>0&&[self.playback resumeRewindingBySeconds:rewind]){
+            _listeningPolicy.stoppedAtBoundary=false;[self updatePlaybackControls];[self savePosition];return;
+        }
+        if(boundary){
+            // Do not invoke the backends' ordinary Finished -> restart
+            // behavior after a sleep-at-section-end stop.
+            _listeningPolicy.stoppedAtBoundary=false;
+            [self advanceListeningChapter];
+            if(self.playback.state==RBPlaybackFinished){_listeningPolicy.stoppedAtBoundary=true;self.status.text=@"No following narrated section";}
+            return;
+        }
+        _listeningPolicy.stoppedAtBoundary=false;
         [self.playback play];return;
     }
     NSDictionary *position=self.positionCoordinator.listeningPosition;
@@ -1862,7 +1962,7 @@ static NSDictionary *RBMemory(void) {
 }
 - (void)toggle {
     if(self.auditRunning)return;
-    if(self.playback.state==RBPlaybackPlaying||self.playback.state==RBPlaybackLoading)[self.playback pause];else [self playNarration];
+    if(self.playback.state==RBPlaybackPlaying||self.playback.state==RBPlaybackLoading)[self pauseNarration];else [self playNarration];
     [self savePosition];[self controls];
 }
 - (void)resumeReading {
@@ -1909,6 +2009,7 @@ static NSDictionary *RBMemory(void) {
     if(self.busy||self.auditRunning)return;
     NSUInteger cue=RBNarrationCueAtTextIndex(index,self.chapter[@"cues"],self.chapter[@"ranges"]);
     if(cue==NSNotFound)return;
+    [self expireSleepAtSectionEnd:NO];RBListeningSeeked(&_listeningPolicy);
     [self cancelAutomaticChapterDisplay];
     [self recordReadingPosition];[self recordListeningPosition];self.positionCoordinator.followsPlayback=YES;
     if([self.chapterPath isEqual:self.listeningChapterPath]&&self.playback.state!=RBPlaybackIdle)

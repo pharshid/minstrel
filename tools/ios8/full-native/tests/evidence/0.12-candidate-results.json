@@ -1,0 +1,30 @@
+{
+  "milestone": "0.12",
+  "candidate": "reading-v12-candidate",
+  "baseline": "dceb4f7",
+  "reflowCorrectionCommit": "6ee4cad",
+  "reflowCorrectionBuild": {
+    "bytes": 706097,
+    "sha256": "e3ebacbab69988a56e998e7130a2c270933a6232dc5f2067cb5fb2b140bda75e"
+  },
+  "candidateBuild": {
+    "bytes": 719490,
+    "sha256": "61137b24f05998088642aa31895dccd258e8cddbf7f74516720b7612e9f1087a"
+  },
+  "hostPolicyChecks": 53,
+  "hostUndefinedBehaviorSanitizerChecks": 53,
+  "armv7BuildPassed": true,
+  "minimumOS": "8.0",
+  "noWebRuntimeChecksPassed": true,
+  "deviceInstallPerformed": false,
+  "deviceTestsRun": false,
+  "deviceBlocker": "Developer DTX capability handshake timed out; AFC storage/book queries succeeded",
+  "pendingDeviceTests": [
+    "native-reader-ui exact-anchor rotation regression",
+    "per-book appearance cross-process restore and real background brightness lifecycle",
+    "listening policy AVAudioEngine",
+    "listening policy AVAudioPlayer",
+    "real background sleep expiration on both backends",
+    "normal saved-position launch"
+  ]
+}

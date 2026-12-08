@@ -560,13 +560,24 @@ static NSError *RBEngineSourceFormatError(NSString *message) {
     [self.node pause];[self.engine pause];[self stopClock];
     if(self.state==RBPlaybackPlaying)[self updateState:RBPlaybackPaused];
 }
-- (void)skipBySeconds:(double)seconds {
-    if(!isfinite(seconds)||!self.frameCues.count||self.state==RBPlaybackLoading)return;
+- (BOOL)seekRelativeSeconds:(double)seconds autoplay:(BOOL)autoplay {
+    if(!isfinite(seconds)||!self.frameCues.count||!isfinite(self.sampleRate)||self.sampleRate<=0||self.state==RBPlaybackLoading)return NO;
     [self refreshPosition];
     double targetSeconds=MAX(0,MIN(MAX(0,(double)(self.totalFrames-1)/self.sampleRate),(double)self.positionFrame/self.sampleRate+seconds));
     AVAudioFramePosition target=llround(targetSeconds*self.sampleRate);
     NSUInteger index=[self indexForFrame:target];
-    [self seekToCue:index offset:(double)(target-[self.frameCues[index][@"start"] longLongValue])/self.sampleRate autoplay:self.state==RBPlaybackPlaying];
+    [self seekToCue:index offset:(double)(target-[self.frameCues[index][@"start"] longLongValue])/self.sampleRate autoplay:autoplay];
+    return YES;
+}
+- (void)skipBySeconds:(double)seconds {
+    [self seekRelativeSeconds:seconds autoplay:self.state==RBPlaybackPlaying];
+}
+- (BOOL)resumeRewindingBySeconds:(double)seconds {
+    // Explicit Play must still reacquire an interrupted session. Do not
+    // replace that path with an asynchronous seek when interrupted.
+    if(!isfinite(seconds)||seconds<=0||self.interrupted||
+       (self.state!=RBPlaybackPaused&&self.state!=RBPlaybackFinished))return NO;
+    return [self seekRelativeSeconds:-seconds autoplay:YES];
 }
 - (void)finishChapter {
     BOOL advance=self.wantsPlayback;

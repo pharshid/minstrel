@@ -178,6 +178,10 @@
     [self.backend seekToCue:index offset:offset autoplay:autoplay];
 }
 - (void)skipBySeconds:(double)seconds { if(self.backend.state==RBPlaybackLoading)return;self.fallbackPosition=nil;[self retireFallbackBackend];[self.backend skipBySeconds:seconds]; }
+- (BOOL)resumeRewindingBySeconds:(double)seconds {
+    if(self.fallbackPosition||self.retiringFallbackBackend)return NO;
+    return [self.backend resumeRewindingBySeconds:seconds];
+}
 - (void)play { [self.backend play]; }
 - (void)pause { [self.backend pause];[self retireFallbackBackend]; }
 - (void)stop { self.cues=nil;self.fallbackPosition=nil;[self retireFallbackBackend];[self.backend stop]; }

@@ -25,7 +25,7 @@ NSDictionary *RBValidatePlaybackControls(void) {
     RBPlaybackControls *view=[[RBPlaybackControls alloc] initWithFrame:CGRectMake(0,0,768,88)];
     void (^update)(RBPlaybackState,double)=^(RBPlaybackState state,double time){[view updateState:state time:time duration:240 rate:1.5 following:NO readingAvailable:YES listeningAvailable:YES];};
     update(RBPlaybackPlaying,60);
-    NSArray *controls=@[view.backButton,view.playButton,view.forwardButton,view.rateButton,view.readingButton,view.listeningButton,view.followButton,view.seekSlider];
+    NSArray *controls=@[view.backButton,view.playButton,view.forwardButton,view.rateButton,view.sleepButton,view.readingButton,view.listeningButton,view.followButton,view.seekSlider];
     BOOL layoutOK=YES,labelsOK=YES;NSMutableArray *layoutDetails=[NSMutableArray array];
     for(NSNumber *width in @[@768,@1024,@320]){
         view.frame=CGRectMake(0,0,width.doubleValue,[RBPlaybackControls heightForWidth:width.doubleValue]);[view setNeedsLayout];[view layoutIfNeeded];
@@ -44,12 +44,16 @@ NSDictionary *RBValidatePlaybackControls(void) {
     }
     checks[@"portraitLandscapeCompactTargets"]=@(layoutOK);
     checks[@"allActionsHaveAccessibilityLabels"]=@(labelsOK);
-    __block NSUInteger playCount=0,rateCount=0,readCount=0,listenCount=0,followCount=0;
+    __block NSUInteger playCount=0,rateCount=0,sleepCount=0,readCount=0,listenCount=0,followCount=0;
     __block BOOL followValue=NO;
     NSMutableArray *skips=[NSMutableArray array];
-    view.playPause=^{playCount++;};view.chooseRate=^{rateCount++;};view.resumeReading=^{readCount++;};view.resumeListening=^{listenCount++;};view.followChanged=^(BOOL value){followCount++;followValue=value;};view.skipBySeconds=^(double value){[skips addObject:@(value)];};
-    for(UIButton *button in @[view.playButton,view.backButton,view.forwardButton,view.rateButton,view.readingButton,view.listeningButton,view.followButton])[button sendActionsForControlEvents:UIControlEventTouchUpInside];
-    checks[@"transportAndPositionCallbacks"]=@(playCount==1&&rateCount==1&&readCount==1&&listenCount==1&&followCount==1&&followValue&&[skips isEqual:@[@(-15),@30]]);
+    view.playPause=^{playCount++;};view.chooseRate=^{rateCount++;};view.chooseListeningOptions=^{sleepCount++;};view.resumeReading=^{readCount++;};view.resumeListening=^{listenCount++;};view.followChanged=^(BOOL value){followCount++;followValue=value;};view.skipBySeconds=^(double value){[skips addObject:@(value)];};
+    [view updateSleepMode:RBSleepCountdown remaining:65 rewind:15 available:YES];
+    for(UIButton *button in @[view.playButton,view.backButton,view.forwardButton,view.rateButton,view.sleepButton,view.readingButton,view.listeningButton,view.followButton])[button sendActionsForControlEvents:UIControlEventTouchUpInside];
+    checks[@"transportAndPositionCallbacks"]=@(playCount==1&&rateCount==1&&sleepCount==1&&readCount==1&&listenCount==1&&followCount==1&&followValue&&[skips isEqual:@[@(-15),@30]]);
+    checks[@"sleepCountdownAndRewindLabel"]=@([[view.sleepButton titleForState:UIControlStateNormal] isEqual:@"2m"]&&[view.sleepButton.accessibilityValue containsString:@"15 seconds"]);
+    [view updateSleepMode:RBSleepSectionEnd remaining:0 rewind:0 available:YES];
+    checks[@"sleepSectionModeLabel"]=@([[view.sleepButton titleForState:UIControlStateNormal] isEqual:@"End"]&&[view.sleepButton.accessibilityValue containsString:@"End of listening section"]);
     __block NSUInteger seekCount=0;__block double requested=-1;
     view.seekToChapterTime=^(double value){seekCount++;requested=value;};
     [view.seekSlider sendActionsForControlEvents:UIControlEventTouchDown];
