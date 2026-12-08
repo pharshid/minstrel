@@ -25,6 +25,7 @@ NSUInteger RBNarrationCueAtTextIndex(NSUInteger index,NSArray *cues,NSDictionary
 
 @interface RBReadingSettingsController : UITableViewController
 - (instancetype)initWithOptions:(NSDictionary *)options changed:(void(^)(NSDictionary *options))changed;
+- (instancetype)initWithOptions:(NSDictionary *)options defaults:(NSDictionary *)defaults changed:(void(^)(NSDictionary *options))changed;
 @end
 
 // Read-only UIKit text supports selection, Copy, and VoiceOver text navigation.

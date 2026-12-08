@@ -20,6 +20,8 @@
 #import "RBLibraryController.h"
 #import "RBLibraryValidation.h"
 #import "RBReadingUI.h"
+#import "RBBookAppearance.h"
+#import "RBAppearanceValidation.h"
 #import "RBReaderUIValidation.h"
 #import "RBRealInterruptionValidation.h"
 #import "RBBackgroundFallbackValidation.h"
@@ -43,6 +45,13 @@ static NSDictionary *RBMemory(void) {
 @property(nonatomic,strong) UIButton *textButton;
 @property(nonatomic,strong) UIButton *resourcesButton;
 @property(nonatomic,copy) NSDictionary *typographyOptions;
+@property(nonatomic,strong) RBBookAppearanceStore *appearanceStore;
+@property(nonatomic,strong) RBBrightnessSession *brightnessSession;
+@property(nonatomic,strong) UIButton *fullscreenButton;
+@property(nonatomic) UIInterfaceOrientationMask lockedOrientationMask;
+@property(nonatomic) BOOL fullscreen;
+@property(nonatomic) BOOL appearanceTesting;
+@property(nonatomic) BOOL appearanceTestStarted;
 @property(nonatomic) BOOL typographyRendering;
 @property(nonatomic) NSUInteger renderGeneration;
 @property(nonatomic) NSUInteger chapterRequestGeneration;
@@ -191,6 +200,7 @@ static NSDictionary *RBMemory(void) {
 - (void)viewDidLoad {
     [super viewDidLoad];
     NSArray *args=[[NSProcessInfo processInfo] arguments];
+    self.appearanceTesting=[args containsObject:@"--verify-native-appearance"];
     self.catalogTesting=[args containsObject:@"--verify-native-catalog"];
     self.catalogObservation=[args containsObject:@"--observe-native-library"];
     self.catalogObservationRunID=[NSUUID UUID].UUIDString;
@@ -215,13 +225,23 @@ static NSDictionary *RBMemory(void) {
     self.storageWriteTest=[args containsObject:@"--verify-native-storage-write"];
     self.storageRestoreTest=[args containsObject:@"--verify-native-storage-restore"];
     self.cacheRepairTest=[args containsObject:@"--verify-native-cache-repair"];
-    self.typographyOptions=RBValidatedReadingOptions([self isTestLaunch]?nil:[[NSUserDefaults standardUserDefaults] dictionaryForKey:@"RBReadingAppearance"]);
+    NSUserDefaults *preferences=[self isTestLaunch]?nil:[NSUserDefaults standardUserDefaults];
+    if(self.appearanceTesting){
+        NSString *suite=@"local.dev.minstreltext.appearance-test";
+        [[NSUserDefaults standardUserDefaults] removePersistentDomainForName:suite];
+        preferences=[[NSUserDefaults alloc] initWithSuiteName:suite];
+    }
+    self.appearanceStore=[[RBBookAppearanceStore alloc] initWithDefaults:preferences fallback:[self isTestLaunch]?nil:[preferences dictionaryForKey:@"RBReadingAppearance"]];
+    self.typographyOptions=self.appearanceStore.defaultOptions;
+    self.brightnessSession=[[RBBrightnessSession alloc] initWithTarget:(id<RBBrightnessTarget>)[UIScreen mainScreen]];
+    self.lockedOrientationMask=UIInterfaceOrientationMaskAll;
+    [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(restoreBookBrightness:) name:UIApplicationWillResignActiveNotification object:nil];
     self.view.backgroundColor=RBReadingBackground(self.typographyOptions);
     NSError *storeError=nil;
-    NSString *database=self.p0Testing?@"native-p0-test.sqlite":self.readerUITesting?@"native-reader-ui-test.sqlite":self.textLibraryTesting?@"native-plain-test.sqlite":self.libraryTesting?@"native-library-test.sqlite":((self.storageWriteTest||self.storageRestoreTest)?@"native-reading-test.sqlite":@"native-reading.sqlite");
+    NSString *database=self.appearanceTesting?@"native-appearance-test.sqlite":self.p0Testing?@"native-p0-test.sqlite":self.readerUITesting?@"native-reader-ui-test.sqlite":self.textLibraryTesting?@"native-plain-test.sqlite":self.libraryTesting?@"native-library-test.sqlite":((self.storageWriteTest||self.storageRestoreTest)?@"native-reading-test.sqlite":@"native-reading.sqlite");
     // Independent validation launches always begin at their fixture's initial
     // chapter. Reopening books within a run still exercises saved positions.
-    if(self.p0Testing||self.readerUITesting)[[NSFileManager defaultManager] removeItemAtPath:RBReportPath(database) error:nil];
+    if(self.p0Testing||self.readerUITesting||self.appearanceTesting)[[NSFileManager defaultManager] removeItemAtPath:RBReportPath(database) error:nil];
     if(!self.catalogTesting&&!self.testing&&!self.transitionTesting&&!self.cacheRepairTest&&!self.lifecycleTesting&&!self.realInterruptionTesting&&!self.backgroundFallbackTesting&&!self.speedTesting)
         self.readingStore=[[RBReadingStore alloc] initWithPath:RBReportPath(database) error:&storeError];
     self.storageFailed=storeError!=nil;
@@ -287,11 +307,14 @@ static NSDictionary *RBMemory(void) {
     self.header=[UILabel new];self.header.font=[UIFont boldSystemFontOfSize:20];self.header.text=@"Minstrel Text";self.header.textAlignment=NSTextAlignmentCenter;
     self.header.accessibilityTraits=UIAccessibilityTraitHeader;
     self.typographyButton=[self button:@"Aa" action:@selector(showTypography)];self.typographyButton.accessibilityLabel=@"Reading appearance";
+    self.fullscreenButton=[self button:@"Full screen" action:@selector(toggleFullscreen)];
+    self.fullscreenButton.accessibilityLabel=@"Enter full screen";
+    self.fullscreenButton.accessibilityHint=@"Hides the toolbars. An exit button remains available.";
     self.textButton=[self button:@"Text" action:@selector(showSelectableText)];self.textButton.accessibilityLabel=@"Select and read text";
     self.resourcesButton=[self button:@"Links & media" action:@selector(showPageResources)];self.resourcesButton.accessibilityLabel=@"Links, notes, images and tables";
     self.status=[UILabel new];self.status.font=[UIFont systemFontOfSize:13];self.status.textAlignment=NSTextAlignmentCenter;self.status.numberOfLines=2;self.status.text=@"Indexing shared EPUB…";
     self.reader=[[RBAccessibleTextView alloc] initWithFrame:CGRectZero];self.reader.backgroundColor=self.view.backgroundColor;
-    self.reader.contentInset=UIEdgeInsetsMake(16,36,16,36);self.reader.scrollEnabled=NO;self.reader.showsVerticalScrollIndicator=NO;
+    self.reader.contentInset=RBReadingMargins(self.typographyOptions);self.reader.scrollEnabled=NO;self.reader.showsVerticalScrollIndicator=NO;
     self.reader.textDelegate=self;self.reader.delegate=self;self.reader.shouldDrawLinks=YES;self.reader.shouldDrawImages=YES;
     self.reader.isAccessibilityElement=NO;self.reader.accessibilityTraits=UIAccessibilityTraitStaticText;
     self.reader.accessibilityHint=@"Swipe with three fingers to turn the page. Use Actions for selection, links and media.";
@@ -314,7 +337,7 @@ static NSDictionary *RBMemory(void) {
     self.nextPageButton=[self button:@"Next page" action:@selector(nextPage)];
     self.pageLabel=[UILabel new];self.pageLabel.font=[UIFont systemFontOfSize:15];self.pageLabel.textAlignment=NSTextAlignmentCenter;
     self.pageMask=[UIView new];self.pageMask.backgroundColor=self.view.backgroundColor;self.pageMask.userInteractionEnabled=NO;self.pageMask.accessibilityElementsHidden=YES;
-    for(UIView *v in @[self.libraryButton,self.contentsButton,self.header,self.typographyButton,self.textButton,self.resourcesButton,self.status,self.reader,self.pageMask,self.playbackControls,self.previousButton,self.nextButton,self.previousPageButton,self.nextPageButton,self.pageLabel])[self.view addSubview:v];
+    for(UIView *v in @[self.libraryButton,self.contentsButton,self.header,self.typographyButton,self.textButton,self.resourcesButton,self.status,self.reader,self.pageMask,self.fullscreenButton,self.playbackControls,self.previousButton,self.nextButton,self.previousPageButton,self.nextPageButton,self.pageLabel])[self.view addSubview:v];
     self.previousButton.accessibilityLabel=@"Previous section";self.nextButton.accessibilityLabel=@"Next section";
     self.previousPageButton.accessibilityHint=@"Moves to the previous reading page and turns follow off. Narration continues.";
     self.nextPageButton.accessibilityHint=@"Moves to the next reading page and turns follow off. Narration continues.";
@@ -328,7 +351,7 @@ static NSDictionary *RBMemory(void) {
     }
     if(self.catalogTesting){RBRunLibraryValidation(self);return;}
     NSString *path=nil;
-    if(self.readerUITesting)path=RBReportPath(@"Minstrel-reader-fixture.epub");
+    if(self.readerUITesting||self.appearanceTesting)path=RBReportPath(@"Minstrel-reader-fixture.epub");
     else if(self.backgroundFallbackTesting)path=RBReportPath(@"Minstrel-background-fallback-fixture.epub");
     else {
         if(![self isTestLaunch])path=[[NSUserDefaults standardUserDefaults] stringForKey:@"RBLastPublicationPath"];
@@ -340,17 +363,19 @@ static NSDictionary *RBMemory(void) {
     else {self.status.text=@"Copy a reflowable EPUB into Downloads or app Documents.";[self controls];}
 }
 - (BOOL)isTestLaunch {
-    return self.catalogTesting||self.p0Testing||self.speedTesting||self.testing||self.transitionTesting||self.lifecycleTesting||self.libraryTesting||self.textLibraryTesting||self.storageWriteTest||self.storageRestoreTest||self.cacheRepairTest||self.readerUITesting||self.realInterruptionTesting||self.backgroundFallbackTesting;
+    return self.appearanceTesting||self.catalogTesting||self.p0Testing||self.speedTesting||self.testing||self.transitionTesting||self.lifecycleTesting||self.libraryTesting||self.textLibraryTesting||self.storageWriteTest||self.storageRestoreTest||self.cacheRepairTest||self.readerUITesting||self.realInterruptionTesting||self.backgroundFallbackTesting;
 }
 - (void)openPublication:(NSString *)path {
     if(![RBLocalLibrary containsPath:path]){self.status.text=@"Local EPUB is no longer available.";return;}
-    [self savePosition];[self cancelAutomaticChapterDisplay];self.busy=YES;self.typographyRendering=NO;self.renderGeneration++;self.chapterRequestGeneration++;[self.playback stop];[self.playback discardPreparation];[self.media clear];
-    self.chapter=nil;self.pageMap=nil;self.currentID=nil;self.pendingPosition=nil;self.pendingNavFragment=nil;self.lastSavedPosition=nil;
+    [self savePosition];[self.brightnessSession restore];[self cancelAutomaticChapterDisplay];self.busy=YES;self.typographyRendering=NO;self.renderGeneration++;self.chapterRequestGeneration++;[self.playback stop];[self.playback discardPreparation];[self.media clear];
+    self.chapter=nil;self.pageMap=nil;self.preservesReflowAnchor=NO;self.currentID=nil;self.pendingPosition=nil;self.pendingNavFragment=nil;self.lastSavedPosition=nil;
     self.positionCoordinator=nil;self.listeningChapterPath=nil;self.listeningCues=nil;self.listeningChapterIndex=NSNotFound;self.displayLoading=NO;self.openingListening=NO;
     self.preparedChapter=nil;self.preparedChapterPath=nil;self.prefetchReady=nil;self.prefetchRequestedFor=nil;
     self.reader.attributedString=nil;self.pageMask.hidden=YES;
     for(CALayer *layer in self.highlightLayers)[layer removeFromSuperlayer];[self.highlightLayers removeAllObjects];
     self.readingKey=nil;self.pageLabel.text=@"";
+    self.typographyOptions=self.appearanceStore.defaultOptions;
+    [self applyDisplayOptions];[self applyReadingColors];
     self.publication=[RBTextAudit new];RBTextAudit *publication=self.publication;
     publication.renderOptions=[self effectiveRenderOptions];
     self.beginUptime=[NSProcessInfo processInfo].systemUptime;self.testReport=[NSMutableDictionary dictionaryWithDictionary:@{@"runID":[NSUUID UUID].UUIDString,@"startedAt":[NSDate date]}];
@@ -373,6 +398,8 @@ static NSDictionary *RBMemory(void) {
             self.testReport[@"structureCacheHit"]=@(publication.structureCacheHit);
             self.testReport[@"indexCacheHit"]=@(publication.indexCacheHit);
             self.readingKey=[RBLocalLibrary readingKeyForPath:path identity:publication.publicationIdentity];
+            self.typographyOptions=[self.appearanceStore optionsForBook:self.readingKey];
+            [self applyDisplayOptions];[self applyReadingColors];
             NSDictionary *saved=nil;
             if(self.readingStore&&!self.storageWriteTest){
                 NSError *readError=nil;saved=[self.readingStore positionForBook:self.readingKey error:&readError];
@@ -495,8 +522,9 @@ static NSDictionary *RBMemory(void) {
     NSMutableDictionary *options=[self.typographyOptions mutableCopy]?:[RBValidatedReadingOptions(nil) mutableCopy];
     CGSize screen=[UIScreen mainScreen].bounds.size;
     CGFloat narrow=MIN(screen.width,screen.height);
-    options[@"maximumImageWidth"]=@(MAX(160,narrow-72));
-    options[@"maximumImageHeight"]=@(MAX(160,narrow-280));
+    UIEdgeInsets inset=RBReadingMargins(options);
+    options[@"maximumImageWidth"]=@(MAX(160,narrow-inset.left-inset.right));
+    options[@"maximumImageHeight"]=@(MAX(160,narrow-248-inset.top-inset.bottom));
     return options;
 }
 - (NSUInteger)visibleTextAnchor {
@@ -516,17 +544,67 @@ static NSDictionary *RBMemory(void) {
     UIColor *accent=[self.typographyOptions[@"theme"] isEqual:@"night"]?[UIColor colorWithRed:0.43 green:0.72 blue:1 alpha:1]:[UIColor colorWithRed:0.02 green:0.32 blue:0.68 alpha:1];
     self.view.tintColor=accent;[self.playbackControls applyReadingOptions:self.typographyOptions];
 }
+- (void)restoreBookBrightness:(NSNotification *)note {[self.brightnessSession restore];}
+- (void)applyBookBrightness {
+    [self.brightnessSession applyOptions:self.typographyOptions active:self.readingKey.length&&[UIApplication sharedApplication].applicationState==UIApplicationStateActive];
+}
+- (void)applyDisplayOptions {
+    UIEdgeInsets margins=RBReadingMargins(self.typographyOptions);
+    if(!UIEdgeInsetsEqualToEdgeInsets(self.reader.contentInset,margins))self.reader.contentInset=margins;
+    BOOL locked=[self.typographyOptions[@"rotationLocked"] boolValue]&&self.readingKey.length;
+    UIInterfaceOrientationMask prior=self.lockedOrientationMask;
+    if(!locked)self.lockedOrientationMask=UIInterfaceOrientationMaskAll;
+    else if(prior==UIInterfaceOrientationMaskAll||!prior)
+        self.lockedOrientationMask=RBReadingOrientationMask(YES,[UIApplication sharedApplication].statusBarOrientation);
+    self.fullscreen=[self.typographyOptions[@"fullscreen"] boolValue]&&self.readingKey.length;
+    for(UIView *view in @[self.libraryButton,self.contentsButton,self.header,self.typographyButton,self.textButton,self.resourcesButton,self.status,self.playbackControls,self.previousButton,self.nextButton]){
+        view.hidden=self.fullscreen;view.accessibilityElementsHidden=self.fullscreen;
+    }
+    [self.fullscreenButton setTitle:self.fullscreen?@"Exit full screen":@"Full screen" forState:UIControlStateNormal];
+    self.fullscreenButton.accessibilityLabel=self.fullscreen?@"Exit full screen":@"Enter full screen";
+    self.fullscreenButton.accessibilityHint=self.fullscreen?@"Restores the library and audio controls.":@"Hides the toolbars. An exit button remains available.";
+    [self applyBookBrightness];
+    [self.view setNeedsLayout];
+    if(prior!=UIInterfaceOrientationMaskAll&&self.lockedOrientationMask==UIInterfaceOrientationMaskAll)
+        [UIViewController attemptRotationToDeviceOrientation];
+}
+- (void)persistBookAppearance {
+    if(![self isTestLaunch]||self.appearanceTesting)[self.appearanceStore saveOptions:self.typographyOptions forBook:self.readingKey];
+}
+- (void)finishAppearanceChangeAtAnchor:(NSUInteger)anchor {
+    self.preservesReflowAnchor=YES;self.reflowAnchor=anchor;
+    [self applyDisplayOptions];[self applyReadingColors];
+    [self.view layoutIfNeeded];
+    [self rebuildPagesAtOffset:anchor];self.preservesReflowAnchor=YES;self.reflowAnchor=anchor;
+    if(self.currentID)[self highlight:self.currentID scroll:NO];
+    [self persistBookAppearance];
+    self.status.text=[NSString stringWithFormat:@"%@ • Section %ld of %lu",self.playback.state==RBPlaybackPlaying?@"Reading aloud":@"Ready to read",(long)self.chapterIndex+1,(unsigned long)self.publication.chapterPaths.count];
+    [self controls];[self savePosition];[self prefetchIfNeeded];[self applyPendingAutomaticChapterDisplay];
+    UIAccessibilityPostNotification(UIAccessibilityLayoutChangedNotification,nil);
+}
+- (void)toggleFullscreen {
+    if(self.busy||!self.chapter||self.auditRunning)return;
+    NSMutableDictionary *options=[self.typographyOptions mutableCopy];options[@"fullscreen"]=@(!self.fullscreen);
+    [self applyTypographyOptions:options];
+}
 - (void)applyTypographyOptions:(NSDictionary *)options {
     if(self.busy||!self.chapter||self.auditRunning)return;
-    NSDictionary *previous=self.typographyOptions;
-    NSDictionary *validated=RBValidatedReadingOptions(options);
+    NSDictionary *previous=self.typographyOptions,*validated=RBValidatedReadingOptions(options);
     if([previous isEqual:validated])return;
-    NSUInteger anchor=[self visibleTextAnchor];NSUInteger generation=++self.renderGeneration;
+    NSUInteger anchor=self.preservesReflowAnchor?self.reflowAnchor:[self visibleTextAnchor];
+    if(!RBReadingRenderOptionsDiffer(previous,validated)){
+        BOOL changesViewport=[previous[@"fullscreen"] boolValue]!=[validated[@"fullscreen"] boolValue];
+        self.typographyOptions=validated;
+        if(changesViewport)[self finishAppearanceChangeAtAnchor:anchor];
+        else{[self applyDisplayOptions];[self persistBookAppearance];[self controls];[self savePosition];}
+        return;
+    }
+    NSUInteger generation=++self.renderGeneration;
     RBTextAudit *publication=self.publication;NSString *path=self.chapterPath;
-    self.typographyOptions=validated;NSDictionary *renderOptions=[self effectiveRenderOptions];
+    // Render with the proposed preferences, but commit/persist only on success.
+    self.typographyOptions=validated;NSDictionary *renderOptions=[self effectiveRenderOptions];self.typographyOptions=previous;
     self.preparedChapter=nil;self.preparedChapterPath=nil;self.prefetchRequestedFor=nil;
     self.typographyRendering=YES;self.busy=YES;self.status.text=@"Updating reading appearance…";[self controls];
-    if(![self isTestLaunch])[[NSUserDefaults standardUserDefaults] setObject:validated forKey:@"RBReadingAppearance"];
     dispatch_async(self.work,^{@autoreleasepool{
         publication.renderOptions=renderOptions;NSError *error=nil;
         NSDictionary *rendered=[publication renderChapter:path error:&error];
@@ -534,19 +612,12 @@ static NSDictionary *RBMemory(void) {
             if(self.publication!=publication||self.renderGeneration!=generation||![self.chapterPath isEqual:path])return;
             self.typographyRendering=NO;self.busy=NO;
             if(!rendered){
-                self.typographyOptions=previous;
-                NSDictionary *restored=[self effectiveRenderOptions];
-                dispatch_async(self.work,^{publication.renderOptions=restored;});
-                if(![self isTestLaunch])[[NSUserDefaults standardUserDefaults] setObject:previous forKey:@"RBReadingAppearance"];
+                NSDictionary *restored=[self effectiveRenderOptions];dispatch_async(self.work,^{publication.renderOptions=restored;});
                 self.status.text=@"The appearance could not be changed. Your current page is retained.";
                 [self controls];[self applyPendingAutomaticChapterDisplay];return;
             }
-            self.chapter=rendered;self.reader.attributedString=rendered[@"text"];
-            [self applyReadingColors];[self rebuildPagesAtOffset:anchor];
-            if(self.currentID)[self highlight:self.currentID scroll:NO];
-            self.status.text=[NSString stringWithFormat:@"%@ • Section %ld of %lu",self.playback.state==RBPlaybackPlaying?@"Reading aloud":@"Ready to read",(long)self.chapterIndex+1,(unsigned long)self.publication.chapterPaths.count];
-            [self controls];[self savePosition];[self prefetchIfNeeded];[self applyPendingAutomaticChapterDisplay];
-            UIAccessibilityPostNotification(UIAccessibilityLayoutChangedNotification,nil);
+            self.typographyOptions=validated;self.chapter=rendered;self.reader.attributedString=rendered[@"text"];
+            [self finishAppearanceChangeAtAnchor:anchor];
         });
     }});
 }
@@ -559,7 +630,7 @@ static NSDictionary *RBMemory(void) {
 - (void)showTypography {
     if(self.busy||!self.chapter||self.auditRunning)return;
     __weak RBReader *weakSelf=self;
-    RBReadingSettingsController *settings=[[RBReadingSettingsController alloc] initWithOptions:self.typographyOptions changed:^(NSDictionary *options){[weakSelf applyTypographyOptions:options];}];
+    RBReadingSettingsController *settings=[[RBReadingSettingsController alloc] initWithOptions:self.typographyOptions defaults:self.appearanceStore.defaultOptions changed:^(NSDictionary *options){[weakSelf applyTypographyOptions:options];}];
     [self presentReaderController:settings];
 }
 - (void)showSelectableTextAtAnchor:(NSUInteger)anchor {
@@ -704,9 +775,12 @@ static NSDictionary *RBMemory(void) {
 - (BOOL)accessibleSelectText:(UIAccessibilityCustomAction *)action {[self.hardwareObserver recordAccessibilityAction:@"Select text" target:self.chapterPath];if(self.busy)return NO;[self showSelectableText];return YES;}
 - (BOOL)accessibleResources:(UIAccessibilityCustomAction *)action {[self.hardwareObserver recordAccessibilityAction:@"Links and media" target:self.chapterPath];if(self.busy)return NO;[self showPageResources];return YES;}
 - (void)scrollViewDidEndDecelerating:(UIScrollView *)scrollView {if(scrollView==self.reader){[self recordReadingPosition];[self updatePageAccessibility];[self savePosition];}}
-- (void)scrollViewWillBeginDragging:(UIScrollView *)scrollView {if(scrollView==self.reader)[self beginManualReading];}
+- (void)scrollViewWillBeginDragging:(UIScrollView *)scrollView {if(scrollView==self.reader){self.preservesReflowAnchor=NO;[self beginManualReading];}}
 - (void)scrollViewDidEndDragging:(UIScrollView *)scrollView willDecelerate:(BOOL)decelerate {if(scrollView==self.reader&&!decelerate){[self recordReadingPosition];[self updatePageAccessibility];[self savePosition];}}
 - (void)startReaderUIValidationIfNeeded {
+    if(self.appearanceTesting&&!self.appearanceTestStarted&&!self.busy&&self.chapter){
+        self.appearanceTestStarted=YES;dispatch_async(dispatch_get_main_queue(),^{RBRunAppearanceValidation(self);});
+    }
     if(self.p0Testing&&!self.p0TestStarted&&!self.busy&&self.chapter&&self.playback.state==RBPlaybackPaused){
         self.p0TestStarted=YES;dispatch_async(dispatch_get_main_queue(),^{RBRunP0ReaderValidation(self);});
     }
@@ -725,8 +799,8 @@ static NSDictionary *RBMemory(void) {
     dispatch_async(dispatch_get_main_queue(),^{RBRunReaderUIValidation(self);});
 }
 - (BOOL)prefersStatusBarHidden {return YES;}
-- (BOOL)shouldAutorotate {return YES;}
-- (UIInterfaceOrientationMask)supportedInterfaceOrientations {return UIInterfaceOrientationMaskAll;}
+- (BOOL)shouldAutorotate {return !self.lockedOrientationMask||self.lockedOrientationMask==UIInterfaceOrientationMaskAll;}
+- (UIInterfaceOrientationMask)supportedInterfaceOrientations {return self.lockedOrientationMask?:UIInterfaceOrientationMaskAll;}
 - (void)viewWillTransitionToSize:(CGSize)size withTransitionCoordinator:(id<UIViewControllerTransitionCoordinator>)coordinator {
     [self.hardwareObserver rotationWillChangeToSize:size];
     self.rotating=YES;self.rotationAnchor=self.preservesReflowAnchor?self.reflowAnchor:[self visibleTextAnchor];
@@ -746,20 +820,29 @@ static NSDictionary *RBMemory(void) {
     self.contentsButton.frame=CGRectMake(w-112,2,104,44);
     self.header.frame=CGRectMake(106,2,MAX(20,w-224),44);
     self.header.adjustsFontSizeToFitWidth=YES;self.header.minimumScaleFactor=0.6;
-    self.typographyButton.frame=CGRectMake(16,49,100,44);
-    self.textButton.frame=CGRectMake(w/2-60,49,120,44);
-    self.resourcesButton.frame=CGRectMake(w-180,49,164,44);
+    self.typographyButton.frame=CGRectMake(8,49,w/4-16,44);
+    self.textButton.frame=CGRectMake(w/4+8,49,w/4-16,44);
+    self.resourcesButton.frame=CGRectMake(w/2+8,49,w/4-16,44);
+    self.fullscreenButton.frame=CGRectMake(3*w/4+8,49,w/4-16,44);
     CGFloat transportHeight=[RBPlaybackControls heightForWidth:w];
     CGFloat transportTop=h-transportHeight-4;
     self.playbackControls.frame=CGRectMake(0,transportTop,w,transportHeight);
     CGFloat sectionTop=transportTop-44,statusTop=sectionTop-36,pageTop=statusTop-44;
-    self.reader.frame=CGRectMake(0,96,w,MAX(80,pageTop-96));
+    if(!self.fullscreen)self.reader.frame=CGRectMake(0,96,w,MAX(80,pageTop-96));
     self.previousPageButton.frame=CGRectMake(10,pageTop,w/3-14,44);
     self.pageLabel.frame=CGRectMake(w/3,pageTop,w/3,44);
     self.nextPageButton.frame=CGRectMake(2*w/3,pageTop,w/3-10,44);
     self.status.frame=CGRectMake(6,statusTop,w-12,36);
     self.previousButton.frame=CGRectMake(10,sectionTop,w/2-14,44);
     self.nextButton.frame=CGRectMake(w/2+4,sectionTop,w/2-14,44);
+    if(self.fullscreen){
+        CGFloat footer=44;
+        self.reader.frame=CGRectMake(0,0,w,MAX(80,h-footer));
+        self.previousPageButton.frame=CGRectMake(8,h-footer,w/4-16,footer);
+        self.pageLabel.frame=CGRectMake(w/4,h-footer,w/4,footer);
+        self.fullscreenButton.frame=CGRectMake(w/2+4,h-footer,w/4-8,footer);
+        self.nextPageButton.frame=CGRectMake(3*w/4+4,h-footer,w/4-12,footer);
+    }
     if(self.chapter&&!CGSizeEqualToSize(self.pageViewport,self.reader.bounds.size)){
         [self rebuildPagesAtOffset:anchor];self.preservesReflowAnchor=YES;self.reflowAnchor=anchor;
         if(self.currentID)[self highlight:self.currentID scroll:NO];
@@ -820,7 +903,7 @@ static NSDictionary *RBMemory(void) {
 }
 - (void)recordReadingPosition {
     if(self.chapter&&!self.busy&&!self.positionCoordinator.followsPlayback&&!self.pendingStoppedReadingChapterPath)
-        [self.positionCoordinator recordReadingChapter:self.chapterPath textAnchor:[self visibleTextAnchor]];
+        [self.positionCoordinator recordReadingChapter:self.chapterPath textAnchor:self.preservesReflowAnchor?self.reflowAnchor:[self visibleTextAnchor]];
 }
 - (void)recordListeningPosition {
     NSUInteger index=self.playback.cueIndex;
@@ -959,7 +1042,7 @@ static NSDictionary *RBMemory(void) {
         self.pendingFollowChapterPath=self.listeningChapterPath;
     if(self.pendingFollowChapterPath||self.pendingStoppedReadingChapterPath)[self applyPendingAutomaticChapterDisplay];
     else if(self.currentID&&self.chapter)[self highlight:self.currentID scroll:self.positionCoordinator.followsPlayback&&self.playback.state==RBPlaybackPlaying];
-    [self publishMedia];[self observeLibraryIfReady];
+    [self publishMedia];[self applyBookBrightness];[self observeLibraryIfReady];
 }
 
 - (void)updatePlaybackControls {
@@ -977,7 +1060,7 @@ static NSDictionary *RBMemory(void) {
     BOOL available=!self.busy&&!self.auditRunning&&self.chapter!=nil&&!(self.transitionTesting&&!self.testDone)&&!(self.testing&&!self.testDone)&&!(self.lifecycleTesting&&!self.lifecycleDone);
     self.libraryButton.enabled=!self.busy&&!self.auditRunning&&self.playback.state!=RBPlaybackLoading&&![self isTestLaunch];
     self.contentsButton.enabled=available&&![self isTestLaunch];
-    self.typographyButton.enabled=available;self.textButton.enabled=available;
+    self.typographyButton.enabled=available;self.textButton.enabled=available;self.fullscreenButton.enabled=available;
     self.resourcesButton.enabled=available&&([self.chapter[@"links"] count]||[self.chapter[@"images"] count]||[self.chapter[@"tables"] count]);
     self.previousButton.enabled=available&&self.chapterIndex>0;
     self.previousPageButton.enabled=available&&self.pageIndex>0&&!self.reader.scrollEnabled;
@@ -988,6 +1071,10 @@ static NSDictionary *RBMemory(void) {
 - (void)failure:(NSString *)message {
     [self endHandoffTask];[self.media clear];
     self.busy=NO;self.status.text=message;self.testDone=YES;
+    if(!self.chapter){
+        [self.brightnessSession restore];self.typographyOptions=self.appearanceStore.defaultOptions;
+        self.readingKey=nil;[self applyDisplayOptions];[self applyReadingColors];
+    }
     if(self.lifecycleTesting&&!self.lifecycleDone)[self finishLifecycle:NO reason:message];
     if(self.textLibraryTesting){self.plainReport[@"ok"]=@NO;self.plainReport[@"error"]=message?:@"Plain-book test failed";[self.plainReport writeToFile:RBReportPath(@"native-plain-result.plist") atomically:YES];}
     if(self.libraryTesting){self.libraryReport[@"ok"]=@NO;self.libraryReport[@"error"]=message?:@"Library error";[self.libraryReport writeToFile:RBReportPath(@"native-library-result.plist") atomically:YES];}
@@ -1087,7 +1174,7 @@ static NSDictionary *RBMemory(void) {
             self.testReport[@"chapter"]=path;self.testReport[@"chapterCues"]=r[@"total"];self.testReport[@"chapterMatches"]=r[@"matched"];self.testReport[@"chapterIssues"]=r[@"issues"];
         }
         self.header.text=[NSString stringWithFormat:@"%@  •  %@",self.publication.bookTitle,self.publication.chapterTitles[path]?:path.lastPathComponent.stringByDeletingPathExtension];
-        [self rebuildPagesAtOffset:anchor];self.busy=NO;
+        [self rebuildPagesAtOffset:anchor];self.preservesReflowAnchor=YES;self.reflowAnchor=MIN(anchor,[r[@"text"] length]);self.busy=NO;
         self.status.text=[NSString stringWithFormat:@"Ready to read • Section %ld of %lu",(long)index+1,(unsigned long)publication.chapterPaths.count];
         if([path isEqual:self.listeningChapterPath]&&self.playback.cueIndex<self.listeningCues.count)
             [self highlight:self.listeningCues[self.playback.cueIndex][@"fragment"] scroll:[self shouldFollowListeningPosition]];
@@ -1179,8 +1266,11 @@ static NSDictionary *RBMemory(void) {
         if(![self isTestLaunch]&&self.publication.bookPath)[[NSUserDefaults standardUserDefaults] setObject:self.publication.bookPath forKey:@"RBLastPublicationPath"];
         if(self.pendingPosition){
             NSDictionary *saved=self.pendingPosition;self.pendingPosition=nil;
-            if([saved[@"chapter"] isEqual:self.chapterPath]&&[self.positionCoordinator.resumeMode isEqual:@"reading"])
-                [self showPage:[self.pageMap pageForTextOffset:[saved[@"textAnchor"] unsignedIntegerValue]] persist:NO];
+            if([saved[@"chapter"] isEqual:self.chapterPath]&&[self.positionCoordinator.resumeMode isEqual:@"reading"]){
+                NSUInteger anchor=MIN([saved[@"textAnchor"] unsignedIntegerValue],[self.chapter[@"text"] length]);
+                [self showPage:[self.pageMap pageForTextOffset:anchor] persist:NO];
+                self.preservesReflowAnchor=YES;self.reflowAnchor=anchor;
+            }
             if(self.playback.cueIndex<self.listeningCues.count)
                 self.restoreEvidence=@{@"expectedCue":saved[@"cue"]?:@0,@"actualCue":@(self.playback.cueIndex),@"expectedAnchor":saved[@"textAnchor"]?:@0,@"actualAnchor":[self.pageMap pageAtIndex:self.pageIndex][@"start"]?:@0,@"expectedOffset":saved[@"offset"]?:@0,@"actualOffset":@(MAX(0,self.playback.time-[self.listeningCues[self.playback.cueIndex][@"begin"] doubleValue]))};
         }
@@ -1780,7 +1870,7 @@ static NSDictionary *RBMemory(void) {
     NSUInteger index=[self.publication.chapterPaths indexOfObject:position[@"chapter"]?:@""];
     if(index==NSNotFound)return;
     NSUInteger anchor=[position[@"textAnchor"] unsignedIntegerValue];
-    if(index==(NSUInteger)self.chapterIndex){[self rebuildPagesAtOffset:anchor];[self savePosition];[self controls];}
+    if(index==(NSUInteger)self.chapterIndex){[self rebuildPagesAtOffset:anchor];self.preservesReflowAnchor=YES;self.reflowAnchor=MIN(anchor,[self.chapter[@"text"] length]);[self savePosition];[self controls];}
     else [self displayChapter:(NSInteger)index anchor:anchor completion:^{[self savePosition];[self controls];}];
 }
 - (void)revealListeningPosition {
@@ -1846,6 +1936,10 @@ static NSDictionary *RBMemory(void) {
 @property(nonatomic,strong) UIWindow *window;
 @end
 @implementation RBApp
+- (UIInterfaceOrientationMask)application:(UIApplication *)application supportedInterfaceOrientationsForWindow:(UIWindow *)window {
+    UIViewController *reader=self.window.rootViewController;
+    return reader?[reader supportedInterfaceOrientations]:UIInterfaceOrientationMaskAll;
+}
 - (BOOL)application:(UIApplication *)application didFinishLaunchingWithOptions:(NSDictionary *)options {
     self.window=[[UIWindow alloc] initWithFrame:[UIScreen mainScreen].bounds];
     self.window.rootViewController=[RBReader new];[self.window makeKeyAndVisible];

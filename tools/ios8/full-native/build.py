@@ -59,7 +59,10 @@ f=inc/"DTCoreText/DTAttributedTextView.m"
 s=f.read_text()
 old="- (void)safeAreaInsetsDidChange\n{\n\t[super safeAreaInsetsDidChange];\n}"
 assert s.count(old)==1
-f.write_text(s.replace(old,""))
+s=s.replace(old,"")
+old="if (CGRectEqualToRect(contentFrame, self.attributedTextContentView.frame))"
+assert s.count(old)==1
+f.write_text(s.replace(old,"if (!CGRectEqualToRect(contentFrame, self.attributedTextContentView.frame))"))
 # Bound dependency thumbnail caching across chapters, in the staged copy only.
 f=inc/"DTCoreText/DTImageTextAttachment.m"
 s=f.read_text()
@@ -166,7 +169,7 @@ if r.returncode and "Segmentation fault" in r.stdout:
     (build/"link-reverse.log").write_text(r.stdout)
     print("Legacy ld64 retry (reverse lexical order):",r.returncode,flush=True)
 if r.returncode:print(r.stdout[-10000:]);raise SystemExit("Link failed")
-info={"CFBundleExecutable":"NativeText","CFBundleIdentifier":"local.dev.minstreltext","CFBundleName":"MinstrelText","CFBundleDisplayName":"Minstrel Text","CFBundleVersion":"10","CFBundleShortVersionString":"0.10","CFBundlePackageType":"APPL","MinimumOSVersion":"8.0","UIDeviceFamily":[2],"UIFileSharingEnabled":True,"UIBackgroundModes":["audio"],"UISupportedInterfaceOrientations":["UIInterfaceOrientationPortrait","UIInterfaceOrientationPortraitUpsideDown","UIInterfaceOrientationLandscapeLeft","UIInterfaceOrientationLandscapeRight"]}
+info={"CFBundleExecutable":"NativeText","CFBundleIdentifier":"local.dev.minstreltext","CFBundleName":"MinstrelText","CFBundleDisplayName":"Minstrel Text","CFBundleVersion":"11","CFBundleShortVersionString":"0.11","CFBundlePackageType":"APPL","MinimumOSVersion":"8.0","UIDeviceFamily":[2],"UIFileSharingEnabled":True,"UIBackgroundModes":["audio"],"UISupportedInterfaceOrientations":["UIInterfaceOrientationPortrait","UIInterfaceOrientationPortraitUpsideDown","UIInterfaceOrientationLandscapeLeft","UIInterfaceOrientationLandscapeRight"]}
 (app/"Info.plist").write_bytes(plistlib.dumps(info))
 sp.run([str(a.signer),"-S","-Hsha1",str(app/"NativeText")],check=True)
 ipa=build/"MinstrelText.ipa"

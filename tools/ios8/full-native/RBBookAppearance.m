@@ -1,0 +1,74 @@
+#import "RBBookAppearance.h"
+#import "RBReadingUI.h"
+#import <math.h>
+
+@implementation RBBookAppearanceStore {
+    NSUserDefaults *_defaults;
+    NSDictionary *_defaultOptions;
+}
+- (instancetype)initWithDefaults:(NSUserDefaults *)defaults fallback:(NSDictionary *)fallback {
+    if((self=[super init])){_defaults=defaults;_defaultOptions=RBValidatedReadingOptions(fallback);}
+    return self;
+}
+- (NSDictionary *)defaultOptions {return _defaultOptions;}
+- (NSString *)keyForBook:(NSString *)book {
+    return book.length&&book.length<4096?[@"RBBookAppearance.v1." stringByAppendingString:book]:nil;
+}
+- (NSDictionary *)optionsForBook:(NSString *)book {
+    NSString *key=[self keyForBook:book];id stored=key?[_defaults objectForKey:key]:nil;
+    if(![stored isKindOfClass:[NSDictionary class]])return _defaultOptions;
+    NSMutableDictionary *merged=[_defaultOptions mutableCopy];[merged addEntriesFromDictionary:stored];
+    return RBValidatedReadingOptions(merged);
+}
+- (void)saveOptions:(NSDictionary *)options forBook:(NSString *)book {
+    NSString *key=[self keyForBook:book];if(key)[_defaults setObject:RBValidatedReadingOptions(options) forKey:key];
+}
+@end
+
+@implementation RBBrightnessSession {
+    id<RBBrightnessTarget> _target;
+    BOOL _overriding;
+    CGFloat _baseline,_applied;
+}
+- (instancetype)initWithTarget:(id<RBBrightnessTarget>)target {
+    if((self=[super init]))_target=target;return self;
+}
+- (BOOL)overriding {return _overriding;}
+- (void)applyOptions:(NSDictionary *)options active:(BOOL)active {
+    NSDictionary *valid=RBValidatedReadingOptions(options);
+    if(!active||![valid[@"brightnessMode"] isEqual:@"manual"]){[self restore];return;}
+    CGFloat current=_target.brightness;
+    if(!isfinite(current))return;
+    if(!_overriding||fabs(current-_applied)>.015)_baseline=current;
+    CGFloat requested=[valid[@"brightness"] doubleValue];
+    _target.brightness=requested;_applied=_target.brightness;_overriding=YES;
+}
+- (void)restore {
+    if(!_overriding)return;
+    // Do not undo a change made externally while we owned the override.
+    if(fabs(_target.brightness-_applied)<=.015)_target.brightness=_baseline;
+    _overriding=NO;
+}
+@end
+
+UIInterfaceOrientationMask RBReadingOrientationMask(BOOL locked,UIInterfaceOrientation orientation) {
+    if(!locked)return UIInterfaceOrientationMaskAll;
+    switch(orientation){
+        case UIInterfaceOrientationPortrait:return UIInterfaceOrientationMaskPortrait;
+        case UIInterfaceOrientationPortraitUpsideDown:return UIInterfaceOrientationMaskPortraitUpsideDown;
+        case UIInterfaceOrientationLandscapeLeft:return UIInterfaceOrientationMaskLandscapeLeft;
+        case UIInterfaceOrientationLandscapeRight:return UIInterfaceOrientationMaskLandscapeRight;
+        default:return UIInterfaceOrientationMaskAll;
+    }
+}
+UIEdgeInsets RBReadingMargins(NSDictionary *options) {
+    NSDictionary *valid=RBValidatedReadingOptions(options);
+    CGFloat horizontal=[valid[@"horizontalMargin"] doubleValue],vertical=[valid[@"verticalMargin"] doubleValue];
+    return UIEdgeInsetsMake(vertical,horizontal,vertical,horizontal);
+}
+BOOL RBReadingRenderOptionsDiffer(NSDictionary *a,NSDictionary *b) {
+    NSDictionary *x=RBValidatedReadingOptions(a),*y=RBValidatedReadingOptions(b);
+    for(NSString *key in @[@"fontFamily",@"fontSize",@"lineHeightMultiple",@"theme",@"horizontalMargin",@"verticalMargin"])
+        if(![x[key] isEqual:y[key]])return YES;
+    return NO;
+}

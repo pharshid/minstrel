@@ -1,0 +1,229 @@
+#import "RBAppearanceValidation.h"
+#import "RBBookAppearance.h"
+#import "RBLocalLibrary.h"
+#import "RBReadingUI.h"
+#import "RBReadingPositionCoordinator.h"
+#import "RBPlaybackSession.h"
+#import "RBPageMap.h"
+#import <DTCoreText/DTAttributedTextView.h>
+#import <DTCoreText/DTCoreTextLayoutFrame.h>
+#import <DTCoreText/DTCoreTextLayoutLine.h>
+#import <math.h>
+#import <objc/runtime.h>
+#import <mach/mach.h>
+
+@interface UIViewController (RBAppearanceReader)
+- (void)applyTypographyOptions:(NSDictionary *)options;
+- (void)rebuildPagesAtOffset:(NSUInteger)anchor;
+- (NSUInteger)visibleTextAnchor;
+- (void)recordReadingPosition;
+- (BOOL)savePosition;
+- (void)showTypography;
+- (void)openPublication:(NSString *)path;
+- (void)toggleFullscreen;
+- (void)restoreBookBrightness:(NSNotification *)note;
+- (void)applyBookBrightness;
+@end
+
+@interface RBBrightnessTestTarget : NSObject<RBBrightnessTarget>
+@property(nonatomic) CGFloat brightness;
+@end
+@implementation RBBrightnessTestTarget
+@end
+
+static const char RBAppearanceTestKey=0;
+static NSString *RBAppearanceReport(NSString *name){
+    return [[[NSSearchPathForDirectoriesInDomains(NSDocumentDirectory,NSUserDomainMask,YES) firstObject] stringByAppendingPathComponent:name] stringByAppendingPathExtension:@"plist"];
+}
+static BOOL RBNear(double a,double b){return fabs(a-b)<.016;}
+static UIView *RBFindControl(UIView *root,Class cls,NSString *label){
+    if([root isKindOfClass:cls]&&[root.accessibilityLabel isEqual:label])return root;
+    for(UIView *child in root.subviews){UIView *found=RBFindControl(child,cls,label);if(found)return found;}
+    return nil;
+}
+@interface RBAppearanceValidation : NSObject
+@property(nonatomic,weak) UIViewController *reader;
+@property(nonatomic,strong) NSTimer *timer;
+@property(nonatomic,strong) NSMutableDictionary *report,*checks;
+@property(nonatomic,strong) NSDictionary *defaults,*changed,*savedReading,*savedListening,*bookAOptions;
+@property(nonatomic,copy) NSString *bookAPath,*bookBPath,*bookAKey,*bookBKey,*originalText;
+@property(nonatomic) NSUInteger step,anchor;
+@property(nonatomic) CGFloat originalWidth,originalHeight,initialBrightness;
+@property(nonatomic) double began;
+@property(nonatomic) BOOL done;
+@end
+@implementation RBAppearanceValidation
+- (void)start:(UIViewController *)reader {
+    self.reader=reader;self.checks=[NSMutableDictionary dictionary];
+    self.report=[@{@"runID":[NSUUID UUID].UUIDString,@"mode":@"appearance",@"startedAt":[NSDate date],@"checks":self.checks,@"orientationScope":@"Public masks and programmatic layout; no physical rotation"} mutableCopy];
+    self.timer=[NSTimer timerWithTimeInterval:.2 target:self selector:@selector(tick:) userInfo:nil repeats:YES];
+    [[NSRunLoop mainRunLoop] addTimer:self.timer forMode:NSRunLoopCommonModes];self.began=[NSProcessInfo processInfo].systemUptime;
+}
+- (void)finish:(BOOL)ok reason:(NSString *)reason {
+    if(self.done)return;self.done=YES;[self.timer invalidate];self.timer=nil;
+    [self.reader restoreBookBrightness:nil];
+    // Do not leave an actual screen override or a locked orientation in tests.
+    self.report[@"ok"]=@(ok);self.report[@"step"]=@(self.step);self.report[@"finishedAt"]=[NSDate date];
+    if(reason)self.report[@"error"]=reason;
+    mach_task_basic_info_data_t info;mach_msg_type_number_t count=MACH_TASK_BASIC_INFO_COUNT;
+    if(task_info(mach_task_self(),MACH_TASK_BASIC_INFO,(task_info_t)&info,&count)==KERN_SUCCESS)self.report[@"peakResidentBytes"]=@(info.resident_size_max);
+    [self.report writeToFile:RBAppearanceReport(@"native-appearance-result") atomically:YES];
+    [[self.reader valueForKey:@"status"] setText:ok?@"Appearance tests passed":reason];
+    objc_setAssociatedObject(self.reader,&RBAppearanceTestKey,nil,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+}
+- (BOOL)check:(BOOL)value name:(NSString *)name {
+    self.checks[name]=@(value);if(!value)[self finish:NO reason:name];return value;
+}
+- (void)advance {self.step++;self.began=[NSProcessInfo processInfo].systemUptime;self.report[@"step"]=@(self.step);[self.report writeToFile:RBAppearanceReport(@"native-appearance-progress") atomically:YES];}
+- (BOOL)pageContains:(NSUInteger)anchor {
+    RBPageMap *map=[self.reader valueForKey:@"pageMap"];return map&&[map pageForTextOffset:anchor]==[[self.reader valueForKey:@"pageIndex"] unsignedIntegerValue];
+}
+- (BOOL)controlsHidden {
+    for(NSString *key in @[@"libraryButton",@"contentsButton",@"header",@"typographyButton",@"textButton",@"resourcesButton",@"status",@"playbackControls",@"previousButton",@"nextButton"]){
+        UIView *v=[self.reader valueForKey:key];if(!v.hidden||!v.accessibilityElementsHidden)return NO;
+    }return YES;
+}
+- (void)tick:(NSTimer *)timer {
+    if(self.done)return;
+    UIViewController *r=self.reader;if(!r){[self finish:NO reason:@"Reader released"];return;}
+    if([NSProcessInfo processInfo].systemUptime-self.began>45){[self finish:NO reason:@"Appearance phase timed out"];return;}
+    if([[r valueForKey:@"busy"] boolValue]||[[r valueForKey:@"typographyRendering"] boolValue]||[UIApplication sharedApplication].applicationState!=UIApplicationStateActive)return;
+    NSDictionary *options=[r valueForKey:@"typographyOptions"];
+    RBAccessibleTextView *text=[r valueForKey:@"reader"];
+    RBReadingPositionCoordinator *positions=[r valueForKey:@"positionCoordinator"];
+    RBPlaybackSession *playback=[r valueForKey:@"playback"];
+    RBBookAppearanceStore *store=[r valueForKey:@"appearanceStore"];
+    switch(self.step){
+    case 0:{
+        self.defaults=options;self.bookAPath=[[r valueForKey:@"publication"] valueForKey:@"bookPath"];
+        self.bookAKey=[r valueForKey:@"readingKey"];
+        self.bookBPath=[RBLocalLibrary legacyBookPath];
+        if(![self check:self.bookAKey.length&&[[NSFileManager defaultManager] fileExistsAtPath:self.bookBPath] name:@"fixtureBooksAvailable"])return;
+        NSDictionary *clamped=RBValidatedReadingOptions(@{@"horizontalMargin":@1000,@"verticalMargin":@-1,@"brightness":@0,@"brightnessMode":@"manual",@"fontSize":@100,@"rotationLocked":@7,@"fullscreen":@"bad"});
+        if(![self check:[clamped[@"horizontalMargin"] doubleValue]==96&&[clamped[@"verticalMargin"] doubleValue]==8&&[clamped[@"brightness"] doubleValue]==.1&&[clamped[@"fontSize"] doubleValue]==36&&[clamped[@"rotationLocked"] boolValue]&&![clamped[@"fullscreen"] boolValue] name:@"boundedOptions"])return;
+        RBBrightnessTestTarget *target=[RBBrightnessTestTarget new];target.brightness=.64;
+        RBBrightnessSession *session=[[RBBrightnessSession alloc] initWithTarget:target];
+        NSDictionary *manual=RBValidatedReadingOptions(@{@"brightnessMode":@"manual",@"brightness":@.3});
+        [session applyOptions:manual active:YES];BOOL acquired=session.overriding&&RBNear(target.brightness,.3);
+        [session applyOptions:manual active:NO];BOOL released=!session.overriding&&RBNear(target.brightness,.64);
+        [session applyOptions:manual active:YES];target.brightness=.8;[session restore];
+        if(![self check:acquired&&released&&!session.overriding&&RBNear(target.brightness,.8) name:@"brightnessOwnershipAndExternalChange"])return;
+        if(![self check:RBReadingOrientationMask(NO,UIInterfaceOrientationPortrait)==UIInterfaceOrientationMaskAll&&RBReadingOrientationMask(YES,UIInterfaceOrientationLandscapeLeft)==UIInterfaceOrientationMaskLandscapeLeft&&RBReadingOrientationMask(YES,UIInterfaceOrientationPortraitUpsideDown)==UIInterfaceOrientationMaskPortraitUpsideDown name:@"publicOrientationMaskPolicy"])return;
+        NSDictionary *chapter=[r valueForKey:@"chapter"];NSValue *range=chapter[@"ranges"][@"paragraph-25"];
+        if(![self check:range!=nil&&[chapter[@"text"] length]>10000 name:@"longTextFixture"])return;
+        positions.followsPlayback=NO;[r rebuildPagesAtOffset:range.rangeValue.location];[r recordReadingPosition];[r savePosition];
+        self.anchor=[r visibleTextAnchor];self.savedReading=positions.readingPosition;self.savedListening=positions.listeningPosition;
+        self.originalText=[chapter[@"text"] string];self.originalWidth=text.attributedTextContentView.frame.size.width;self.originalHeight=text.bounds.size.height;
+        self.initialBrightness=[UIScreen mainScreen].brightness;
+        NSMutableDictionary *changed=[options mutableCopy];changed[@"fontSize"]=@28;changed[@"fontFamily"]=@"Palatino";changed[@"theme"]=@"night";changed[@"lineHeightMultiple"]=@1.4;changed[@"horizontalMargin"]=@80;changed[@"verticalMargin"]=@32;
+        self.changed=RBValidatedReadingOptions(changed);[r applyTypographyOptions:self.changed];[self advance];break;
+    }
+    case 1:{
+        UIEdgeInsets margins=text.contentInset;
+        double expected=text.bounds.size.width-160;
+        self.report[@"originalTextWidth"]=@(self.originalWidth);self.report[@"newTextWidth"]=@(text.attributedTextContentView.frame.size.width);
+        if(![self check:[options isEqual:self.changed]&&margins.left==80&&margins.right==80&&margins.top==32&&margins.bottom==32 name:@"appliedBookAppearanceAndMargins"])return;
+        if(![self check:RBNear(text.attributedTextContentView.frame.size.width,expected)&&text.attributedTextContentView.frame.size.width<self.originalWidth name:@"nativeContentWidthChanged"])return;
+        if(![self check:[self pageContains:self.anchor]&&[self.originalText isEqual:[text.attributedString string]] name:@"marginReflowPreservesTextAnchor"])return;
+        if(![self check:[positions.readingPosition isEqual:self.savedReading]&&((!self.savedListening&&!positions.listeningPosition)||[positions.listeningPosition isEqual:self.savedListening]) name:@"appearanceDoesNotChangeStoredPositions"])return;
+        [r toggleFullscreen];[self advance];break;
+    }
+    case 2:{
+        UIButton *exit=[r valueForKey:@"fullscreenButton"];
+        if(![self check:[[r valueForKey:@"fullscreen"] boolValue]&&[self controlsHidden]&&text.bounds.size.height>self.originalHeight+100 name:@"fullscreenHidesChromeAndExpandsPage"])return;
+        if(![self check:!exit.hidden&&exit.enabled&&[exit.accessibilityLabel isEqual:@"Exit full screen"]&&exit.bounds.size.height>=44&&[self pageContains:self.anchor] name:@"fullscreenExitAndAnchor"])return;
+        self.report[@"normalHeight"]=@(self.originalHeight);self.report[@"fullscreenHeight"]=@(text.bounds.size.height);
+        [r toggleFullscreen];[self advance];break;
+    }
+    case 3:{
+        if(![self check:![[r valueForKey:@"fullscreen"] boolValue]&&![[r valueForKey:@"libraryButton"] isHidden]&&RBNear(text.bounds.size.height,self.originalHeight)&&[self pageContains:self.anchor] name:@"fullscreenExitRestoresLayout"])return;
+        NSMutableDictionary *next=[options mutableCopy];next[@"rotationLocked"]=@YES;next[@"brightnessMode"]=@"manual";
+        CGFloat original=[UIScreen mainScreen].brightness;CGFloat requested=original>.5?MAX(.1,original-.08):MIN(1,original+.08);
+        next[@"brightness"]=@(requested);[r applyTypographyOptions:next];[self advance];break;
+    }
+    case 4:{
+        UIInterfaceOrientation orientation=[UIApplication sharedApplication].statusBarOrientation;
+        if(![self check:!r.shouldAutorotate&&r.supportedInterfaceOrientations==RBReadingOrientationMask(YES,orientation) name:@"readerUsesLockedOrientationMask"])return;
+        RBBrightnessSession *session=[r valueForKey:@"brightnessSession"];
+        if(![self check:session.overriding&&RBNear([UIScreen mainScreen].brightness,[options[@"brightness"] doubleValue]) name:@"physicalScreenBrightnessApplied"])return;
+        [r restoreBookBrightness:nil];
+        if(![self check:!session.overriding&&RBNear([UIScreen mainScreen].brightness,self.initialBrightness) name:@"physicalScreenBrightnessRestored"])return;
+        [r applyBookBrightness];
+        if(![self check:session.overriding&&RBNear([UIScreen mainScreen].brightness,[options[@"brightness"] doubleValue]) name:@"foregroundBrightnessReapplied"])return;
+        NSMutableDictionary *next=[options mutableCopy];next[@"rotationLocked"]=@NO;next[@"brightnessMode"]=@"system";[r applyTypographyOptions:next];[self advance];break;
+    }
+    case 5:{
+        if(![self check:r.shouldAutorotate&&r.supportedInterfaceOrientations==UIInterfaceOrientationMaskAll&&RBNear([UIScreen mainScreen].brightness,self.initialBrightness) name:@"unlockAndSystemBrightness"])return;
+        [r showTypography];[self advance];break;
+    }
+    case 6:{
+        UINavigationController *nav=(UINavigationController *)r.presentedViewController;
+        if(![nav isKindOfClass:[UINavigationController class]])return;
+        UITableViewController *settings=(UITableViewController *)nav.topViewController;
+        UITableView *table=settings.tableView;
+        if(![self check:[settings isKindOfClass:[RBReadingSettingsController class]]&&[settings numberOfSectionsInTableView:table]==4 name:@"nativeSettingsSections"])return;
+        UITableViewCell *margin=[settings tableView:table cellForRowAtIndexPath:[NSIndexPath indexPathForRow:0 inSection:1]];
+        UITableViewCell *brightness=[settings tableView:table cellForRowAtIndexPath:[NSIndexPath indexPathForRow:1 inSection:2]];
+        UITableViewCell *lock=[settings tableView:table cellForRowAtIndexPath:[NSIndexPath indexPathForRow:2 inSection:2]];
+        UITableViewCell *full=[settings tableView:table cellForRowAtIndexPath:[NSIndexPath indexPathForRow:3 inSection:2]];
+        if(![self check:RBFindControl(margin.accessoryView,[UIStepper class],@"Side margins")&&RBFindControl(brightness.accessoryView,[UISlider class],@"Book brightness")&&RBFindControl(lock.accessoryView,[UISwitch class],@"Lock current orientation")&&RBFindControl(full.accessoryView,[UISwitch class],@"Full screen") name:@"nativeDisplayControlsAvailable"])return;
+        // Edit the modal draft; cancellation must not commit.
+        UIStepper *step=(UIStepper *)margin.accessoryView;step.value=24;[step sendActionsForControlEvents:UIControlEventValueChanged];
+        if(![self check:[[[settings valueForKey:@"options"] objectForKey:@"horizontalMargin"] doubleValue]==24 name:@"settingsDraftChanged"])return;
+        self.bookAOptions=[options copy];
+        UIBarButtonItem *cancel=settings.navigationItem.leftBarButtonItem;
+        [[UIApplication sharedApplication] sendAction:cancel.action to:cancel.target from:cancel forEvent:nil];[self advance];break;
+    }
+    case 7:{
+        if(r.presentedViewController)return;
+        if(![self check:[options isEqual:self.bookAOptions]&&[[store optionsForBook:self.bookAKey] isEqual:self.bookAOptions] name:@"cancelLeavesSavedBookAppearance"])return;
+        [r openPublication:self.bookBPath];[self advance];break;
+    }
+    case 8:{
+        if(![[[r valueForKey:@"publication"] valueForKey:@"bookPath"] isEqual:self.bookBPath]||playback.state!=RBPlaybackPaused)return;
+        self.bookBKey=[r valueForKey:@"readingKey"];
+        if(![self check:[options isEqual:self.defaults]&&![self.bookAKey isEqual:self.bookBKey] name:@"secondBookUsesLegacyDefaults"])return;
+        // Change only display settings during real (muted) playback; do
+        // not seek or recreate the audio decoder.
+        [playback play];[self advance];break;
+    }
+    case 9:{
+        if(playback.state!=RBPlaybackPlaying)return;
+        self.report[@"audioBeforeDisplayChange"]=@(playback.chapterTime);
+        NSMutableDictionary *next=[options mutableCopy];next[@"horizontalMargin"]=@24;next[@"verticalMargin"]=@12;next[@"theme"]=@"day";next[@"fullscreen"]=@YES;
+        [r applyTypographyOptions:next];[self advance];break;
+    }
+    case 10:{
+        if(playback.state==RBPlaybackPlaying&&playback.chapterTime<[self.report[@"audioBeforeDisplayChange"] doubleValue]+0.3)return;
+        self.report[@"audioAfterDisplayChange"]=@(playback.chapterTime);
+        if(![self check:playback.state==RBPlaybackPlaying&&playback.chapterTime>[self.report[@"audioBeforeDisplayChange"] doubleValue]+0.25&&[[r valueForKey:@"fullscreen"] boolValue] name:@"appearanceWhileNarrationContinues"])return;
+        [playback pause];[r toggleFullscreen];
+        if(![self check:![[r valueForKey:@"fullscreen"] boolValue]&&[[store optionsForBook:self.bookBKey][@"horizontalMargin"] doubleValue]==24 name:@"secondBookOwnAppearance"])return;
+        [r openPublication:self.bookAPath];[self advance];break;
+    }
+    case 11:{
+        if(![[[r valueForKey:@"publication"] valueForKey:@"bookPath"] isEqual:self.bookAPath])return;
+        if(![self check:[options isEqual:self.bookAOptions]&&[positions.readingPosition isEqual:self.savedReading]&&[self pageContains:self.anchor] name:@"reopenedBookAppearanceAndAnchor"])return;
+        if(![self check:[[store optionsForBook:self.bookBKey][@"horizontalMargin"] doubleValue]==24&&[[store optionsForBook:self.bookAKey][@"horizontalMargin"] doubleValue]==80 name:@"perBookIsolation"])return;
+        // A fresh defaults object must see the same saved per-book settings.
+        NSUserDefaults *preferences=[[NSUserDefaults alloc] initWithSuiteName:@"local.dev.minstreltext.appearance-test"];
+        [preferences synchronize];
+        RBBookAppearanceStore *reopened=[[RBBookAppearanceStore alloc] initWithDefaults:preferences fallback:self.defaults];
+        if(![self check:[[reopened optionsForBook:self.bookAKey] isEqual:self.bookAOptions]&&[[reopened optionsForBook:self.bookBKey][@"horizontalMargin"] doubleValue]==24 name:@"persistentAppearanceRepository"])return;
+        [r applyTypographyOptions:self.defaults];[self advance];break;
+    }
+    case 12:{
+        self.report[@"resetExpectedAnchor"]=@(self.anchor);self.report[@"resetVisibleAnchor"]=@([r visibleTextAnchor]);self.report[@"resetPageContainsAnchor"]=@([self pageContains:self.anchor]);self.report[@"resetOptionsMatch"]=@([options isEqual:self.defaults]);self.report[@"resetBrightness"]=@([UIScreen mainScreen].brightness);
+        if(![self check:[options isEqual:self.defaults]&&[self pageContains:self.anchor]&&RBNear([UIScreen mainScreen].brightness,self.initialBrightness) name:@"resetDefaultsPreservesAnchor"])return;
+        self.report[@"bookAOptions"]=self.bookAOptions;self.report[@"screenBrightnessBefore"]=@(self.initialBrightness);self.report[@"screenBrightnessAfter"]=@([UIScreen mainScreen].brightness);
+        [self finish:YES reason:nil];break;
+    }
+    }
+}
+@end
+
+void RBRunAppearanceValidation(UIViewController *reader) {
+    if(objc_getAssociatedObject(reader,&RBAppearanceTestKey))return;
+    RBAppearanceValidation *validation=[RBAppearanceValidation new];
+    objc_setAssociatedObject(reader,&RBAppearanceTestKey,validation,OBJC_ASSOCIATION_RETAIN_NONATOMIC);[validation start:reader];
+}
