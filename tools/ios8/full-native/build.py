@@ -60,6 +60,25 @@ s=f.read_text()
 old="- (void)safeAreaInsetsDidChange\n{\n\t[super safeAreaInsetsDidChange];\n}"
 assert s.count(old)==1
 f.write_text(s.replace(old,""))
+# Keep the synthetic small-caps source alongside the visual glyph string.
+# Each transformed run has unique provenance, preventing adjacent identical
+# runs from being merged into one ambiguous source range.
+f=inc/"DTCoreText/NSAttributedString+SmallCaps.m"
+s=f.read_text()
+old="\t\t\tpart = [part uppercaseString];\n\t\t\tNSAttributedString *partString = [[NSAttributedString alloc] initWithString:part attributes:smallAttributes];"
+new="""            NSString *sourcePart=part;
+            part=[part uppercaseString];
+            NSMutableDictionary *runAttributes=[smallAttributes mutableCopy];
+            runAttributes[@"RBSourceSmallCaps"]=@{@"source":sourcePart,@"run":[NSUUID UUID].UUIDString};
+            NSAttributedString *partString=[[NSAttributedString alloc] initWithString:part attributes:runAttributes];"""
+assert s.count(old)==1
+f.write_text(s.replace(old,new))
+# All font variants must honor the same whitespace policy as ordinary text.
+f=inc/"DTCoreText/DTTextHTMLElement.m"
+s=f.read_text()
+assert s.count("initWithString:_text attributes:smallAttributes")==1
+assert s.count("synthesizedSmallCapsAttributedStringWithText:_text attributes:attributes")==1
+f.write_text(s.replace("initWithString:_text attributes:smallAttributes","initWithString:text attributes:smallAttributes").replace("synthesizedSmallCapsAttributedStringWithText:_text attributes:attributes","synthesizedSmallCapsAttributedStringWithText:text attributes:attributes"))
 # Existing indexed archive service and vetted MiniZip subset.
 mini=repo/"cordova/src_plugins/readbeyond-plugin-unzipper/src/ios/MiniZip"
 for file in mini.glob("*.h"):shutil.copy2(file,src/file.name)
@@ -121,7 +140,7 @@ link += sorted(str(x[0]) for x in results)+["-lxml2","-lz","-o",str(app/"NativeT
 r=sp.run(link,stdout=sp.PIPE,stderr=sp.STDOUT,text=True)
 (build/"link.log").write_text(r.stdout)
 if r.returncode:print(r.stdout[-10000:]);raise SystemExit("Link failed")
-info={"CFBundleExecutable":"NativeText","CFBundleIdentifier":"local.dev.minstreltext","CFBundleName":"MinstrelText","CFBundleDisplayName":"Minstrel Text","CFBundleVersion":"1","CFBundleShortVersionString":"0.1","CFBundlePackageType":"APPL","MinimumOSVersion":"8.0","UIDeviceFamily":[2],"UIFileSharingEnabled":True,"UISupportedInterfaceOrientations":["UIInterfaceOrientationPortrait","UIInterfaceOrientationPortraitUpsideDown","UIInterfaceOrientationLandscapeLeft","UIInterfaceOrientationLandscapeRight"]}
+info={"CFBundleExecutable":"NativeText","CFBundleIdentifier":"local.dev.minstreltext","CFBundleName":"MinstrelText","CFBundleDisplayName":"Minstrel Text","CFBundleVersion":"3","CFBundleShortVersionString":"0.3","CFBundlePackageType":"APPL","MinimumOSVersion":"8.0","UIDeviceFamily":[2],"UIFileSharingEnabled":True,"UISupportedInterfaceOrientations":["UIInterfaceOrientationPortrait","UIInterfaceOrientationPortraitUpsideDown","UIInterfaceOrientationLandscapeLeft","UIInterfaceOrientationLandscapeRight"]}
 (app/"Info.plist").write_bytes(plistlib.dumps(info))
 sp.run([str(a.signer),"-S","-Hsha1",str(app/"NativeText")],check=True)
 ipa=build/"MinstrelText.ipa"

@@ -6,6 +6,7 @@
 #import <DTCoreText/DTCoreTextLayoutFrame.h>
 #import <DTCoreText/DTCoreTextLayoutLine.h>
 #import "RBTextAudit.h"
+#import "RBPlaybackSession.h"
 
 static NSString *RBReportPath(NSString *file) {
     return [[NSSearchPathForDirectoriesInDomains(NSDocumentDirectory,NSUserDomainMask,YES) firstObject] stringByAppendingPathComponent:file];
@@ -24,16 +25,30 @@ static NSDictionary *RBMemory(void) {
 @property(nonatomic,strong) UIButton *nextButton;
 @property(nonatomic,strong) RBTextAudit *publication;
 @property(nonatomic,strong) NSDictionary *chapter;
-@property(nonatomic,strong) AVAudioPlayer *audio;
+@property(nonatomic,strong) RBPlaybackSession *playback;
 @property(nonatomic,strong) NSMutableArray *highlightLayers;
 @property(nonatomic,strong) NSTimer *timer;
 @property(nonatomic,strong) NSString *chapterPath;
-@property(nonatomic,strong) NSString *soundPath;
+
 @property(nonatomic,strong) NSString *currentID;
 @property(nonatomic) NSInteger chapterIndex;
-@property(nonatomic) NSInteger cueIndex;
+
 @property(nonatomic) BOOL busy;
 @property(nonatomic) BOOL testing;
+@property(nonatomic) BOOL transitionTesting;
+@property(nonatomic) NSUInteger testPhase;
+@property(nonatomic) NSInteger initialChapter;
+@property(nonatomic) double phaseStart;
+@property(nonatomic) double pauseTime;
+@property(nonatomic,strong) NSString *initialResource;
+@property(nonatomic,strong) NSArray *boundaryCases;
+@property(nonatomic,strong) NSMutableArray *boundaryResults;
+@property(nonatomic) NSUInteger boundaryIndex;
+@property(nonatomic) NSUInteger expectedCue;
+@property(nonatomic,strong) NSString *expectedResource;
+@property(nonatomic) double expectedBegin;
+@property(nonatomic) double seekRequested;
+@property(nonatomic,strong) NSMutableDictionary *transitionReport;
 @property(nonatomic) BOOL testStarted;
 @property(nonatomic) BOOL testDone;
 @property(nonatomic) BOOL auditRunning;
@@ -55,9 +70,34 @@ static NSDictionary *RBMemory(void) {
 - (void)viewDidLoad {
     [super viewDidLoad];
     self.view.backgroundColor=[UIColor colorWithRed:0.98 green:0.96 blue:0.92 alpha:1];
-    self.testing=[[[NSProcessInfo processInfo] arguments] containsObject:@"--verify-native-text"];
+    NSArray *args=[[NSProcessInfo processInfo] arguments];
+    self.testing=[args containsObject:@"--verify-native-text"];
+    self.transitionTesting=[args containsObject:@"--verify-native-playback"];
     self.work=dispatch_queue_create("minstrel.text.prototype",DISPATCH_QUEUE_SERIAL);
     self.publication=[RBTextAudit new];self.highlightLayers=[NSMutableArray array];
+    self.playback=[RBPlaybackSession new];
+    self.playback.muted=self.testing||self.transitionTesting;
+    self.transitionReport=[NSMutableDictionary dictionary];
+    __weak RBReader *weakSelf=self;
+    self.playback.assetLoader=^(NSString *member,RBAssetCompletion completion){
+        RBReader *reader=weakSelf;
+        if(!reader)return;
+        dispatch_async(reader.work,^{@autoreleasepool{
+            NSError *error=nil;
+            NSString *path=[reader.publication extractAudio:member error:&error];
+            dispatch_async(dispatch_get_main_queue(),^{completion(path,error);});
+        }});
+    };
+    self.playback.cueChanged=^(NSUInteger index,NSDictionary *cue){
+        [weakSelf highlight:cue[@"fragment"] scroll:YES];
+    };
+    self.playback.stateChanged=^(RBPlaybackState state){[weakSelf playbackState:state];};
+    self.playback.failed=^(NSError *error){[weakSelf failure:error.localizedDescription];};
+    self.playback.chapterFinished=^{
+        RBReader *reader=weakSelf;
+        if(reader&&reader.chapterIndex+1<(NSInteger)reader.publication.chapterPaths.count)
+            [reader loadChapter:reader.chapterIndex+1 autoplay:YES];
+    };
     self.header=[UILabel new];self.header.font=[UIFont boldSystemFontOfSize:20];self.header.text=@"Minstrel Text  •  Native experiment";self.header.textAlignment=NSTextAlignmentCenter;
     self.status=[UILabel new];self.status.font=[UIFont systemFontOfSize:13];self.status.textAlignment=NSTextAlignmentCenter;self.status.numberOfLines=2;self.status.text=@"Indexing shared EPUB…";
     self.reader=[[DTAttributedTextView alloc] initWithFrame:CGRectZero];self.reader.backgroundColor=self.view.backgroundColor;
@@ -76,7 +116,8 @@ static NSDictionary *RBMemory(void) {
         dispatch_async(dispatch_get_main_queue(),^{
             self.testReport[@"indexSeconds"]=@([NSProcessInfo processInfo].systemUptime-self.beginUptime);
             if(!ok||!chapters.count){[self failure:error.localizedDescription?:@"No synchronized chapters found"];return;}
-            [self loadChapter:index];
+            self.initialChapter=index;
+            [self loadChapter:index autoplay:NO];
         });
     }});
 }
@@ -93,63 +134,73 @@ static NSDictionary *RBMemory(void) {
     if(self.currentID)[self highlight:self.currentID scroll:NO];
 }
 - (void)controls {
-    BOOL available=!self.busy&&!self.auditRunning&&self.chapter!=nil;
-    self.playButton.enabled=available&&self.audio!=nil;
+    BOOL available=!self.busy&&!self.auditRunning&&self.chapter!=nil&&!(self.transitionTesting&&!self.testDone)&&!(self.testing&&!self.testDone);
+    RBPlaybackState state=self.playback.state;
+    self.playButton.enabled=available&&(state==RBPlaybackPaused||state==RBPlaybackPlaying||state==RBPlaybackFinished);
     self.previousButton.enabled=available&&self.chapterIndex>0;
     self.nextButton.enabled=available&&self.chapterIndex+1<(NSInteger)self.publication.chapterPaths.count;
+    [self.playButton setTitle:state==RBPlaybackPlaying?@"Pause":@"Play" forState:UIControlStateNormal];
 }
 - (void)failure:(NSString *)message {
-    self.busy=NO;self.status.text=message;self.testReport[@"ok"]=@NO;self.testReport[@"error"]=message;
-    [self.testReport writeToFile:RBReportPath(@"native-text-playback.plist") atomically:YES];[self controls];
+    self.busy=NO;self.status.text=message;self.testDone=YES;
+    self.testReport[@"ok"]=@NO;self.testReport[@"error"]=message?:@"Unknown error";
+    [self.testReport writeToFile:RBReportPath(@"native-text-playback.plist") atomically:YES];
+    if(self.transitionTesting){
+        self.transitionReport[@"ok"]=@NO;self.transitionReport[@"error"]=message?:@"Unknown error";
+        self.transitionReport[@"phase"]=@(self.testPhase);
+        self.transitionReport[@"resourceBoundaries"]=self.boundaryResults?:@[];
+        self.transitionReport[@"chapterAtFailure"]=self.chapterPath?:@"";
+        [self.transitionReport writeToFile:RBReportPath(@"native-playback-transitions.plist") atomically:YES];
+    }
+    [self.timer invalidate];self.timer=nil;[self controls];
 }
-- (void)loadChapter:(NSInteger)index {
+- (void)loadChapter:(NSInteger)index autoplay:(BOOL)autoplay {
     if(index<0||index>=(NSInteger)self.publication.chapterPaths.count)return;
-    [self.audio stop];self.audio=nil;[self.timer invalidate];self.timer=nil;
-    self.busy=YES;[self controls];self.status.text=@"Preparing native text…";
+    self.busy=YES;[self.playback stop];[self controls];
+    self.status.text=@"Preparing native text…";
     self.chapterIndex=index;self.chapterPath=self.publication.chapterPaths[index];
     NSString *path=self.chapterPath;
     double start=[NSProcessInfo processInfo].systemUptime;
     dispatch_async(self.work,^{@autoreleasepool{
         NSError *error=nil;
         NSDictionary *r=[self.publication renderChapter:path error:&error];
-        NSString *audioMember=[r[@"cues"] firstObject][@"audio"];
-        NSString *local=(r&&audioMember.length)?[self.publication extractAudio:audioMember error:&error]:nil;
         dispatch_async(dispatch_get_main_queue(),^{
-            if(!r||!local){[self failure:error.localizedDescription?:@"Could not render chapter"];return;}
-            self.testReport[@"chapterRenderAndAudioSeconds"]=@([NSProcessInfo processInfo].systemUptime-start);
-            self.chapter=r;self.soundPath=audioMember;
-            self.reader.attributedString=r[@"text"];
+            if(!r){[self failure:error.localizedDescription?:@"Could not render chapter"];return;}
+            if(!self.testStarted)self.testReport[@"chapterRenderSeconds"]=@([NSProcessInfo processInfo].systemUptime-start);
+            self.chapter=r;
+            self.currentID=nil;self.reader.attributedString=r[@"text"];
             [self.reader layoutIfNeeded];[self.reader.attributedTextContentView layoutIfNeeded];
-            // Force real Core Text glyph layout before recording readiness.
-            DTCoreTextLayoutFrame *frame=self.reader.attributedTextContentView.layoutFrame;
-            NSArray *lines=frame.lines;
-            self.testReport[@"layoutLines"]=@(lines.count);
-            self.testReport[@"renderedCharacters"]=@([r[@"text"] length]);
-            self.testReport[@"chapter"]=path;
-            self.testReport[@"chapterCues"]=r[@"total"];
-            self.testReport[@"chapterMatches"]=r[@"matched"];
-            self.testReport[@"chapterIssues"]=r[@"issues"];
-            NSError *audioError=nil;
-            self.audio=[[AVAudioPlayer alloc] initWithContentsOfURL:[NSURL fileURLWithPath:local] error:&audioError];
-            if(!self.audio){[self failure:audioError.localizedDescription?:@"Audio setup failed"];return;}
-            [[AVAudioSession sharedInstance] setCategory:AVAudioSessionCategoryPlayback error:nil];
-            [self.audio prepareToPlay];
-            self.cueIndex=0;
-            NSDictionary *cue=[r[@"cues"] firstObject];self.audio.currentTime=[cue[@"begin"] doubleValue];
-            self.currentID=nil;[self highlight:cue[@"fragment"] scroll:YES];
-            self.header.text=[NSString stringWithFormat:@"Moby-Dick  •  %@",path.lastPathComponent.stringByDeletingPathExtension];
-            self.busy=NO;[self controls];
-            self.status.text=[NSString stringWithFormat:@"%@/%@ timed text matches • chapter %ld of %lu",r[@"matched"],r[@"total"],(long)index+1,(unsigned long)self.publication.chapterPaths.count];
-            self.testReport[@"readySeconds"]=@([NSProcessInfo processInfo].systemUptime-self.beginUptime);
-            self.timer=[NSTimer scheduledTimerWithTimeInterval:0.1 target:self selector:@selector(tick:) userInfo:nil repeats:YES];
-            if(self.testing&&!self.testStarted){
-                self.testStarted=YES;self.audio.volume=0;
-                self.beforeTime=self.audio.currentTime;self.beforeID=self.currentID;self.beforeRects=self.geometryCount;
-                if(![self.audio play]){[self failure:@"Muted AVAudioPlayer test failed to start"];return;}
-                self.playButton.enabled=NO;
+            NSArray *lines=self.reader.attributedTextContentView.layoutFrame.lines;
+            if(!self.testStarted){
+                self.testReport[@"layoutLines"]=@(lines.count);
+                self.testReport[@"renderedCharacters"]=@([r[@"text"] length]);
+                self.testReport[@"chapter"]=path;
+                self.testReport[@"chapterCues"]=r[@"total"];
+                self.testReport[@"chapterMatches"]=r[@"matched"];
+                self.testReport[@"chapterIssues"]=r[@"issues"];
             }
+            self.header.text=[NSString stringWithFormat:@"Moby-Dick  •  %@",path.lastPathComponent.stringByDeletingPathExtension];
+            [self.playback openCues:r[@"cues"] start:0 autoplay:autoplay];
         });
     }});
+}
+- (void)playbackState:(RBPlaybackState)state {
+    if(state==RBPlaybackLoading)self.status.text=@"Preparing audio resource…";
+    if(state==RBPlaybackPaused||state==RBPlaybackPlaying){
+        self.busy=NO;
+        self.status.text=[NSString stringWithFormat:@"%@/%@ logical text matches • chapter %ld of %lu",self.chapter[@"matched"],self.chapter[@"total"],(long)self.chapterIndex+1,(unsigned long)self.publication.chapterPaths.count];
+        if(!self.testStarted&&(self.testing||self.transitionTesting)){
+            self.testStarted=YES;
+            self.testReport[@"readySeconds"]=@([NSProcessInfo processInfo].systemUptime-self.beginUptime);
+            self.beforeTime=self.playback.time;self.beforeID=self.currentID;self.beforeRects=self.geometryCount;
+            self.phaseStart=[NSProcessInfo processInfo].systemUptime;
+            self.testPhase=1;
+            self.timer=[NSTimer timerWithTimeInterval:0.1 target:self selector:@selector(tick:) userInfo:nil repeats:YES];
+            [[NSRunLoop mainRunLoop] addTimer:self.timer forMode:NSRunLoopCommonModes];
+            [self.playback play];
+        }
+    }
+    [self controls];
 }
 - (void)highlight:(NSString *)identifier scroll:(BOOL)scroll {
     for(CALayer *layer in self.highlightLayers)[layer removeFromSuperlayer];[self.highlightLayers removeAllObjects];
@@ -179,26 +230,90 @@ static NSDictionary *RBMemory(void) {
     }
 }
 - (void)tick:(NSTimer *)timer {
-    if(!self.audio.isPlaying)return;
-    double time=self.audio.currentTime;
-    NSArray *cues=self.chapter[@"cues"];
-    NSInteger selected=-1;
-    for(NSUInteger i=0;i<cues.count;i++){
-        NSDictionary *cue=cues[i];
-        if([cue[@"audio"] isEqual:self.soundPath]&&time>=[cue[@"begin"] doubleValue]&&time<[cue[@"end"] doubleValue]){selected=(NSInteger)i;break;}
-    }
-    if(selected>=0&&selected!=self.cueIndex){
-        self.cueIndex=selected;[self highlight:cues[selected][@"fragment"] scroll:YES];
-    }
-    if(self.testing&&self.testStarted&&!self.testDone&&++self.testSamples>=45){
-        [self.audio pause];self.audio.volume=1;self.testDone=YES;
+    if(self.testDone)return;
+    double now=[NSProcessInfo processInfo].systemUptime,elapsed=now-self.phaseStart;
+    if(elapsed>35){[self.playback pause];[self failure:@"Native playback test phase timed out"];return;}
+    if(self.testPhase==1&&elapsed>=4.5){
+        double time=self.playback.time;
         BOOL moved=time>self.beforeTime+2.5;
         BOOL changed=self.beforeID.length&&self.currentID.length&&![self.beforeID isEqual:self.currentID];
         BOOL visible=self.beforeRects>0&&self.geometryCount>0;
-        [self.testReport addEntriesFromDictionary:@{@"ok":@(moved&&changed&&visible),@"audioAdvanced":@(moved),@"cueChanged":@(changed),@"nativeGlyphHighlight":@(visible),@"beforeSeconds":@(self.beforeTime),@"afterSeconds":@(time),@"beforeFragment":self.beforeID?:@"",@"afterFragment":self.currentID?:@"",@"beforeHighlightRects":@(self.beforeRects),@"afterHighlightRects":@(self.geometryCount),@"muted":@YES,@"memory":RBMemory()}];
+        BOOL ok=moved&&changed&&visible;
+        [self.testReport addEntriesFromDictionary:@{@"ok":@(ok),@"audioAdvanced":@(moved),@"cueChanged":@(changed),@"nativeGlyphHighlight":@(visible),@"beforeSeconds":@(self.beforeTime),@"afterSeconds":@(time),@"beforeFragment":self.beforeID?:@"",@"afterFragment":self.currentID?:@"",@"beforeHighlightRects":@(self.beforeRects),@"afterHighlightRects":@(self.geometryCount),@"muted":@YES,@"memory":RBMemory()}];
         [self.testReport writeToFile:RBReportPath(@"native-text-playback.plist") atomically:YES];
-        [self auditAll];
+        if(!ok){[self.playback pause];[self failure:@"Initial playback assertion failed"];return;}
+        if(!self.transitionTesting){
+            [self.playback pause];self.playback.muted=NO;self.testDone=YES;
+            [self.timer invalidate];self.timer=nil;
+            [self auditAll];return;
+        }
+        self.transitionReport[@"initialPlayback"]=@YES;
+        self.testPhase=2;self.phaseStart=now;
+        NSArray *cues=self.chapter[@"cues"];NSDictionary *last=cues.lastObject;
+        [self.playback seekToCue:cues.count-1 offset:MAX(0,[last[@"end"] doubleValue]-[last[@"begin"] doubleValue]-0.6) autoplay:YES];
+    }else if(self.testPhase==2&&self.chapterIndex==self.initialChapter+1&&self.playback.state==RBPlaybackPlaying&&self.geometryCount>0){
+        self.transitionReport[@"chapterHandoff"]=@YES;
+        self.transitionReport[@"nextChapter"]=self.chapterPath;
+        [self.playback pause];
+        NSMutableArray *cases=[NSMutableArray array];
+        for(NSUInteger i=0;i<self.publication.chapterPaths.count;i++){
+            NSString *chapter=self.publication.chapterPaths[i];
+            NSArray *cues=self.publication.cuesByChapter[chapter];
+            for(NSUInteger j=1;j<cues.count;j++){
+                if(![cues[j-1][@"audio"] isEqual:cues[j][@"audio"]]){
+                    [cases addObject:@{@"chapter":chapter,@"chapterIndex":@(i),@"cue":@(j-1)}];
+                }
+            }
+        }
+        self.boundaryCases=cases;
+        self.boundaryResults=[NSMutableArray array];
+        self.boundaryIndex=0;
+        self.transitionReport[@"resourceBoundaryCount"]=@(cases.count);
+        if(cases.count!=5){[self failure:@"Expected five resource transitions in the Moby-Dick fixture"];return;}
+        [self beginBoundaryCase];
+    }else if(self.testPhase==3&&self.playback.state==RBPlaybackPaused&&!self.busy){
+        NSArray *cues=self.chapter[@"cues"];
+        NSUInteger index=[self.boundaryCases[self.boundaryIndex][@"cue"] unsignedIntegerValue];
+        NSDictionary *cue=cues[index];
+        self.initialResource=cue[@"audio"];
+        self.expectedCue=index+1;
+        self.expectedResource=cues[index+1][@"audio"];
+        self.expectedBegin=[cues[index+1][@"begin"] doubleValue];
+        self.testPhase=4;self.phaseStart=now;self.seekRequested=now;
+        [self.playback seekToCue:index offset:MAX(0,[cue[@"end"] doubleValue]-[cue[@"begin"] doubleValue]-0.45) autoplay:YES];
+    }else if(self.testPhase==4&&self.playback.state==RBPlaybackPlaying&&self.playback.cueIndex==self.expectedCue&&[self.playback.resource isEqual:self.expectedResource]&&self.geometryCount>0&&self.playback.time>=self.expectedBegin+0.12){
+        [self.boundaryResults addObject:@{@"chapter":self.chapterPath,@"from":self.initialResource,@"to":self.playback.resource,@"cue":@(self.playback.cueIndex),@"clockAdvanced":@YES,@"glyphRects":@(self.geometryCount),@"seekToHandoffSeconds":@(now-self.seekRequested)}];
+        [self.playback pause];
+        if(++self.boundaryIndex<self.boundaryCases.count){
+            [self beginBoundaryCase];
+        }else{
+            self.transitionReport[@"resourceHandoff"]=@YES;
+            self.transitionReport[@"resourceBoundaries"]=self.boundaryResults;
+            self.transitionReport[@"resourceBoundariesPassed"]=@(self.boundaryResults.count);
+            self.pauseTime=self.playback.time;
+            self.testPhase=5;self.phaseStart=now;
+        }
+    }else if(self.testPhase==5&&elapsed>=1){
+        BOOL stable=fabs(self.pauseTime-self.playback.time)<0.1;
+        self.transitionReport[@"pauseStable"]=@(stable);
+        self.testPhase=6;self.phaseStart=now;
+        [self.playback play];
+    }else if(self.testPhase==6&&elapsed>=1.5){
+        BOOL resumed=self.playback.time>self.pauseTime+0.8;
+        self.transitionReport[@"resumeAdvanced"]=@(resumed);
+        BOOL ok=[self.transitionReport[@"initialPlayback"] boolValue]&&[self.transitionReport[@"chapterHandoff"] boolValue]&&[self.transitionReport[@"resourceHandoff"] boolValue]&&[self.transitionReport[@"pauseStable"] boolValue]&&resumed;
+        self.transitionReport[@"ok"]=@(ok);self.transitionReport[@"memory"]=RBMemory();
+        [self.playback pause];self.playback.muted=NO;self.testDone=YES;
+        [self.timer invalidate];self.timer=nil;
+        [self.transitionReport writeToFile:RBReportPath(@"native-playback-transitions.plist") atomically:YES];
+        self.status.text=ok?@"Native playback transition tests passed":@"Native playback transition test failed";
+        [self controls];
     }
+}
+- (void)beginBoundaryCase {
+    self.testPhase=3;self.phaseStart=[NSProcessInfo processInfo].systemUptime;
+    NSInteger index=[self.boundaryCases[self.boundaryIndex][@"chapterIndex"] integerValue];
+    [self loadChapter:index autoplay:NO];
 }
 - (void)auditAll {
     self.auditRunning=YES;[self controls];self.status.text=@"Verifying every SMIL fragment against native rendered text…";
@@ -207,17 +322,19 @@ static NSDictionary *RBMemory(void) {
         result[@"memory"]=RBMemory();
         [result writeToFile:RBReportPath(@"native-text-coverage.plist") atomically:YES];
         dispatch_async(dispatch_get_main_queue(),^{
-            self.auditRunning=NO;[self controls];self.status.text=[NSString stringWithFormat:@"Native text audit: %@ / %@ matched • %@",result[@"exactNormalizedTextMatches"],result[@"cues"],[result[@"ok"] boolValue]?@"PASS":@"review needed"];
+            self.auditRunning=NO;[self controls];self.status.text=[NSString stringWithFormat:@"Native text audit: %@ / %@ matched • %@",result[@"verifiedLogicalMatches"],result[@"cues"],[result[@"ok"] boolValue]?@"PASS":@"review needed"];
         });
     }});
 }
 - (void)toggle {
-    if(!self.audio||self.busy||self.auditRunning)return;
-    if(self.audio.isPlaying){[self.audio pause];[self.playButton setTitle:@"Play" forState:UIControlStateNormal];}
-    else if([self.audio play]){[self.playButton setTitle:@"Pause" forState:UIControlStateNormal];}
+    if(self.busy||self.auditRunning)return;
+    if(self.playback.state==RBPlaybackPlaying)[self.playback pause];
+    else [self.playback play];
+    [self controls];
 }
-- (void)previous {if(!self.busy&&!self.auditRunning)[self loadChapter:self.chapterIndex-1];}
-- (void)next {if(!self.busy&&!self.auditRunning)[self loadChapter:self.chapterIndex+1];}
+- (void)previous {if(!self.busy&&!self.auditRunning)[self loadChapter:self.chapterIndex-1 autoplay:NO];}
+- (void)next {if(!self.busy&&!self.auditRunning)[self loadChapter:self.chapterIndex+1 autoplay:NO];}
+
 @end
 
 @interface RBApp : UIResponder<UIApplicationDelegate>

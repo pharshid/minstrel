@@ -76,6 +76,35 @@ static NSString *RBNorm(NSString *text) {
     for(NSString *part in parts)if(part.length)[words addObject:part];
     return [[words componentsJoinedByString:@" "] precomposedStringWithCanonicalMapping];
 }
+// Logical content model: line breaks and inline objects are explicit tokens,
+// rather than ignoring arbitrary differences in rendered strings.
+static void RBAppendSource(xmlNodePtr node,NSMutableString *result) {
+    for(xmlNodePtr child=node->children;child;child=child->next){
+        if(child->type==XML_TEXT_NODE||child->type==XML_CDATA_SECTION_NODE){
+            [result appendString:RBString(child->content)?:@""];
+        } else if(RBIs(child,"br"))[result appendString:@"\u2028"];
+        else if(RBIs(child,"img"))[result appendString:@"\ufffc"];
+        else if(child->type==XML_ELEMENT_NODE)RBAppendSource(child,result);
+    }
+}
+static NSString *RBLogicalSource(xmlNodePtr node) {
+    NSMutableString *text=[NSMutableString string];RBAppendSource(node,text);
+    return RBNorm(text);
+}
+static NSString *RBLogicalRendered(NSAttributedString *text,NSRange range,BOOL *valid) {
+    NSMutableString *logical=[NSMutableString string];
+    __block BOOL consistent=YES;
+    [text enumerateAttribute:@"RBSourceSmallCaps" inRange:range options:0 usingBlock:^(NSDictionary *marker,NSRange run,BOOL *stop){
+        NSString *visible=[text.string substringWithRange:run];
+        if(marker){
+            NSString *source=marker[@"source"];
+            if(!source.length||![[source uppercaseString] isEqual:visible])consistent=NO;
+            else [logical appendString:source];
+        }else [logical appendString:visible];
+    }];
+    if(valid)*valid=consistent;
+    return RBNorm(logical);
+}
 static xmlDocPtr RBXML(NSData *data) {
     if(!data.length||data.length>4*1024*1024)return NULL;
     return xmlReadMemory(data.bytes,(int)data.length,NULL,NULL,XML_PARSE_NONET|XML_PARSE_NOERROR|XML_PARSE_NOWARNING);
@@ -170,7 +199,7 @@ static xmlDocPtr RBXML(NSData *data) {
     for(NSDictionary *cue in cues)[wanted addObject:cue[@"fragment"]];
     xmlDocPtr document=RBXML([NSData dataWithContentsOfFile:path]);
     if(!document){RBFail(error,@"Invalid XHTML");return nil;}
-    NSMutableDictionary *expected=[NSMutableDictionary dictionary];
+    NSMutableDictionary *expected=[NSMutableDictionary dictionary],*semantic=[NSMutableDictionary dictionary];
     // Unique per-element marker keys keep parent/child IDs separate through DTCoreText.
     __block NSUInteger sequence=0;
     __block BOOL duplicate=NO;
@@ -179,6 +208,7 @@ static xmlDocPtr RBXML(NSData *data) {
         if(!identifier||![wanted containsObject:identifier])return;
         if(expected[identifier]){duplicate=YES;return;}
         expected[identifier]=RBNorm(RBContent(n));
+        semantic[identifier]=RBLogicalSource(n);
         NSString *key=[NSString stringWithFormat:@"data-rb-cue-%lu",(unsigned long)++sequence];
         xmlSetProp(n,(const xmlChar *)key.UTF8String,(const xmlChar *)identifier.UTF8String);
     });
@@ -209,25 +239,41 @@ static xmlDocPtr RBXML(NSData *data) {
             ranges[identifier]=[NSValue valueWithRange:markerRange];
         }
     }];
-    NSUInteger matched=0,missing=0,mismatched=0;
+    NSUInteger matched=0,missing=0,mismatched=0,rawMatches=0,typography=0,structure=0,both=0;
     NSMutableArray *issues=[NSMutableArray array];
+    NSMutableDictionary *logicalByFragment=[NSMutableDictionary dictionary];
     for(NSDictionary *cue in cues){
         NSString *identifier=cue[@"fragment"];
         NSValue *value=ranges[identifier];
         if(!value||!value.rangeValue.length){
             missing++;
-            if(issues.count<10)[issues addObject:@{@"fragment":identifier,@"reason":@"missing range"}];
+            [issues addObject:@{@"fragment":identifier,@"reason":@"missing range"}];
         } else {
             NSString *actual=RBNorm([attributed.string substringWithRange:value.rangeValue]);
-            NSString *source=expected[identifier];
-            if(!source.length||![source isEqual:actual]||[discontinuous containsObject:identifier]){
+            NSString *source=expected[identifier],*semanticSource=semantic[identifier];
+            BOOL valid=NO;
+            NSString *logical=RBLogicalRendered(attributed,value.rangeValue,&valid);
+            BOOL contiguous=![discontinuous containsObject:identifier];
+            BOOL raw=source.length&&[source isEqual:actual]&&contiguous;
+            if(raw)rawMatches++;
+            if(valid&&contiguous&&semanticSource.length&&[semanticSource isEqual:logical]){
+                matched++;
+                logicalByFragment[identifier]=logical;
+                if(!raw){
+                    BOOL cap=![actual isEqual:logical],layout=![source isEqual:semanticSource];
+                    if(cap&&layout)both++;
+                    else if(cap)typography++;
+                    else if(layout)structure++;
+                }
+            }else{
                 mismatched++;
-                if(issues.count<10)[issues addObject:@{@"fragment":identifier,@"reason":@"source/rendered text differs",@"sourceLength":@(source.length),@"renderedLength":@(actual.length)}];
-            }else matched++;
+                [issues addObject:@{@"fragment":identifier,@"reason":!valid?@"invalid typography provenance":(!contiguous?@"discontinuous range":@"logical text differs"),@"source":semanticSource?:@"",@"rendered":actual?:@"",@"logical":logical?:@""}];
+            }
         }
     }
-    return @{@"text":attributed,@"ranges":ranges,@"cues":cues,@"total":@(cues.count),@"matched":@(matched),@"missing":@(missing),@"mismatched":@(mismatched),@"issues":issues};
+    return @{@"text":attributed,@"ranges":ranges,@"logicalTextByFragment":logicalByFragment,@"cues":cues,@"total":@(cues.count),@"matched":@(matched),@"rawMatches":@(rawMatches),@"typographyDifferences":@(typography),@"structureDifferences":@(structure),@"combinedDifferences":@(both),@"missing":@(missing),@"mismatched":@(mismatched),@"issues":issues};
 }
+
 - (NSString *)extractAudio:(NSString *)member error:(NSError **)error {
     if(![member.pathExtension.lowercaseString isEqual:@"m4a"]){RBFail(error,@"Unsupported audio format");return nil;}
     NSString *path=[self.cache stringByAppendingPathComponent:member];
@@ -240,8 +286,9 @@ static xmlDocPtr RBXML(NSData *data) {
 }
 - (NSDictionary *)auditAllChapters {
     NSTimeInterval start=[NSProcessInfo processInfo].systemUptime;
-    NSUInteger total=0,matched=0,missing=0,mismatched=0,failed=0;
+    NSUInteger total=0,matched=0,raw=0,missing=0,mismatched=0,failed=0,typography=0,structure=0,both=0;
     NSMutableArray *issues=[NSMutableArray array],*chapters=[NSMutableArray array];
+    NSString *checkpoint=[[NSSearchPathForDirectoriesInDomains(NSDocumentDirectory,NSUserDomainMask,YES) firstObject] stringByAppendingPathComponent:@"native-text-audit-progress.plist"];
     for(NSString *chapter in self.chapterPaths){
         @autoreleasepool {
             NSError *error=nil;
@@ -250,14 +297,17 @@ static xmlDocPtr RBXML(NSData *data) {
             total+=count;
             if(!r){
                 failed++;missing+=count;
-                if(issues.count<30)[issues addObject:@{@"chapter":chapter,@"error":error.localizedDescription?:@"render failed"}];
-                continue;
+                [issues addObject:@{@"chapter":chapter,@"error":error.localizedDescription?:@"render failed"}];
+            }else{
+                matched+=[r[@"matched"] unsignedIntegerValue];raw+=[r[@"rawMatches"] unsignedIntegerValue];
+                missing+=[r[@"missing"] unsignedIntegerValue];mismatched+=[r[@"mismatched"] unsignedIntegerValue];
+                typography+=[r[@"typographyDifferences"] unsignedIntegerValue];structure+=[r[@"structureDifferences"] unsignedIntegerValue];both+=[r[@"combinedDifferences"] unsignedIntegerValue];
+                [chapters addObject:@{@"chapter":chapter,@"total":r[@"total"],@"matched":r[@"matched"],@"rawMatches":r[@"rawMatches"],@"missing":r[@"missing"],@"mismatched":r[@"mismatched"]}];
+                if([r[@"issues"] count])[issues addObject:@{@"chapter":chapter,@"issues":r[@"issues"]}];
             }
-            matched+=[r[@"matched"] unsignedIntegerValue];missing+=[r[@"missing"] unsignedIntegerValue];mismatched+=[r[@"mismatched"] unsignedIntegerValue];
-            [chapters addObject:@{@"chapter":chapter,@"total":r[@"total"],@"matched":r[@"matched"],@"missing":r[@"missing"],@"mismatched":r[@"mismatched"]}];
-            if([r[@"issues"] count]&&issues.count<30)[issues addObject:@{@"chapter":chapter,@"issues":r[@"issues"]}];
+            if((chapters.count+failed)%5==0)[@{@"processedChapters":@(chapters.count+failed),@"cues":@(total),@"logicalMatches":@(matched),@"unresolved":@(missing+mismatched),@"seconds":@([NSProcessInfo processInfo].systemUptime-start)} writeToFile:checkpoint atomically:YES];
         }
     }
-    return @{@"ok":@(total>0&&matched==total&&failed==0),@"chapters":@(self.chapterPaths.count),@"cues":@(total),@"exactNormalizedTextMatches":@(matched),@"missing":@(missing),@"mismatched":@(mismatched),@"failedChapters":@(failed),@"seconds":@([NSProcessInfo processInfo].systemUptime-start),@"issues":issues,@"perChapter":chapters};
+    return @{@"ok":@(total>0&&matched==total&&failed==0),@"chapters":@(self.chapterPaths.count),@"cues":@(total),@"exactNormalizedTextMatches":@(raw),@"verifiedLogicalMatches":@(matched),@"typographyDifferences":@(typography),@"structureDifferences":@(structure),@"combinedDifferences":@(both),@"missing":@(missing),@"mismatched":@(mismatched),@"failedChapters":@(failed),@"seconds":@([NSProcessInfo processInfo].systemUptime-start),@"issues":issues,@"perChapter":chapters};
 }
 @end

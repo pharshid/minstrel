@@ -125,3 +125,104 @@ Next:
    memory pressure, and only then promote the native reader.
 
 No production app or original EPUB was replaced by this experiment.
+
+## Milestone 0.3: verified logical text and native playback session
+
+The 0.1 results above are the historical baseline. The current build
+replaces the view-controller-owned AVAudioPlayer and timer with the
+independent main-thread RBPlaybackSession. Its host supplies resources
+through an asynchronous asset loader, using the existing serial archive
+queue. The playback session owns the audio clock, ordered cue progression,
+seek, pause/resume, asset changes, and end-of-chapter events. Generation
+tokens reject stale asynchronous completions. A 50 ms timer runs only
+during playback, with native audio-clock observations rather than elapsed
+wall time. Interruption and route-change handlers are implemented, but
+real interruption/background behavior is not yet device-validated.
+
+The pinned DTCoreText staging changes retain a unique original-text
+provenance marker on each synthetic small-caps run. The audit verifies the
+actual transformed glyph string against its source run before reconstructing
+the logical string. Both native and synthetic small-caps paths use the
+same whitespace normalization as ordinary text. The independent source
+model represents line breaks and inline objects explicitly; this does not
+prove that SVG images or complex layout are correctly drawn.
+
+### Physical iPad results
+
+Full-book logical audit on build 0.2 (same text engine as 0.3):
+
+| Check | Result |
+|---|---:|
+| Chapters rendered | 137/137 |
+| Exact normalized text matches | 9,961 |
+| Verified synthetic small-caps differences | 219 |
+| Verified inline-object difference | 1 |
+| Total verified logical text matches | 10,181/10,181 |
+| Missing ranges / unresolved differences / failed chapters | 0 / 0 / 0 |
+| Full audit time | 179.234 s |
+| Full audit peak process RSS | 25,632,768 bytes (24.45 MiB) |
+
+The old raw string equality count remains 9,961. No broad case-insensitive
+comparison or arbitrary removal of text is used to achieve the logical
+match result. The audit records per-chapter results and incremental progress
+every five chapters.
+
+Build 0.3 playback suite on the same physical iPad, muted:
+
+| Test | Result |
+|---|---|
+| Initial playback / cue changes / glyph highlight | Pass (0 to 4.187 s, s0 to s2) |
+| Chapter 1 to Chapter 2 automatic handoff | Pass |
+| Extracts opening-to-narration audio resource handoff | Pass |
+| Chapter 77 audio resource handoff | Pass |
+| Chapter 122 audio resource handoff | Pass |
+| Chapter 126 audio resource handoff | Pass |
+| Epilogue-to-ending audio resource handoff | Pass |
+| Pause holds clock / resume advances clock | Pass |
+
+The resource tests seek close to the actual clip boundary, then allow
+ordinary playback to cross it; they check the next expected cue, resource,
+native highlight rectangles and advancing audio time. They are not an
+endurance test, not a test of every chapter boundary, and not a measurement
+of gaplessness. The five measured seek-to-observed-handoff durations
+were 0.800-1.576 s, including the remaining clip time, extraction,
+player initialization and observation of playback in the next asset.
+
+First chapter ready: 7.868 s including indexing; initial peak process
+RSS 17,268,736 bytes (16.47 MiB). Peak across transition suite:
+25,260,032 bytes (24.09 MiB). These are individual device runs, not a
+controlled performance study.
+
+Run:
+    python3 tools/ios8/full-native/build.py --build ~/tools/minstrel-ios8-build/audit/full-native/playback-v3
+
+Install the resulting MinstrelText.ipa with the existing USB helper.
+Launch with --verify-native-text for the text audit, or
+--verify-native-playback for the real resource/chapter transition suite.
+Ordinary launch uses neither flag and does not start audio automatically.
+
+Raw .plist and JSON reports, tested IPA and build logs:
+    ~/tools/minstrel-ios8-build/audit/full-native/playback-v3/
+The text audit report is copied from the preceding build with identical
+text-rendering and audit implementation; it was not rerun under 0.3.
+
+Verified IPA SHA256:
+    27e625217b5443815943547fb6b06c4246dba9c2941a096858e93542be1300d7
+
+ARMv7 minimum iOS 8.0, no bundled JavaScript/HTML interface and no
+direct WebKit, JavaScriptCore, UIWebView or Cordova linkage/symbols found.
+
+### Remaining gates
+
+The logical-text gate for this fixture is now complete. General EPUB
+parsing and SMIL conformance remain limited to the known local book.
+Full visual fidelity (especially SVG, tables, CSS and native pagination),
+text selection, accessibility, font/orientation regression tests,
+cache reuse, persistent reading positions, remote/lock-screen control,
+actual audio interruptions, background playback and endurance testing
+remain open. The next architectural priority should be native pagination,
+persistent publication/reading state, and bounded cache reuse, followed
+by broader EPUB conformance and playback quality tests.
+
+Minstrel Text 0.3 is installed separately. The original book and other
+reader apps remain untouched; normal launch was requested after testing.
