@@ -134,13 +134,7 @@ static xmlDocPtr RBXML(NSData *data) {
 }
 // Source identity changes on ordinary replacement/edit. The cache is not
 // a substitute for authenticating a maliciously modified source archive.
-static NSString *RBIdentity(NSString *path) {
-    struct stat s;
-    if(stat(path.fileSystemRepresentation,&s)!=0||!S_ISREG(s.st_mode))return nil;
-    return [NSString stringWithFormat:@"v1:%llu:%llu:%lld:%lld:%ld",
-        (unsigned long long)s.st_dev,(unsigned long long)s.st_ino,(long long)s.st_size,
-        (long long)s.st_mtimespec.tv_sec,s.st_mtimespec.tv_nsec];
-}
+static NSString *RBIdentity(NSString *path) {return RBPublicationFileIdentity(path);}
 static BOOL RBSafeCachedMember(NSString *name) {
     if(![name isKindOfClass:[NSString class]]||!name.length||name.length>4096||[name hasPrefix:@"/"]||[name containsString:@"\\"]||[name containsString:@":"])return NO;
     for(NSString *part in [name componentsSeparatedByString:@"/"])if(!part.length||[part isEqual:@"."]||[part isEqual:@".."])return NO;

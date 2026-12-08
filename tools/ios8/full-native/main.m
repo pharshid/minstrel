@@ -16,6 +16,9 @@
 #import "RBHardwareValidationObserver.h"
 #import "RBMediaControls.h"
 #import "RBLocalLibrary.h"
+#import "RBLibraryCatalog.h"
+#import "RBLibraryController.h"
+#import "RBLibraryValidation.h"
 #import "RBReadingUI.h"
 #import "RBReaderUIValidation.h"
 #import "RBRealInterruptionValidation.h"
@@ -57,6 +60,10 @@ static NSDictionary *RBMemory(void) {
 @property(nonatomic,strong) UIButton *libraryButton;
 @property(nonatomic,strong) UIButton *contentsButton;
 @property(nonatomic) BOOL libraryTesting;
+@property(nonatomic) BOOL catalogTesting;
+@property(nonatomic) BOOL catalogObservation;
+@property(nonatomic) BOOL catalogObservationStarted;
+@property(nonatomic,copy) NSString *catalogObservationRunID;
 @property(nonatomic) BOOL textLibraryTesting;
 @property(nonatomic,copy) NSString *pendingNavFragment;
 @property(nonatomic,copy) NSString *plainFixturePath;
@@ -78,6 +85,7 @@ static NSDictionary *RBMemory(void) {
 @property(nonatomic) NSUInteger pageIndex;
 @property(nonatomic) CGSize pageViewport;
 @property(nonatomic,strong) RBReadingStore *readingStore;
+@property(nonatomic,strong) dispatch_queue_t catalogWork;
 @property(nonatomic,strong) RBReadingPositionCoordinator *positionCoordinator;
 @property(nonatomic,strong) RBPlaybackControls *playbackControls;
 @property(nonatomic,strong) RBHardwareValidationObserver *hardwareObserver;
@@ -183,6 +191,9 @@ static NSDictionary *RBMemory(void) {
 - (void)viewDidLoad {
     [super viewDidLoad];
     NSArray *args=[[NSProcessInfo processInfo] arguments];
+    self.catalogTesting=[args containsObject:@"--verify-native-catalog"];
+    self.catalogObservation=[args containsObject:@"--observe-native-library"];
+    self.catalogObservationRunID=[NSUUID UUID].UUIDString;
     self.readerUITesting=[args containsObject:@"--verify-native-reader-ui"];
     self.p0Testing=[args containsObject:@"--verify-native-p0"];
     self.speedTesting=[args containsObject:@"--verify-native-speed"];
@@ -211,11 +222,12 @@ static NSDictionary *RBMemory(void) {
     // Independent validation launches always begin at their fixture's initial
     // chapter. Reopening books within a run still exercises saved positions.
     if(self.p0Testing||self.readerUITesting)[[NSFileManager defaultManager] removeItemAtPath:RBReportPath(database) error:nil];
-    if(!self.testing&&!self.transitionTesting&&!self.cacheRepairTest&&!self.lifecycleTesting&&!self.realInterruptionTesting&&!self.backgroundFallbackTesting&&!self.speedTesting)
+    if(!self.catalogTesting&&!self.testing&&!self.transitionTesting&&!self.cacheRepairTest&&!self.lifecycleTesting&&!self.realInterruptionTesting&&!self.backgroundFallbackTesting&&!self.speedTesting)
         self.readingStore=[[RBReadingStore alloc] initWithPath:RBReportPath(database) error:&storeError];
     self.storageFailed=storeError!=nil;
     [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(saveBeforeBackground:) name:UIApplicationDidEnterBackgroundNotification object:nil];
     self.work=dispatch_queue_create("minstrel.text.prototype",DISPATCH_QUEUE_SERIAL);
+    self.catalogWork=dispatch_queue_create("minstrel.library.catalog",DISPATCH_QUEUE_SERIAL);
     self.publication=[RBTextAudit new];self.highlightLayers=[NSMutableArray array];
     self.playback=[RBPlaybackSession new];
     self.forceAudioPlayerFallback=[args containsObject:@"--audio-player-fallback"];
@@ -314,6 +326,7 @@ static NSDictionary *RBMemory(void) {
         UISwipeGestureRecognizer *swipe=[[UISwipeGestureRecognizer alloc] initWithTarget:self action:@selector(turnPage:)];
         swipe.direction=[direction unsignedIntegerValue];[self.reader addGestureRecognizer:swipe];[narrationTap requireGestureRecognizerToFail:swipe];
     }
+    if(self.catalogTesting){RBRunLibraryValidation(self);return;}
     NSString *path=nil;
     if(self.readerUITesting)path=RBReportPath(@"Minstrel-reader-fixture.epub");
     else if(self.backgroundFallbackTesting)path=RBReportPath(@"Minstrel-background-fallback-fixture.epub");
@@ -327,7 +340,7 @@ static NSDictionary *RBMemory(void) {
     else {self.status.text=@"Copy a reflowable EPUB into Downloads or app Documents.";[self controls];}
 }
 - (BOOL)isTestLaunch {
-    return self.p0Testing||self.speedTesting||self.testing||self.transitionTesting||self.lifecycleTesting||self.libraryTesting||self.textLibraryTesting||self.storageWriteTest||self.storageRestoreTest||self.cacheRepairTest||self.readerUITesting||self.realInterruptionTesting||self.backgroundFallbackTesting;
+    return self.catalogTesting||self.p0Testing||self.speedTesting||self.testing||self.transitionTesting||self.lifecycleTesting||self.libraryTesting||self.textLibraryTesting||self.storageWriteTest||self.storageRestoreTest||self.cacheRepairTest||self.readerUITesting||self.realInterruptionTesting||self.backgroundFallbackTesting;
 }
 - (void)openPublication:(NSString *)path {
     if(![RBLocalLibrary containsPath:path]){self.status.text=@"Local EPUB is no longer available.";return;}
@@ -359,7 +372,7 @@ static NSDictionary *RBMemory(void) {
             if(!ok||!chapters.count){[self failure:error.localizedDescription?:@"No readable chapters found"];return;}
             self.testReport[@"structureCacheHit"]=@(publication.structureCacheHit);
             self.testReport[@"indexCacheHit"]=@(publication.indexCacheHit);
-            self.readingKey=[(legacy?@"Moby-Dick|renderer-v1|":@"publication|renderer-v1|") stringByAppendingString:publication.publicationIdentity];
+            self.readingKey=[RBLocalLibrary readingKeyForPath:path identity:publication.publicationIdentity];
             NSDictionary *saved=nil;
             if(self.readingStore&&!self.storageWriteTest){
                 NSError *readError=nil;saved=[self.readingStore positionForBook:self.readingKey error:&readError];
@@ -391,12 +404,50 @@ static NSDictionary *RBMemory(void) {
 }
 - (void)showLibrary {
     if(self.busy||self.playback.state==RBPlaybackLoading)return;
-    NSMutableArray *entries=[NSMutableArray array];
-    for(NSDictionary *entry in [RBLocalLibrary books]){
-        NSMutableDictionary *row=[entry mutableCopy];row[@"selected"]=@([row[@"path"] isEqual:self.publication.bookPath]);[entries addObject:row];
-    }
     __weak RBReader *weakSelf=self;
-    [self presentSelection:@"Local EPUB library" entries:entries action:^(NSDictionary *row){[weakSelf openPublication:row[@"path"]];}];
+    RBLibraryController *list=[[RBLibraryController alloc] initWithLoader:^(RBLibraryLoadCompletion completion){
+        RBReader *r=weakSelf;if(!r)return;
+        [r savePosition];
+        NSArray *inventory=[RBLocalLibrary books];
+        NSMutableArray *keys=[NSMutableArray arrayWithCapacity:inventory.count];
+        for(NSDictionary *entry in inventory){NSString *key=[RBLocalLibrary readingKeyForPath:entry[@"path"] identity:entry[@"identity"]];if(key)[keys addObject:key];}
+        NSError *readError=nil;NSDictionary *activities=[r.readingStore libraryActivitiesForBooks:keys error:&readError]?:@{};
+        if(readError){completion(nil,nil,readError);return;}
+        RBTextAudit *publication=r.publication;
+        NSString *selected=publication.bookPath,*identity=publication.publicationIdentity;
+        NSArray *chapters=publication.chapterPaths;NSDictionary *cues=publication.cuesByChapter;
+        NSDictionary *position=r.readingKey?activities[r.readingKey][@"position"]:nil;
+        dispatch_async(r.catalogWork,^{@autoreleasepool{
+            NSError *error=nil;NSDictionary *stats=nil;
+            RBLibraryCatalog *catalog=[[RBLibraryCatalog alloc] initWithPath:[RBLibraryCatalog defaultPath] error:&error];
+            NSDictionary *summary=RBCatalogListeningSummary(position,chapters,cues);
+            if(summary)[catalog recordListeningSummary:summary path:selected identity:identity error:nil];
+            NSArray *records=[catalog scanInventory:inventory statistics:&stats error:&error];
+            NSArray *rows=records?RBCatalogRows(records,activities,selected):nil;
+            dispatch_async(dispatch_get_main_queue(),^{
+                completion(rows,stats,error);
+                if(r.catalogObservation){
+                    NSDictionary *row=nil;
+                    for(NSDictionary *candidate in rows)if([candidate[@"path"] isEqual:selected]){row=candidate;break;}
+                    BOOL timed=[position[@"resource"] length]>0;
+                    NSDictionary *report=@{@"mode":@"catalog-observation",@"runID":r.catalogObservationRunID,@"finishedAt":[NSDate date],@"ok":@(row&&[row[@"metadataOK"] boolValue]&&[row[@"selected"] boolValue]&&(!timed||[row[@"listeningExact"] boolValue])&&!error),@"statistics":stats?:@{},@"title":row[@"title"]?:@"",@"author":row[@"author"]?:@"",@"coverBytes":@([row[@"cover"] length]),@"readingText":row[@"readingText"]?:@"",@"listeningText":row[@"listeningText"]?:@"",@"readingProgress":row[@"readingProgress"]?:@0,@"listeningProgress":row[@"listeningProgress"]?:@0,@"listeningExact":@([row[@"listeningExact"] boolValue]),@"positionSnapshot":position?:@{},@"backend":r.playback.backendName?:@"",@"paused":@(r.playback.state==RBPlaybackPaused||r.playback.state==RBPlaybackIdle),@"memory":RBMemory()};
+                    [report writeToFile:RBReportPath(@"native-catalog-observation.plist") atomically:YES];
+                }
+            });
+        }});
+    } selection:^(NSDictionary *row){[weakSelf openPublication:row[@"path"]];}];
+    list.sortMode=[[NSUserDefaults standardUserDefaults] stringForKey:@"RBLocalLibrarySort"]?:@"recent";
+    list.sortModeChanged=^(NSString *mode){[[NSUserDefaults standardUserDefaults] setObject:mode forKey:@"RBLocalLibrarySort"];};
+    UINavigationController *nav=[[UINavigationController alloc] initWithRootViewController:list];
+    nav.modalPresentationStyle=UIModalPresentationFormSheet;
+    [self presentViewController:nav animated:YES completion:nil];
+}
+- (void)observeLibraryIfReady {
+    if(!self.catalogObservation||self.catalogObservationStarted||self.busy||!self.chapter||self.pendingPosition||
+       self.playback.state==RBPlaybackLoading||!self.testReport[@"readySeconds"]||
+       [UIApplication sharedApplication].applicationState!=UIApplicationStateActive)return;
+    self.catalogObservationStarted=YES;
+    dispatch_async(dispatch_get_main_queue(),^{[self showLibrary];});
 }
 - (void)showContents {
     if(self.busy||!self.chapter||self.playback.state==RBPlaybackLoading)return;
@@ -793,7 +844,26 @@ static NSDictionary *RBMemory(void) {
     NSDictionary *position=self.positionCoordinator.snapshot;
     if([position isEqual:self.lastSavedPosition])return YES;
     NSError *error=nil;BOOL ok=[self.readingStore savePosition:position forBook:self.readingKey error:&error];
-    if(ok)self.lastSavedPosition=position;
+    if(ok){
+        NSDictionary *previous=self.lastSavedPosition;
+        self.lastSavedPosition=position;
+        BOOL listeningChanged=!previous;
+        for(NSString *field in @[@"listeningChapter",@"fragment",@"resource",@"cue",@"offset"])
+            if(![previous[field] isEqual:position[field]])listeningChanged=YES;
+        if(listeningChanged&&![self isTestLaunch]&&self.publication.bookPath&&self.publication.publicationIdentity&&[position[@"resource"] length]){
+            // Progress is derived from the exact committed listening snapshot.
+            // Copy immutable model references and do not touch the live decoder.
+            NSString *path=self.publication.bookPath,*identity=self.publication.publicationIdentity;
+            NSArray *chapters=self.publication.chapterPaths;NSDictionary *cues=self.publication.cuesByChapter;
+            dispatch_async(self.catalogWork,^{@autoreleasepool{
+                NSDictionary *summary=RBCatalogListeningSummary(position,chapters,cues);
+                if(summary){
+                    RBLibraryCatalog *catalog=[[RBLibraryCatalog alloc] initWithPath:[RBLibraryCatalog defaultPath] error:nil];
+                    [catalog recordListeningSummary:summary path:path identity:identity error:nil];
+                }
+            }});
+        }
+    }
     else {self.storageFailed=YES;NSLog(@"Reading position could not be saved: %@",error);}
     return ok;
 }
@@ -889,7 +959,7 @@ static NSDictionary *RBMemory(void) {
         self.pendingFollowChapterPath=self.listeningChapterPath;
     if(self.pendingFollowChapterPath||self.pendingStoppedReadingChapterPath)[self applyPendingAutomaticChapterDisplay];
     else if(self.currentID&&self.chapter)[self highlight:self.currentID scroll:self.positionCoordinator.followsPlayback&&self.playback.state==RBPlaybackPlaying];
-    [self publishMedia];
+    [self publishMedia];[self observeLibraryIfReady];
 }
 
 - (void)updatePlaybackControls {
@@ -1099,7 +1169,7 @@ static NSDictionary *RBMemory(void) {
     self.testReport[@"backend"]=self.playback.backendName?:@"";self.testReport[@"diagnostics"]=self.playback.diagnostics?:@{};
     [self.testReport writeToFile:RBReportPath(@"native-startup.plist") atomically:YES];
     if(self.textLibraryTesting&&self.libraryPhase<6)dispatch_async(dispatch_get_main_queue(),^{[self plainBookTestStep];});
-    [self startReaderUIValidationIfNeeded];
+    [self startReaderUIValidationIfNeeded];[self observeLibraryIfReady];
 }
 - (void)playbackState:(RBPlaybackState)state {
     if(state==RBPlaybackLoading)self.status.text=@"Preparing audio resource…";
@@ -1154,7 +1224,7 @@ static NSDictionary *RBMemory(void) {
     }
     if(state==RBPlaybackFinished||state==RBPlaybackFailed)[self endHandoffTask];
     [self publishMedia];[self prefetchIfNeeded];[self controls];
-    if(state==RBPlaybackPaused||state==RBPlaybackPlaying){[self applyPendingAutomaticChapterDisplay];[self startReaderUIValidationIfNeeded];}
+    if(state==RBPlaybackPaused||state==RBPlaybackPlaying){[self applyPendingAutomaticChapterDisplay];[self startReaderUIValidationIfNeeded];[self observeLibraryIfReady];}
 }
 - (void)highlight:(NSString *)identifier scroll:(BOOL)scroll {
     for(CALayer *layer in self.highlightLayers)[layer removeFromSuperlayer];[self.highlightLayers removeAllObjects];

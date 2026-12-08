@@ -237,6 +237,26 @@ static BOOL RBImageWritePreview(UIImage *image,NSString *path){
     NSData *encoded=UIImagePNGRepresentation(image);return encoded&&encoded.length<=4*1024*1024&&[encoded writeToFile:path options:NSDataWritingAtomic error:nil];
 }
 @implementation RBNativeImage
++ (NSData *)thumbnailForData:(NSData *)data svg:(BOOL)svg error:(NSError **)error {
+    if(!data.length||data.length>8*1024*1024)return nil;
+    CGSize maximum=CGSizeMake(160,240);
+    UIImage *image=nil;
+    if(svg)image=RBImageSVG(data,maximum,error);
+    else {
+        CGImageRef decoded=RBImageDecodeData(data,240);
+        if(decoded){image=[UIImage imageWithCGImage:decoded];CGImageRelease(decoded);}
+    }
+    if(!image)return nil;
+    CGSize size=RBImageFit(image.size,maximum);
+    // Flatten transparency against a neutral backdrop and bound disk cost.
+    UIGraphicsBeginImageContextWithOptions(size,YES,1);
+    [[UIColor whiteColor] setFill];UIRectFill(CGRectMake(0,0,size.width,size.height));
+    [image drawInRect:CGRectMake(0,0,size.width,size.height)];
+    UIImage *thumbnail=UIGraphicsGetImageFromCurrentImageContext();UIGraphicsEndImageContext();
+    NSData *encoded=UIImageJPEGRepresentation(thumbnail,0.82);
+    if(encoded.length>48*1024)encoded=UIImageJPEGRepresentation(thumbnail,0.55);
+    return encoded.length&&encoded.length<=48*1024?encoded:nil;
+}
 + (NSDictionary *)placeholderWithMaximumSize:(CGSize)size reason:(NSString *)reason {
     size=RBImageMaximum(size);size=CGSizeMake(MIN(size.width,160),MIN(size.height,80));NSString *path=[RBImageCacheDirectory() stringByAppendingPathComponent:[NSString stringWithFormat:@"placeholder-%.0f-%.0f.png",size.width,size.height]];
     if(![[NSFileManager defaultManager] fileExistsAtPath:path]){UIGraphicsBeginImageContextWithOptions(size,NO,1);CGContextRef c=UIGraphicsGetCurrentContext();[[UIColor colorWithWhite:.88 alpha:1] setFill];CGContextFillRect(c,CGRectMake(0,0,size.width,size.height));[[UIColor colorWithWhite:.35 alpha:1] setStroke];CGContextSetLineWidth(c,2);CGContextStrokeRect(c,CGRectMake(1,1,size.width-2,size.height-2));CGContextMoveToPoint(c,8,size.height-10);CGContextAddLineToPoint(c,size.width*.4,size.height*.4);CGContextAddLineToPoint(c,size.width*.65,size.height*.7);CGContextAddLineToPoint(c,size.width-8,12);CGContextStrokePath(c);UIImage *image=UIGraphicsGetImageFromCurrentImageContext();UIGraphicsEndImageContext();RBImageWritePreview(image,path);}

@@ -70,6 +70,28 @@ static BOOL RBDBMigratePositions(sqlite3 *db,NSError **error) {
     if(rc!=SQLITE_ROW&&rc!=SQLITE_DONE&&error)*error=RBDBError(_db,@"Read position");
     sqlite3_finalize(stmt);return position;
 }
+- (NSDictionary *)libraryActivitiesForBooks:(NSArray *)books error:(NSError **)error {
+    // One prepared indexed lookup per discovered identity, with no writes to the
+    // ordinary database. Unknown or invalid positions are not progress claims.
+    NSMutableDictionary *result=[NSMutableDictionary dictionary];
+    sqlite3_stmt *stmt=NULL;
+    const char *sql="SELECT chapter, fragment, resource, cue, offset, text_anchor, listening_chapter, listening_text_anchor, follow_playback, resume_mode, updated FROM reading_position WHERE book=?";
+    int rc=sqlite3_prepare_v2(_db,sql,-1,&stmt,NULL);
+    if(rc!=SQLITE_OK){if(error)*error=RBDBError(_db,@"Read catalog activities");return nil;}
+    BOOL ok=YES;
+    for(NSString *book in books){
+        sqlite3_reset(stmt);sqlite3_clear_bindings(stmt);
+        if(!RBDBBind(stmt,1,book)){ok=NO;break;}
+        rc=sqlite3_step(stmt);
+        if(rc==SQLITE_ROW){
+            NSDictionary *p=RBValidatedReadingPosition(@{@"chapter":RBDBText(stmt,0),@"fragment":RBDBText(stmt,1),@"resource":RBDBText(stmt,2),@"cue":@(sqlite3_column_int64(stmt,3)),@"offset":@(sqlite3_column_double(stmt,4)),@"textAnchor":@(sqlite3_column_int64(stmt,5)),@"listeningChapter":RBDBText(stmt,6),@"listeningTextAnchor":@(sqlite3_column_int64(stmt,7)),@"followPlayback":@(sqlite3_column_int(stmt,8)!=0),@"resumeMode":RBDBText(stmt,9)},nil);
+            double updated=sqlite3_column_double(stmt,10);
+            if(p)result[book]=@{@"position":p,@"updated":@(isfinite(updated)?updated:0)};
+        }else if(rc!=SQLITE_DONE){ok=NO;break;}
+    }
+    if(!ok&&error)*error=RBDBError(_db,@"Read catalog activities");
+    sqlite3_finalize(stmt);return ok?result:nil;
+}
 - (BOOL)savePosition:(NSDictionary *)position forBook:(NSString *)book error:(NSError **)error {
     NSDictionary *p=RBValidatedReadingPosition(position,error);
     if(!p)return NO;

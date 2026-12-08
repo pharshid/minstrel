@@ -7,5 +7,7 @@
 @interface RBReadingStore : NSObject
 - (instancetype)initWithPath:(NSString *)path error:(NSError **)error;
 - (NSDictionary *)positionForBook:(NSString *)book error:(NSError **)error;
+// Read-only catalog snapshot with the last actual position-write timestamp.
+- (NSDictionary *)libraryActivitiesForBooks:(NSArray *)books error:(NSError **)error;
 - (BOOL)savePosition:(NSDictionary *)position forBook:(NSString *)book error:(NSError **)error;
 @end

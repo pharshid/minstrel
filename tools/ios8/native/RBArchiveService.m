@@ -34,6 +34,12 @@ static BOOL RBStringArray(id value) {
     for(id item in value)if(![item isKindOfClass:[NSString class]]||[item length]>4096)return NO;
     return YES;
 }
+NSString *RBPublicationFileIdentity(NSString *path) {
+    if(!path.length)return nil;
+    struct stat s;
+    if(stat(path.fileSystemRepresentation,&s)!=0||!S_ISREG(s.st_mode))return nil;
+    return [NSString stringWithFormat:@"v1:%llu:%llu:%lld:%lld:%ld",(unsigned long long)s.st_dev,(unsigned long long)s.st_ino,(long long)s.st_size,(long long)s.st_mtimespec.tv_sec,s.st_mtimespec.tv_nsec];
+}
 static NSString *RBArchiveIdentity(NSString *path) {
     struct stat s;
     if(stat(path.fileSystemRepresentation,&s)!=0||!S_ISREG(s.st_mode))return nil;
@@ -106,6 +112,38 @@ static BOOL RBSafeDirectory(NSString *path,NSError **error) {
     unzClose(file);
     if(!indexed)return nil;
     return [[self.cachedMembers valueForKey:@"name"] sortedArrayUsingSelector:@selector(localizedCaseInsensitiveCompare:)];
+}
+- (NSData *)dataForMember:(NSString *)name archive:(NSString *)path maximumBytes:(NSUInteger)maximum error:(NSError **)error {
+    // Limit this API to small metadata/image reads; bulk audio remains streaming.
+    if(!maximum||maximum>16*1024*1024||!RBMemberName(name)||[name hasSuffix:@"/"]){
+        RBArchiveFail(error,@"Invalid bounded member request");return nil;
+    }
+    NSString *identity=RBArchiveIdentity(path);
+    if(!identity){RBArchiveFail(error,@"Archive not found");return nil;}
+    unzFile file=unzOpen64(path.fileSystemRepresentation);
+    if(!file){RBArchiveFail(error,@"Cannot open archive");return nil;}
+    @try {
+        if(![self indexArchive:file identity:identity error:error])return nil;
+        RBArchiveMember *member=self.cachedByName[name];
+        if(!member||member.size>maximum){RBArchiveFail(error,@"Member missing or exceeds read budget");return nil;}
+        unz64_file_pos position=member.position;
+        if(unzGoToFilePos64(file,&position)!=UNZ_OK||unzOpenCurrentFile(file)!=UNZ_OK){
+            RBArchiveFail(error,@"Cannot open bounded member");return nil;
+        }
+        NSMutableData *data=[NSMutableData dataWithLength:(NSUInteger)member.size];
+        NSUInteger total=0;BOOL ok=data!=nil;
+        while(ok&&total<member.size){
+            int n=unzReadCurrentFile(file,(uint8_t *)data.mutableBytes+total,(unsigned int)MIN(RBChunkBytes,member.size-total));
+            if(n<=0){ok=NO;break;}total+=(NSUInteger)n;
+        }
+        uint8_t extra;
+        if(ok&&unzReadCurrentFile(file,&extra,1)!=0)ok=NO;
+        int crc=unzCloseCurrentFile(file);
+        if(!ok||crc!=UNZ_OK||total!=member.size||![identity isEqual:RBArchiveIdentity(path)]){
+            RBArchiveFail(error,@"Bounded member failed length, CRC, or source validation");return nil;
+        }
+        return data;
+    } @finally {unzClose(file);}
 }
 - (NSArray *)selectMode:(NSString *)mode options:(NSDictionary *)options error:(NSError **)error {
     NSMutableArray *result=[NSMutableArray array];

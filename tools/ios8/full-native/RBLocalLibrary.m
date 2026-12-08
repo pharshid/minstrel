@@ -1,5 +1,6 @@
 #import "RBLocalLibrary.h"
 #import <sys/stat.h>
+#import "RBArchiveService.h"
 @implementation RBLocalLibrary
 + (NSString *)legacyBookPath {
     return @"/var/mobile/Media/Downloads/Moby-Dick (Frank Muller, read-along).epub";
@@ -15,10 +16,15 @@
             NSString *path=[root stringByAppendingPathComponent:name];
             struct stat st;
             if(lstat(path.fileSystemRepresentation,&st)!=0||!S_ISREG(st.st_mode)||st.st_size<=0)continue;
-            [books addObject:@{@"title":name.stringByDeletingPathExtension,@"detail":[NSString stringWithFormat:@"%@ • %@",[root isEqual:roots.firstObject]?@"Downloads":@"App Documents",[NSByteCountFormatter stringFromByteCount:st.st_size countStyle:NSByteCountFormatterCountStyleFile]],@"path":path}];
+            NSString *identity=RBPublicationFileIdentity(path);if(!identity)continue;
+            [books addObject:@{@"title":name.stringByDeletingPathExtension,@"detail":[NSString stringWithFormat:@"%@ • %@",[root isEqual:roots.firstObject]?@"Downloads":@"App Documents",[NSByteCountFormatter stringFromByteCount:st.st_size countStyle:NSByteCountFormatterCountStyleFile]],@"path":path,@"identity":identity,@"bytes":@(st.st_size)}];
         }
     }
     return books;
+}
++ (NSString *)readingKeyForPath:(NSString *)path identity:(NSString *)identity {
+    if(!path.length||!identity.length)return nil;
+    return [([path isEqual:[self legacyBookPath]]?@"Moby-Dick|renderer-v1|":@"publication|renderer-v1|") stringByAppendingString:identity];
 }
 + (BOOL)containsPath:(NSString *)path {
     if(!path.length)return NO;
