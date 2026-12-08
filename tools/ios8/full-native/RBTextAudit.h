@@ -7,6 +7,9 @@
 @property(nonatomic,readonly) NSString *author;
 @property(nonatomic,readonly) NSDictionary *chapterTitles;
 @property(nonatomic,readonly) NSUInteger omittedSpineCount;
+@property(nonatomic,readonly) NSUInteger timedChapterCount;
+@property(nonatomic,readonly) NSArray *navigationEntries;
+@property(nonatomic,readonly) NSSet *nonlinearChapters;
 @property(nonatomic,readonly) NSString *publicationIdentity;
 @property(nonatomic,readonly) BOOL structureCacheHit;
 @property(nonatomic,readonly) BOOL indexCacheHit;

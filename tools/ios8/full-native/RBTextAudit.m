@@ -111,8 +111,22 @@ static xmlDocPtr RBXML(NSData *data) {
     if(!data.length||data.length>4*1024*1024)return NULL;
     xmlDocPtr doc=xmlReadMemory(data.bytes,(int)data.length,NULL,NULL,XML_PARSE_NONET|XML_PARSE_NOERROR|XML_PARSE_NOWARNING);
     // Allow a plain HTML5 doctype, but not external subsets or DTD entities.
-    if(doc&&(doc->extSubset||(doc->intSubset&&(doc->intSubset->SystemID||doc->intSubset->ExternalID||doc->intSubset->entities||doc->intSubset->pentities)))){
-        xmlFreeDoc(doc);return NULL;
+    if(doc){
+        xmlDtdPtr dtd=doc->intSubset;
+        BOOL allowed=YES;
+        if(dtd&&(dtd->SystemID||dtd->ExternalID)){
+            NSString *system=RBString(dtd->SystemID),*publicID=RBString(dtd->ExternalID);
+            NSDictionary *known=@{
+              @"http://www.w3.org/TR/xhtml11/DTD/xhtml11.dtd":@"-//W3C//DTD XHTML 1.1//EN",
+              @"http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd":@"-//W3C//DTD XHTML 1.0 Strict//EN",
+              @"http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd":@"-//W3C//DTD XHTML 1.0 Transitional//EN",
+              @"http://www.daisy.org/z3986/2005/ncx-2005-1.dtd":@"-//NISO//DTD ncx 2005-1//EN"
+            };
+            allowed=system&&publicID&&[known[system] isEqual:publicID];
+        }
+        if(!allowed||doc->extSubset||(dtd&&(dtd->entities||dtd->pentities))){
+            xmlFreeDoc(doc);return NULL;
+        }
     }
     return doc;
 }
@@ -155,6 +169,9 @@ static NSString *RBDigest(NSString *file,NSUInteger maximum) {
 @property(nonatomic,readwrite) NSString *author;
 @property(nonatomic,readwrite) NSDictionary *chapterTitles;
 @property(nonatomic,readwrite) NSUInteger omittedSpineCount;
+@property(nonatomic,readwrite) NSUInteger timedChapterCount;
+@property(nonatomic,readwrite) NSArray *navigationEntries;
+@property(nonatomic,readwrite) NSSet *nonlinearChapters;
 @property(nonatomic,readwrite) NSString *publicationIdentity;
 @property(nonatomic,readwrite) BOOL structureCacheHit;
 @property(nonatomic,readwrite) BOOL indexCacheHit;
@@ -171,19 +188,20 @@ static NSString *RBDigest(NSString *file,NSUInteger maximum) {
 @end
 @implementation RBTextAudit
 - (BOOL)adoptIndex:(NSDictionary *)index members:(NSSet *)members {
-    if(![index isKindOfClass:[NSDictionary class]]||[index[@"format"] integerValue]!=2||
+    if(![index isKindOfClass:[NSDictionary class]]||[index[@"format"] integerValue]!=3||
         ![index[@"title"] isKindOfClass:[NSString class]]||![index[@"author"] isKindOfClass:[NSString class]]||
-        ![index[@"chapterTitles"] isKindOfClass:[NSDictionary class]])return NO;
+        ![index[@"chapterTitles"] isKindOfClass:[NSDictionary class]]||
+        ![index[@"navigation"] isKindOfClass:[NSArray class]]||![index[@"nonlinear"] isKindOfClass:[NSArray class]])return NO;
     NSArray *chapters=index[@"chapters"];NSDictionary *cues=index[@"cues"];
     if(![chapters isKindOfClass:[NSArray class]]||!chapters.count||chapters.count>20000||
         ![cues isKindOfClass:[NSDictionary class]]||chapters.count!=cues.count)return NO;
-    NSMutableSet *audio=[NSMutableSet set],*seen=[NSMutableSet set];NSUInteger count=0;
+    NSMutableSet *audio=[NSMutableSet set],*seen=[NSMutableSet set];NSUInteger count=0,timed=0;
     for(NSString *chapter in chapters){
         if(!RBSafeCachedMember(chapter)||![members containsObject:chapter]||[seen containsObject:chapter])return NO;
         [seen addObject:chapter];
         NSArray *list=cues[chapter];
-        if(![list isKindOfClass:[NSArray class]]||!list.count||list.count>100000-count)return NO;
-        count+=list.count;
+        if(![list isKindOfClass:[NSArray class]]||list.count>100000-count)return NO;
+        count+=list.count;if(list.count)timed++;
         for(NSDictionary *cue in list){
             if(![cue isKindOfClass:[NSDictionary class]])return NO;
             NSString *fragment=cue[@"fragment"],*resource=cue[@"audio"];
@@ -197,6 +215,19 @@ static NSString *RBDigest(NSString *file,NSUInteger maximum) {
     }
     NSDictionary *titles=index[@"chapterTitles"];
     for(NSString *chapter in chapters)if(![titles[chapter] isKindOfClass:[NSString class]]||![titles[chapter] length])return NO;
+    NSArray *nav=index[@"navigation"],*nonlinear=index[@"nonlinear"];
+    if(!nav.count||nav.count>50000||nonlinear.count>chapters.count)return NO;
+    NSMutableSet *represented=[NSMutableSet set];
+    for(NSDictionary *entry in nav){
+        if(![entry isKindOfClass:[NSDictionary class]]||![entry[@"chapter"] isKindOfClass:[NSString class]]||![seen containsObject:entry[@"chapter"]]||
+            ![entry[@"title"] isKindOfClass:[NSString class]]||![entry[@"title"] length]||
+            ![entry[@"fragment"] isKindOfClass:[NSString class]]||![entry[@"depth"] isKindOfClass:[NSNumber class]]||
+            [entry[@"depth"] integerValue]<0||[entry[@"depth"] integerValue]>50)return NO;
+        [represented addObject:entry[@"chapter"]];
+    }
+    if(![represented isEqual:seen])return NO;
+    for(id chapter in nonlinear)if(![chapter isKindOfClass:[NSString class]]||![seen containsObject:chapter])return NO;
+    self.navigationEntries=[nav copy];self.nonlinearChapters=[NSSet setWithArray:nonlinear];self.timedChapterCount=timed;
     self.bookTitle=index[@"title"];self.author=index[@"author"];self.chapterTitles=[titles copy];
     self.omittedSpineCount=[index[@"omitted"] unsignedIntegerValue];
     self.chapterPaths=[chapters copy];self.cuesByChapter=[cues copy];self.audioMembers=audio;
@@ -217,7 +248,7 @@ static NSString *RBDigest(NSString *file,NSUInteger maximum) {
     if(!structure)return;
     NSString *path=[self.cache stringByAppendingPathComponent:@".publication-index-v1.plist"];
     NSString *receiptPath=[self.cache stringByAppendingPathComponent:@".publication-index-receipt-v1.plist"];
-    NSData *data=[NSPropertyListSerialization dataWithPropertyList:@{@"format":@2,@"chapters":self.chapterPaths,@"cues":self.cuesByChapter,@"title":self.bookTitle,@"author":self.author,@"chapterTitles":self.chapterTitles,@"omitted":@(self.omittedSpineCount)} format:NSPropertyListBinaryFormat_v1_0 options:0 error:nil];
+    NSData *data=[NSPropertyListSerialization dataWithPropertyList:@{@"format":@3,@"chapters":self.chapterPaths,@"cues":self.cuesByChapter,@"title":self.bookTitle,@"author":self.author,@"chapterTitles":self.chapterTitles,@"navigation":self.navigationEntries,@"nonlinear":self.nonlinearChapters.allObjects,@"omitted":@(self.omittedSpineCount)} format:NSPropertyListBinaryFormat_v1_0 options:0 error:nil];
     if(!data||data.length>8*1024*1024||![data writeToFile:path options:NSDataWritingAtomic error:nil])return;
     NSString *digest=RBDigest(path,8*1024*1024);
     if(digest)[@{@"identity":self.publicationIdentity,@"structure":structure,@"digest":digest} writeToFile:receiptPath atomically:YES];
@@ -285,10 +316,11 @@ static NSString *RBDigest(NSString *file,NSUInteger maximum) {
     if(!package)return RBFail(error,@"Invalid package document");
     NSMutableDictionary *manifest=[NSMutableDictionary dictionary],*overlays=[NSMutableDictionary dictionary],*types=[NSMutableDictionary dictionary];
     NSMutableArray *spine=[NSMutableArray array];
-    __block NSString *title=nil,*author=nil,*nav=nil;
+    NSMutableSet *nonlinearIDs=[NSMutableSet set];
+    __block NSString *title=nil,*author=nil,*nav=nil,*ncxID=nil;
     __block BOOL fixed=NO;
     NSString *version=RBProperty(xmlDocGetRootElement(package),"version");
-    if(![version hasPrefix:@"3"]){xmlFreeDoc(package);return RBFail(error,@"This reader currently supports synchronized EPUB 3 books");}
+    if(!([version hasPrefix:@"3."]||[version hasPrefix:@"2."])){xmlFreeDoc(package);return RBFail(error,@"Only reflowable EPUB 2 and EPUB 3 packages are supported");}
     RBWalk(xmlDocGetRootElement(package),^(xmlNodePtr n){
         if(RBIs(n,"item")){
             NSString *identifier=RBProperty(n,"id");
@@ -303,28 +335,37 @@ static NSString *RBDigest(NSString *file,NSUInteger maximum) {
         if(RBIs(n,"title")&&!title.length)title=RBNorm(RBContent(n));
         if(RBIs(n,"creator")&&!author.length)author=RBNorm(RBContent(n));
         if(RBIs(n,"meta")&&[RBProperty(n,"property") isEqual:@"rendition:layout"]&&[RBNorm(RBContent(n)) isEqual:@"pre-paginated"])fixed=YES;
+        if(RBIs(n,"spine"))ncxID=RBProperty(n,"toc");
         if(RBIs(n,"itemref")){
             if([(RBProperty(n,"properties")?:@"") containsString:@"rendition:layout-pre-paginated"])fixed=YES;
             NSString *identifier=RBProperty(n,"idref");
-            if(identifier.length)[spine addObject:identifier];
+            if(identifier.length){
+                [spine addObject:identifier];
+                if([RBProperty(n,"linear") isEqual:@"no"])[nonlinearIDs addObject:identifier];
+            }
         }
     });
     xmlFreeDoc(package);
     if(fixed)return RBFail(error,@"Fixed-layout EPUB is not supported");
     NSMutableDictionary *chapterOverlay=[NSMutableDictionary dictionary];
-    NSMutableArray *orderedOverlays=[NSMutableArray array],*chapters=[NSMutableArray array];
+    NSMutableArray *orderedOverlays=[NSMutableArray array],*chapters=[NSMutableArray array],*nonlinear=[NSMutableArray array];
+    NSMutableSet *seen=[NSMutableSet set];
     NSUInteger omitted=0;
+    NSMutableDictionary *cues=[NSMutableDictionary dictionary];
     for(NSString *identifier in spine){
         NSString *chapter=manifest[identifier],*overlayID=overlays[identifier],*overlay=overlayID?manifest[overlayID]:nil;
-        if(!overlayID){omitted++;continue;}
-        if(!chapter||!overlay||![memberSet containsObject:chapter]||![memberSet containsObject:overlay]||![types[overlayID] isEqual:@"application/smil+xml"]||chapterOverlay[overlay])
+        if(!chapter||![memberSet containsObject:chapter]||![types[identifier] isEqual:@"application/xhtml+xml"]||[seen containsObject:chapter])
+            return RBFail(error,@"Unsupported, duplicate or missing XHTML spine resource");
+        [chapters addObject:chapter];[seen addObject:chapter];
+        if([nonlinearIDs containsObject:identifier])[nonlinear addObject:chapter];
+        if(!overlayID){cues[chapter]=@[];continue;}
+        if(!overlay||![memberSet containsObject:overlay]||![types[overlayID] isEqual:@"application/smil+xml"]||chapterOverlay[overlay])
             return RBFail(error,@"Invalid or shared media-overlay manifest association");
-        chapterOverlay[overlay]=chapter;[orderedOverlays addObject:overlay];[chapters addObject:chapter];
+        chapterOverlay[overlay]=chapter;[orderedOverlays addObject:overlay];
     }
-    if(!chapters.count)return RBFail(error,@"No supported synchronized chapters. Ordinary text-only EPUBs are not yet supported.");
+    if(!chapters.count)return RBFail(error,@"No readable XHTML spine entries");
     NSSet *archiveMembers=[NSSet setWithArray:[self.archive entriesForArchive:self.bookPath error:error]?:@[]];
     NSSet *declaredAssets=[NSSet setWithArray:manifest.allValues];
-    NSMutableDictionary *cues=[NSMutableDictionary dictionary];
     for(NSString *member in orderedOverlays){
         __block NSString *failure=nil;
         @autoreleasepool {
@@ -357,7 +398,19 @@ static NSString *RBDigest(NSString *file,NSUInteger maximum) {
         if(failure)return RBFail(error,[NSString stringWithFormat:@"%@: %@",member,failure]);
     }
     if(chapters.count!=cues.count)return RBFail(error,@"A synchronized spine chapter is missing its timeline");
-    NSMutableDictionary *titles=[NSMutableDictionary dictionary];
+    NSMutableDictionary *titles=[NSMutableDictionary dictionary],*byChapter=[NSMutableDictionary dictionary];
+    void (^appendNav)(NSString *,NSString *,NSString *,NSUInteger)=^(NSString *base,NSString *ref,NSString *label,NSUInteger depth){
+        if(!ref.length||!label.length)return;
+        NSRange hash=[ref rangeOfString:@"#"];
+        NSString *part=hash.location==NSNotFound?ref:[ref substringToIndex:hash.location];
+        NSString *target=part.length?RBResolve(base,part):base;
+        NSString *fragment=hash.location==NSNotFound?@"":[[ref substringFromIndex:hash.location+1] stringByRemovingPercentEncoding];
+        if(!target||!cues[target]||!fragment)return;
+        if(!titles[target])titles[target]=label;
+        if(!byChapter[target])byChapter[target]=[NSMutableArray array];
+        NSDictionary *entry=@{@"chapter":target,@"fragment":fragment,@"title":label,@"depth":@(MIN(depth,50))};
+        if(![byChapter[target] containsObject:entry])[byChapter[target] addObject:entry];
+    };
     if(nav&&[memberSet containsObject:nav]){
         xmlDocPtr toc=RBXML([NSData dataWithContentsOfFile:[self.cache stringByAppendingPathComponent:nav]]);
         if(toc){
@@ -365,20 +418,40 @@ static NSString *RBDigest(NSString *file,NSUInteger maximum) {
                 if(!RBIs(n,"nav"))return;
                 xmlChar *raw=xmlGetNsProp(n,(const xmlChar *)"type",(const xmlChar *)"http://www.idpf.org/2007/ops");
                 NSString *role=RBString(raw);if(raw)xmlFree(raw);
-                if(![(role?:@"") containsString:@"toc"])return;
+                if(![[(role?:@"") componentsSeparatedByCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]] containsObject:@"toc"])return;
                 RBWalk(n->children,^(xmlNodePtr link){
                     if(!RBIs(link,"a"))return;
-                    NSString *ref=RBProperty(link,"href");
-                    NSString *target=RBResolve(nav,[[ref componentsSeparatedByString:@"#"] firstObject]);
-                    NSString *label=RBNorm(RBContent(link));
-                    if(target&&cues[target]&&label.length&&!titles[target])titles[target]=label;
+                    NSUInteger depth=0;
+                    for(xmlNodePtr parent=link->parent;parent&&parent!=n;parent=parent->parent)if(RBIs(parent,"li"))depth++;
+                    appendNav(nav,RBProperty(link,"href"),RBNorm(RBContent(link)),depth?depth-1:0);
                 });
             });
             xmlFreeDoc(toc);
         }
     }
-    for(NSString *chapter in chapters)if(!titles[chapter])titles[chapter]=chapter.lastPathComponent.stringByDeletingPathExtension;
-    NSDictionary *index=@{@"format":@2,@"chapters":chapters,@"cues":cues,@"title":title.length?title:self.bookPath.lastPathComponent.stringByDeletingPathExtension,@"author":author?:@"",@"chapterTitles":titles,@"omitted":@(omitted)};
+    // EPUB 2, or EPUB 3 without usable XHTML navigation, uses its declared NCX.
+    NSString *ncx=ncxID?manifest[ncxID]:nil;
+    if(!byChapter.count&&ncx&&[memberSet containsObject:ncx]){
+        xmlDocPtr toc=RBXML([NSData dataWithContentsOfFile:[self.cache stringByAppendingPathComponent:ncx]]);
+        if(toc){
+            RBWalk(xmlDocGetRootElement(toc),^(xmlNodePtr n){
+                if(!RBIs(n,"navPoint"))return;
+                xmlNodePtr label=RBChild(n,"navLabel"),content=RBChild(n,"content");
+                if(!label||!content)return;
+                NSUInteger depth=0;
+                for(xmlNodePtr parent=n->parent;parent;parent=parent->parent)if(RBIs(parent,"navPoint"))depth++;
+                appendNav(ncx,RBProperty(content,"src"),RBNorm(RBContent(label)),depth);
+            });
+            xmlFreeDoc(toc);
+        }
+    }
+    NSMutableArray *navigation=[NSMutableArray array];
+    for(NSString *chapter in chapters){
+        if(!titles[chapter])titles[chapter]=chapter.lastPathComponent.stringByDeletingPathExtension;
+        if(byChapter[chapter])[navigation addObjectsFromArray:byChapter[chapter]];
+        else [navigation addObject:@{@"chapter":chapter,@"fragment":@"",@"title":titles[chapter],@"depth":@0}];
+    }
+    NSDictionary *index=@{@"format":@3,@"chapters":chapters,@"cues":cues,@"title":title.length?title:self.bookPath.lastPathComponent.stringByDeletingPathExtension,@"author":author?:@"",@"chapterTitles":titles,@"navigation":navigation,@"nonlinear":nonlinear,@"omitted":@(omitted)};
     if(![self adoptIndex:index members:memberSet])return RBFail(error,@"Invalid or unsupported publication timeline");
     [self commitIndexWithStructure:structure];
     return YES;
@@ -386,9 +459,11 @@ static NSString *RBDigest(NSString *file,NSUInteger maximum) {
 - (NSDictionary *)renderChapter:(NSString *)chapter error:(NSError **)error {
     NSString *path=[self.cache stringByAppendingPathComponent:chapter];
     NSArray *cues=self.cuesByChapter[chapter];
-    if(!cues){RBFail(error,@"Unknown synchronized chapter");return nil;}
+    if(!cues){RBFail(error,@"Unknown publication chapter");return nil;}
     NSMutableSet *wanted=[NSMutableSet set];
     for(NSDictionary *cue in cues)[wanted addObject:cue[@"fragment"]];
+    for(NSDictionary *entry in self.navigationEntries)
+        if([entry[@"chapter"] isEqual:chapter]&&[entry[@"fragment"] length])[wanted addObject:entry[@"fragment"]];
     xmlDocPtr document=RBXML([NSData dataWithContentsOfFile:path]);
     if(!document){RBFail(error,@"Invalid XHTML");return nil;}
     __block BOOL unsupported=NO;
@@ -416,6 +491,11 @@ static NSString *RBDigest(NSString *file,NSUInteger maximum) {
         xmlSetProp(n,(const xmlChar *)key.UTF8String,(const xmlChar *)identifier.UTF8String);
     });
     if(duplicate){xmlFreeDoc(document);RBFail(error,@"Duplicate XHTML ID");return nil;}
+    // The parsed known EPUB2 doctype need not reach the rendering library.
+    if(document->intSubset){
+        xmlDtdPtr dtd=document->intSubset;document->intSubset=NULL;
+        xmlUnlinkNode((xmlNodePtr)dtd);xmlFreeDtd(dtd);
+    }
     xmlChar *bytes=NULL;int length=0;
     xmlDocDumpMemoryEnc(document,&bytes,&length,"UTF-8");
     NSData *html=bytes&&length>0?[NSData dataWithBytes:bytes length:length]:nil;
@@ -591,6 +671,6 @@ static const NSUInteger RBAudioSlotLimit=64*1024*1024;
             if((chapters.count+failed)%5==0)[@{@"processedChapters":@(chapters.count+failed),@"cues":@(total),@"logicalMatches":@(matched),@"unresolved":@(missing+mismatched),@"seconds":@([NSProcessInfo processInfo].systemUptime-start)} writeToFile:checkpoint atomically:YES];
         }
     }
-    return @{@"ok":@(total>0&&matched==total&&failed==0),@"chapters":@(self.chapterPaths.count),@"cues":@(total),@"exactNormalizedTextMatches":@(raw),@"verifiedLogicalMatches":@(matched),@"typographyDifferences":@(typography),@"structureDifferences":@(structure),@"combinedDifferences":@(both),@"missing":@(missing),@"mismatched":@(mismatched),@"failedChapters":@(failed),@"seconds":@([NSProcessInfo processInfo].systemUptime-start),@"issues":issues,@"perChapter":chapters};
+    return @{@"ok":@(self.chapterPaths.count>0&&matched==total&&failed==0),@"chapters":@(self.chapterPaths.count),@"timedChapters":@(self.timedChapterCount),@"untimedChapters":@(self.chapterPaths.count-self.timedChapterCount),@"cues":@(total),@"exactNormalizedTextMatches":@(raw),@"verifiedLogicalMatches":@(matched),@"typographyDifferences":@(typography),@"structureDifferences":@(structure),@"combinedDifferences":@(both),@"missing":@(missing),@"mismatched":@(mismatched),@"failedChapters":@(failed),@"seconds":@([NSProcessInfo processInfo].systemUptime-start),@"issues":issues,@"perChapter":chapters};
 }
 @end

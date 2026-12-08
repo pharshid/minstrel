@@ -20,7 +20,7 @@ structure_bytes = (root / "structure-v1.plist").read_bytes()
 index = plistlib.loads(index_bytes)
 structure = plistlib.loads(structure_bytes)
 receipt = plistlib.loads((root / "publication-index-receipt-v1.plist").read_bytes())
-assert index["format"] == 2
+assert index["format"] in (2, 3)
 assert hashlib.sha256(index_bytes).hexdigest() == receipt["digest"]
 assert hashlib.sha256(structure_bytes).hexdigest() == receipt["structure"]
 assert structure["identity"] == receipt["identity"]
@@ -42,6 +42,8 @@ def clock(value):
 
 expected = defaultdict(list)
 ordered = []
+complete_spine = []
+nonlinear = []
 with ZipFile(args.epub) as archive:
     container = ET.fromstring(archive.read("META-INF/container.xml"))
     package_path = container.find(".//{*}rootfile").get("full-path")
@@ -51,9 +53,14 @@ with ZipFile(args.epub) as archive:
     for itemref in spine:
         item = manifest[itemref.get("idref")]
         overlay = item.get("media-overlay")
-        if not overlay:
-            continue
         chapter = resolve(package_path, item.get("href"))
+        complete_spine.append(chapter)
+        if itemref.get("linear") == "no":
+            nonlinear.append(chapter)
+        if not overlay:
+            if index["format"] == 3:
+                expected[chapter] = []
+            continue
         ordered.append(chapter)
         smil_path = resolve(package_path, manifest[overlay].get("href"))
         smil = ET.fromstring(archive.read(smil_path))
@@ -63,8 +70,19 @@ with ZipFile(args.epub) as archive:
             audio = par.find("{*}audio")
             expected[chapter].append((unquote(fragment), resolve(smil_path, audio.get("src")),
                                       clock(audio.get("clipBegin", "0")), clock(audio.get("clipEnd"))))
-    assert index["chapters"] == ordered, "Spine order differs"
-    assert index["omitted"] == len(spine) - len(ordered)
+    if index["format"] == 3:
+        assert index["chapters"] == complete_spine, "Complete spine order differs"
+        assert set(index["nonlinear"]) == set(nonlinear)
+        assert index["omitted"] == 0
+        assert {entry["chapter"] for entry in index["navigation"]} == set(complete_spine)
+        for entry in index["navigation"]:
+            fragment = entry["fragment"]
+            if fragment:
+                document = ET.fromstring(archive.read(entry["chapter"]))
+                assert any(node.get("id") == fragment for node in document.iter()), entry
+    else:
+        assert index["chapters"] == ordered, "Spine order differs"
+        assert index["omitted"] == len(spine) - len(ordered)
     assert set(index["cues"]) == set(expected)
     for chapter, cues in expected.items():
         actual = index["cues"][chapter]
@@ -76,4 +94,4 @@ with ZipFile(args.epub) as archive:
     for member, digest in structure["digests"].items():
         assert hashlib.sha256(archive.read(member)).hexdigest() == digest, member
 print(f"{len(ordered)} synchronized chapters, {sum(map(len, expected.values()))} ordered cues, "
-      f"{len(structure['digests'])} resource digests verified; {index['omitted']} untimed spine items.")
+      f"{len(structure['digests'])} resource digests verified; {len(spine)-len(ordered)} untimed spine items.")

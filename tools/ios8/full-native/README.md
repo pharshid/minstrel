@@ -573,3 +573,96 @@ Independent index verification:
 The earlier native-host/WebView fallback also rebuilt on dev with the
 optional archive member-size limit; its host bridge regression passed.
 That fallback was not reinstalled.
+
+## Milestone 0.7: complete reflowable spine and scheduled-audio feasibility
+
+The publication index format is now 3. It includes every supported
+XHTML spine item in package order, with an explicit empty cue array for
+untimed sections. EPUB 2 NCX and EPUB 3 XHTML navigation are parsed into
+fragment-aware native Contents rows, including nested labels and a
+chapter fallback for items not represented in navigation. Nonlinear
+spine items remain accessible manually; automatic narration skips these
+supplements and stops at untimed linear sections, displaying their text
+without autoplay. Fixed-layout and encrypted/obfuscated resources remain
+unsupported. Supported EPUB 2 external doctype declarations are
+recognized without loading their DTDs, and are removed from the XML
+before rendering. Arbitrary external entities are not supported.
+
+Text-only chapters leave the playback session idle and MediaPlayer
+metadata cleared. They retain the same SQLite reading position schema:
+an empty audio resource and fragment, zero cue offset, and a text anchor.
+Reading a text-only book does not require opening an audio file. Timed
+positions and the legacy Moby-Dick identity key are unchanged. Fragment
+navigation resolves native range markers into page locations; if a marker
+cannot be rendered, a visible status message indicates the limitation.
+
+### Device evidence
+
+Two synthetic, self-contained reflowable text EPUB fixtures (EPUB 2 with
+NCX and standard XHTML doctype, and EPUB 3 with navigation) were generated
+on dev, uploaded into app Documents, opened and removed after testing.
+Both have two chapters and a nested navigation target, with no audio.
+
+- The original publication now exposes 145/145 XHTML spine entries,
+  137 synchronized and eight untimed. All eight formerly omitted
+  sections produced nonempty attributed text, including etymology and
+  endnotes. This is not a claim of correct table/SVG visual layout.
+- EPUB 2 metadata, NCX navigation and text-only idle state passed.
+- EPUB 3 text-only metadata/navigation passed.
+- Native nested fragment navigation to Book/second.xhtml#middle passed.
+- The SQLite position for that second chapter (text offset 5757, no audio)
+  restored exactly after opening the other fixture and the original book.
+- The prepared playback transition suite passed all six boundaries:
+  chapter handoff 182.98 ms; five within-chapter file handoffs
+  41.92-44.66 ms. Peak process RSS 26.05 MiB.
+- Independent format-3 index verification matched the complete original
+  spine, all 10,181 original cues, the navigation fragment IDs, and
+  293 document-resource SHA-256 digests.
+
+The new sample scheduler experiment independently demonstrated a
+zero-frame join between two synthetic PCM files and an exact first-
+channel PCM match between two queued real AAC segments and their decoded
+reference. It ran muted on the physical iPad, with 8.61 MiB peak RSS.
+See experiments/sample-scheduler/README.md for the test and integration
+design. The main reader still uses the established AVAudioPlayer
+backend. Sample scheduling is not yet a production playback feature.
+
+### Reproduce
+
+    python3 tools/ios8/full-native/build.py --build ~/tools/minstrel-ios8-build/audit/full-native/reading-v7
+
+Generate fixtures:
+    python3 tools/ios8/full-native/tests/make-plain-fixtures.py BUILD_DIRECTORY
+
+Copy both named Minstrel-plain2-fixture.epub and Minstrel-plain3-fixture.epub
+into the app Documents folder, then launch with --verify-native-plain-books.
+This test uses an isolated SQLite database. It records
+native-plain-result.plist. Remove the two test EPUBs afterward.
+Use --verify-native-prepared and --verify-native-text for playback
+and complete-spine renderer regressions.
+
+Raw device reports, verified IPA, index/structure receipts:
+    ~/tools/minstrel-ios8-build/audit/full-native/reading-v7/
+
+Verified reader IPA SHA256:
+    fc573d3572479b028e1844037e899b8fd4c539526b38285fe5d055e60f31d6ef
+
+The main reader remains ARMv7 with iOS 8.0 minimum deployment, native
+Core Text and AVFoundation, and no WebKit/Cordova/JavaScript dependency.
+The new publication index is backwards-invalidated and reparsed without
+altering ordinary SQLite reading positions. Untimed-section support is
+limited to the tested reflowable XHTML subset; EPUB 2 named entities,
+complex layout, native links/footnotes, actual rotation, typography
+controls and accessibility require further work. No production app
+or original EPUB was replaced by the scheduler experiment.
+
+Final complete-spine renderer regression on the physical iPad:
+145/145 rendered sections (137 timed, eight untimed), 10,181/10,181
+verified logical-text references, 9,961 raw matches, 219 verified
+small-caps transformations, one verified inline object, zero missing
+ranges, zero unresolved differences and zero failed sections. Peak
+process RSS 24.39 MiB; elapsed 332.376 seconds. The untimed-section
+render check proves nonempty native output, not complete visual fidelity.
+The automatic stop at an untimed linear section is implemented but has
+not been separately exercised by a natural timed-to-untimed transition
+test. True sample-scheduled playback integration remains a future gate.
