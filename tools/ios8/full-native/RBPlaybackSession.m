@@ -9,6 +9,8 @@ static NSError *RBPlaybackError(NSString *text) {
 @property(nonatomic,readwrite) NSUInteger cueIndex;
 @property(nonatomic,readwrite) NSString *resource;
 @property(nonatomic,strong) NSArray *cues;
+@property(nonatomic,strong) NSArray *chapterStarts;
+@property(nonatomic,readwrite) double chapterDuration;
 @property(nonatomic,strong) AVAudioPlayer *player;
 @property(nonatomic,strong) NSTimer *clock;
 @property(nonatomic) NSUInteger generation;
@@ -30,6 +32,23 @@ static NSError *RBPlaybackError(NSString *text) {
     [[NSNotificationCenter defaultCenter] removeObserver:self];
 }
 - (double)time { return self.player?self.player.currentTime:0; }
+- (double)chapterTime {
+    if(self.state==RBPlaybackFinished)return self.chapterDuration;
+    if(self.cueIndex>=self.cues.count||self.cueIndex>=self.chapterStarts.count)return 0;
+    NSDictionary *cue=self.cues[self.cueIndex];
+    double begin=[cue[@"begin"] doubleValue],end=[cue[@"end"] doubleValue];
+    return [self.chapterStarts[self.cueIndex] doubleValue]+MAX(0,MIN(end-begin,self.time-begin));
+}
+- (void)skipBySeconds:(double)seconds {
+    if(!isfinite(seconds)||!self.cues.count||!self.player||self.state==RBPlaybackLoading)return;
+    double target=MAX(0,MIN(MAX(0,self.chapterDuration-0.01),self.chapterTime+seconds));
+    NSUInteger lo=0,hi=self.chapterStarts.count;
+    while(lo+1<hi){
+        NSUInteger mid=lo+(hi-lo)/2;
+        if([self.chapterStarts[mid] doubleValue]<=target)lo=mid;else hi=mid;
+    }
+    [self seekToCue:lo offset:target-[self.chapterStarts[lo] doubleValue] autoplay:self.state==RBPlaybackPlaying];
+}
 - (void)setMuted:(BOOL)muted { _muted=muted; self.player.volume=muted?0:1; }
 - (void)updateState:(RBPlaybackState)state {
     if(_state==state)return;
@@ -51,7 +70,7 @@ static NSError *RBPlaybackError(NSString *text) {
 - (void)stop {
     self.generation++;self.wantsPlayback=NO;self.resumeAfterInterruption=NO;[self stopClock];
     self.player.delegate=nil;[self.player stop];self.player=nil;
-    self.resource=nil;self.cues=nil;self.cueIndex=NSNotFound;
+    self.resource=nil;self.cues=nil;self.chapterStarts=nil;self.chapterDuration=0;self.cueIndex=NSNotFound;
     [self updateState:RBPlaybackIdle];
 }
 - (void)openCues:(NSArray *)cues start:(NSUInteger)index offset:(double)offset autoplay:(BOOL)autoplay {
@@ -63,6 +82,13 @@ static NSError *RBPlaybackError(NSString *text) {
             [self fail:RBPlaybackError(@"Invalid or unsupported SMIL clip")];return;
         }
     }
+    NSMutableArray *starts=[NSMutableArray arrayWithCapacity:cues.count];
+    double duration=0;
+    for(NSDictionary *cue in cues){
+        [starts addObject:@(duration)];
+        duration+=[cue[@"end"] doubleValue]-[cue[@"begin"] doubleValue];
+    }
+    self.chapterDuration=duration;self.chapterStarts=starts;
     self.cues=[cues copy];
     [self seekToCue:index offset:offset autoplay:autoplay];
 }

@@ -150,6 +150,10 @@ static NSString *RBDigest(NSString *file,NSUInteger maximum) {
 @property(nonatomic,readwrite) BOOL structureCacheHit;
 @property(nonatomic,readwrite) BOOL indexCacheHit;
 @property(nonatomic,readwrite) BOOL audioCacheHit;
+@property(nonatomic,readwrite) BOOL audioPrefetchHit;
+@property(nonatomic,strong) NSMutableDictionary *audioReceipts;
+@property(nonatomic,strong) NSMutableSet *verifiedAudio;
+@property(nonatomic,copy) NSString *prefetchedMember;
 @property(nonatomic,strong) NSSet *audioMembers;
 @property(nonatomic,readwrite) NSArray *chapterPaths;
 @property(nonatomic,readwrite) NSDictionary *cuesByChapter;
@@ -216,7 +220,7 @@ static NSString *RBDigest(NSString *file,NSUInteger maximum) {
     NSDictionary *saved=[NSDictionary dictionaryWithContentsOfFile:marker];
     NSDictionary *digests=saved[@"digests"];
     NSArray *members=nil;
-    self.structureCacheHit=NO;self.indexCacheHit=NO;self.audioCacheHit=NO;self.activeAudio=nil;
+    self.structureCacheHit=NO;self.indexCacheHit=NO;self.audioCacheHit=NO;self.audioPrefetchHit=NO;self.activeAudio=nil;self.audioReceipts=nil;self.verifiedAudio=[NSMutableSet set];self.prefetchedMember=nil;
     if([saved[@"identity"] isEqual:self.publicationIdentity]&&[digests isKindOfClass:[NSDictionary class]]&&digests.count>0&&digests.count<=20000){
         BOOL valid=YES;
         for(NSString *member in digests){
@@ -399,38 +403,88 @@ static NSString *RBDigest(NSString *file,NSUInteger maximum) {
     return @{@"text":attributed,@"ranges":ranges,@"logicalTextByFragment":logicalByFragment,@"cues":cues,@"total":@(cues.count),@"matched":@(matched),@"rawMatches":@(rawMatches),@"typographyDifferences":@(typography),@"structureDifferences":@(structure),@"combinedDifferences":@(both),@"missing":@(missing),@"mismatched":@(mismatched),@"issues":issues};
 }
 
-- (NSString *)extractAudio:(NSString *)member error:(NSError **)error {
+// Two verified audio slots, at most 64 MiB per file for this fixture.
+// All access is serialized by the host. A prefetch never evicts the
+// active player's resource and is rejected if its protection is stale.
+static const NSUInteger RBAudioSlotLimit=64*1024*1024;
+- (NSUInteger)audioCacheCount {return self.audioReceipts.count;}
+- (NSString *)audioReceiptPath {return [self.cache stringByAppendingPathComponent:@".audio-v2.plist"];}
+- (void)loadAudioReceipts {
+    if(self.audioReceipts)return;
+    self.audioReceipts=[NSMutableDictionary dictionary];
+    NSDictionary *receipt=[NSDictionary dictionaryWithContentsOfFile:[self audioReceiptPath]];
+    NSDictionary *entries=receipt[@"members"];
+    if([receipt[@"identity"] isEqual:self.publicationIdentity]&&[entries isKindOfClass:[NSDictionary class]]&&entries.count<=2){
+        for(NSString *name in entries){
+            if([self.audioMembers containsObject:name]&&[entries[name] isKindOfClass:[NSString class]])self.audioReceipts[name]=entries[name];
+        }
+    }else{
+        // Migration of the verified single-slot cache from 0.4.
+        NSDictionary *old=[NSDictionary dictionaryWithContentsOfFile:[self.cache stringByAppendingPathComponent:@".audio-v1.plist"]];
+        if([old[@"identity"] isEqual:self.publicationIdentity]&&[self.audioMembers containsObject:old[@"member"]?:@""]&&[old[@"digest"] isKindOfClass:[NSString class]])self.audioReceipts[old[@"member"]]=old[@"digest"];
+    }
+}
+- (BOOL)commitAudioReceipts:(NSError **)error {
+    if([@{@"identity":self.publicationIdentity,@"members":self.audioReceipts} writeToFile:[self audioReceiptPath] atomically:YES])return YES;
+    return RBFail(error,@"Could not commit audio receipts");
+}
+- (BOOL)pruneAudioKeeping:(NSSet *)keep error:(NSError **)error {
+    NSFileManager *fm=[NSFileManager defaultManager];NSMutableArray *stale=[NSMutableArray array];
+    for(NSString *entry in [fm enumeratorAtPath:self.cache])
+        if(RBSafeCachedMember(entry)&&[entry.pathExtension.lowercaseString isEqual:@"m4a"]&&![keep containsObject:entry])[stale addObject:entry];
+    for(NSString *entry in stale)if(![fm removeItemAtPath:[self.cache stringByAppendingPathComponent:entry] error:error])return NO;
+    for(NSString *entry in [self.audioReceipts.allKeys copy])if(![keep containsObject:entry]){
+        [self.audioReceipts removeObjectForKey:entry];[self.verifiedAudio removeObject:entry];
+    }
+    if(self.prefetchedMember&&![keep containsObject:self.prefetchedMember])self.prefetchedMember=nil;
+    return [self commitAudioReceipts:error];
+}
+- (NSString *)ensureAudio:(NSString *)member error:(NSError **)error {
     if(![self.audioMembers containsObject:member]||!RBSafeCachedMember(member)){RBFail(error,@"Unknown audio resource");return nil;}
     if(![self.publicationIdentity isEqual:RBIdentity(self.bookPath)]){RBFail(error,@"Book changed while open");return nil;}
-    NSFileManager *fm=[NSFileManager defaultManager];
     NSString *path=[self.cache stringByAppendingPathComponent:member];
-    NSString *marker=[self.cache stringByAppendingPathComponent:@".audio-v1.plist"];
-    self.audioCacheHit=NO;
-    if([path isEqual:self.activeAudio]&&[fm fileExistsAtPath:path]){self.audioCacheHit=YES;return path;}
-    NSDictionary *saved=[NSDictionary dictionaryWithContentsOfFile:marker];
-    if([saved[@"identity"] isEqual:self.publicationIdentity]&&[saved[@"member"] isEqual:member]){
-        NSString *digest=RBDigest(path,256*1024*1024);
-        if(digest&&[digest isEqual:saved[@"digest"]]){
-            self.activeAudio=path;self.audioCacheHit=YES;return path;
-        }
+    NSFileManager *fm=[NSFileManager defaultManager];
+    if(self.audioReceipts[member]){
+        if([self.verifiedAudio containsObject:member]&&[fm fileExistsAtPath:path])return path;
+        NSString *digest=RBDigest(path,RBAudioSlotLimit);
+        if(digest&&[digest isEqual:self.audioReceipts[member]]){[self.verifiedAudio addObject:member];return path;}
+        [self.audioReceipts removeObjectForKey:member];[self.verifiedAudio removeObject:member];
     }
-    // Remove only audio resources in our dedicated cache, including orphaned
-    // audio left if the process died before committing its marker.
-    [fm removeItemAtPath:marker error:nil];
-    NSMutableArray *stale=[NSMutableArray array];
-    for(NSString *entry in [fm enumeratorAtPath:self.cache]){
-        if(RBSafeCachedMember(entry)&&[entry.pathExtension.lowercaseString isEqual:@"m4a"])[stale addObject:entry];
-    }
-    for(NSString *entry in stale)if(![fm removeItemAtPath:[self.cache stringByAppendingPathComponent:entry] error:error])return nil;
-    self.activeAudio=nil;
     if(![self.archive extractArchive:self.bookPath intoFolder:self.cache mode:@"selected" options:@{@"entries":@[member]} error:error])return nil;
-    NSString *digest=RBDigest(path,256*1024*1024);
-    if(!digest||![self.publicationIdentity isEqual:RBIdentity(self.bookPath)]||![@{@"identity":self.publicationIdentity,@"member":member,@"digest":digest} writeToFile:marker atomically:YES]){
-        [fm removeItemAtPath:path error:nil];
-        RBFail(error,@"Audio cache validation or commit failed");return nil;
+    NSString *digest=RBDigest(path,RBAudioSlotLimit);
+    if(!digest||![self.publicationIdentity isEqual:RBIdentity(self.bookPath)]){
+        [fm removeItemAtPath:path error:nil];RBFail(error,@"Audio resource exceeds slot budget or failed validation");return nil;
     }
-    self.activeAudio=path;
+    self.audioCacheHit=NO;self.audioPrefetchHit=NO;
+    self.audioReceipts[member]=digest;[self.verifiedAudio addObject:member];
+    if(![self commitAudioReceipts:error]){[self.audioReceipts removeObjectForKey:member];[self.verifiedAudio removeObject:member];[fm removeItemAtPath:path error:nil];return nil;}
     return path;
+}
+- (NSString *)extractAudio:(NSString *)member error:(NSError **)error {
+    if(![self.audioMembers containsObject:member]||!RBSafeCachedMember(member)){RBFail(error,@"Unknown audio resource");return nil;}
+    [self loadAudioReceipts];
+    NSString *previous=self.activeAudio;
+    NSMutableSet *keep=[NSMutableSet setWithObject:member];
+    if(previous){
+        NSString *prefix=[self.cache stringByAppendingString:@"/"];
+        if([previous hasPrefix:prefix])[keep addObject:[previous substringFromIndex:prefix.length]];
+    }
+    if(![self pruneAudioKeeping:keep error:error])return nil;
+    self.audioCacheHit=self.audioReceipts[member]!=nil;
+    self.audioPrefetchHit=[self.prefetchedMember isEqual:member]&&[self.verifiedAudio containsObject:member];
+    NSString *path=[self ensureAudio:member error:error];
+    if(path){self.activeAudio=path;self.prefetchedMember=nil;}
+    else {self.audioCacheHit=NO;self.audioPrefetchHit=NO;}
+    return path;
+}
+- (BOOL)prefetchAudio:(NSString *)member protecting:(NSString *)current error:(NSError **)error {
+    if(![self.audioMembers containsObject:member]||![self.audioMembers containsObject:current]||[member isEqual:current])return NO;
+    if(![self.activeAudio isEqual:[self.cache stringByAppendingPathComponent:current]])return NO;
+    [self loadAudioReceipts];
+    if(![self pruneAudioKeeping:[NSSet setWithObjects:current,member,nil] error:error])return NO;
+    NSString *path=[self ensureAudio:member error:error];
+    if(!path)return NO;
+    self.prefetchedMember=member;return YES;
 }
 - (NSDictionary *)auditAllChapters {
     NSTimeInterval start=[NSProcessInfo processInfo].systemUptime;

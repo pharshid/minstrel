@@ -7,10 +7,13 @@
 @property(nonatomic,readonly) BOOL structureCacheHit;
 @property(nonatomic,readonly) BOOL indexCacheHit;
 @property(nonatomic,readonly) BOOL audioCacheHit;
+@property(nonatomic,readonly) BOOL audioPrefetchHit;
+@property(nonatomic,readonly) NSUInteger audioCacheCount;
 @property(nonatomic,readonly) NSArray *chapterPaths;
 @property(nonatomic,readonly) NSDictionary *cuesByChapter;
 - (BOOL)prepare:(NSError **)error;
 - (NSDictionary *)renderChapter:(NSString *)chapter error:(NSError **)error;
 - (NSString *)extractAudio:(NSString *)member error:(NSError **)error;
+- (BOOL)prefetchAudio:(NSString *)member protecting:(NSString *)current error:(NSError **)error;
 - (NSDictionary *)auditAllChapters;
 @end

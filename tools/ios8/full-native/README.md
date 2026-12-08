@@ -338,3 +338,93 @@ background/lock-screen playback, interruptions, prefetch/gapless
 transitions and endurance testing remain open. Minstrel Text 0.4 is
 an experimental local reader for the known Moby-Dick fixture.
 The source EPUB and other installed readers were not modified.
+
+## Milestone 0.5: background playback and bounded audio prefetch
+
+RBMediaControls is an independent MediaPlayer adapter. It registers
+play, pause, toggle, skip forward (30 s) and skip backward (15 s)
+commands using iOS 8-compatible APIs. Now Playing metadata uses
+the ordered chapter timeline rather than the current file's clock.
+Chapter-relative skips can cross audio-file boundaries. The application
+declares only the audio background mode; finite background tasks protect
+chapter/audio handoffs and are ended when the next audio is ready.
+Cue updates in the background track the fragment and page without
+redrawing the reader. Foreground activation refreshes the highlight.
+
+The native archive cache now retains the active audio plus one next
+resource. The committed slot limit is 64 MiB per file (128 MiB total).
+Receipts carry the existing source identity and a verified SHA-256 for
+each file; the old single-slot receipt is migrated when applicable.
+All cache operations use the existing serial worker, with the current
+resource protected during prefetch. Prefetch failures leave the active
+resource intact; normal loading can retry. The prefetch slot size is
+checked after the bounded archive extraction, not before allocation of
+temporary disk space. This remains a trusted-publication prototype.
+
+### Physical iPad results
+
+Build 0.5 tested on iPad2,6, iOS 8.4.1, with muted playback.
+
+| Test | Result |
+|---|---|
+| MediaPlayer registration and published metadata | Pass |
+| Play/pause and +/-30/15 second handlers | Pass (direct handler invocation) |
+| Audio interruption pause and permitted resume | Pass (synthetic notification) |
+| Audio route loss pause | Pass (synthetic notification) |
+| Actual background playback (Settings foreground) | 60.046 s, 59.122 s audio advancement |
+| Chapter 1 to 2 handoff in actual background | Pass; prefetched resource used |
+| Foreground chapter handoff regression | Pass; prefetched resource used |
+| All five actual within-chapter resource boundaries | Pass; 5/5 prefetched |
+| Cache slots during boundary tests | 2 |
+| Pagination and SQLite write/restore | Pass; cue 12, 0.25 s, text offset 3141 |
+
+Peak process RSS was 20.33 MiB during the actual background test and
+25.69 MiB across the playback transition suite. Observed seek-to-handoff
+durations were 0.80-2.10 s, including the remaining clip time and
+observation interval. Eight prefetch completions and six activations
+were recorded in the transition suite. These figures are individual
+runs, not controlled gap or performance measurements.
+
+Actual physical lock-screen/Control Center button delivery, real system
+interruptions and headphone unplugging, background-task expiration and
+long-duration endurance remain unverified. The one-minute background
+test is not a full-book endurance test. The background chapter handoff
+was not proven gapless. No full logical-text audit was repeated; its
+renderer is unchanged from the previously verified milestone.
+
+The restore test initially stalled because the launched process was
+suspended on the home screen. Bringing that process into the foreground
+produced a fresh passing restore report. The resulting 103-second
+wall-clock measurement is excluded from startup benchmarking.
+
+### Reproduce
+
+    python3 tools/ios8/full-native/build.py --build ~/tools/minstrel-ios8-build/audit/full-native/lifecycle-v5
+
+Launch flags:
+    --verify-native-lifecycle
+    --verify-native-playback
+    --verify-native-storage-write
+    --verify-native-storage-restore
+
+For the lifecycle test, wait for the progress report's
+readyForBackground flag, then bring Settings to the foreground.
+The app writes native-lifecycle-progress.plist and
+native-lifecycle-result.plist. A normal launch never starts narration
+automatically. Tests preserve ordinary SQLite reading positions.
+
+Raw reports, build logs and verified IPA:
+    ~/tools/minstrel-ios8-build/audit/full-native/lifecycle-v5/
+
+Verified IPA SHA256:
+    abf9e9ee6d90de84806c2324ef4658ddf2872ced6e0da44429e01866ca17aa4a
+
+ARMv7, minimum iOS 8.0, audio background mode, no bundled JavaScript or
+HTML app interface and no direct Cordova/WebKit/JavaScriptCore linkage.
+The original book and other applications remain untouched.
+
+Next architectural gates: measured gapless transition scheduling and
+long-duration playback; general EPUB/SMIL library support and native
+publication navigation; visual fidelity, orientation/font reflow,
+selection and accessibility. Avoid promoting this experiment to the
+primary reader until those requirements are validated.
