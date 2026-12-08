@@ -10,6 +10,7 @@
 #import "RBPageMap.h"
 #import "RBReadingStore.h"
 #import "RBMediaControls.h"
+#import "RBLocalLibrary.h"
 
 static NSString *RBReportPath(NSString *file) {
     return [[NSSearchPathForDirectoriesInDomains(NSDocumentDirectory,NSUserDomainMask,YES) firstObject] stringByAppendingPathComponent:file];
@@ -22,6 +23,13 @@ static NSDictionary *RBMemory(void) {
 @interface RBReader : UIViewController
 @property(nonatomic,strong) DTAttributedTextView *reader;
 @property(nonatomic,strong) UILabel *header;
+@property(nonatomic,strong) UIButton *libraryButton;
+@property(nonatomic,strong) UIButton *contentsButton;
+@property(nonatomic) BOOL libraryTesting;
+@property(nonatomic) NSUInteger libraryPhase;
+@property(nonatomic,strong) NSDictionary *librarySaved;
+@property(nonatomic,strong) NSString *fixturePath;
+@property(nonatomic,strong) NSMutableDictionary *libraryReport;
 @property(nonatomic,strong) UILabel *status;
 @property(nonatomic,strong) UIButton *playButton;
 @property(nonatomic,strong) UIButton *previousButton;
@@ -50,12 +58,17 @@ static NSDictionary *RBMemory(void) {
 @property(nonatomic,strong) RBMediaControls *media;
 @property(nonatomic,copy) NSString *prefetchRequestedFor;
 @property(nonatomic,copy) NSString *prefetchReady;
+@property(nonatomic,copy) NSString *preparedChapterPath;
+@property(nonatomic,strong) NSDictionary *preparedChapter;
+@property(nonatomic) NSUInteger preparedChapterHits;
+@property(nonatomic) NSUInteger preparedDecoderCount;
 @property(nonatomic) NSUInteger prefetchCompleted;
 @property(nonatomic) NSUInteger prefetchHits;
 @property(nonatomic) BOOL lastAssetPrefetchHit;
 @property(nonatomic) NSUInteger lastAudioCacheCount;
 @property(nonatomic) UIBackgroundTaskIdentifier handoffTask;
 @property(nonatomic) BOOL lifecycleTesting;
+@property(nonatomic) BOOL enduranceTesting;
 @property(nonatomic) BOOL lifecycleStarted;
 @property(nonatomic) BOOL lifecycleDone;
 @property(nonatomic) BOOL backgroundObserved;
@@ -75,6 +88,7 @@ static NSDictionary *RBMemory(void) {
 @property(nonatomic) BOOL busy;
 @property(nonatomic) BOOL testing;
 @property(nonatomic) BOOL transitionTesting;
+@property(nonatomic) BOOL preparedBoundaryTesting;
 @property(nonatomic) NSUInteger testPhase;
 @property(nonatomic) NSInteger initialChapter;
 @property(nonatomic) double phaseStart;
@@ -111,14 +125,18 @@ static NSDictionary *RBMemory(void) {
     self.view.backgroundColor=[UIColor colorWithRed:0.98 green:0.96 blue:0.92 alpha:1];
     NSArray *args=[[NSProcessInfo processInfo] arguments];
     self.testing=[args containsObject:@"--verify-native-text"];
-    self.transitionTesting=[args containsObject:@"--verify-native-playback"];
-    self.lifecycleTesting=[args containsObject:@"--verify-native-lifecycle"];
+    self.preparedBoundaryTesting=[args containsObject:@"--verify-native-prepared"];
+    self.transitionTesting=self.preparedBoundaryTesting||[args containsObject:@"--verify-native-playback"];
+    self.enduranceTesting=[args containsObject:@"--verify-native-endurance"];
+    self.lifecycleTesting=self.enduranceTesting||[args containsObject:@"--verify-native-lifecycle"];
     self.handoffTask=UIBackgroundTaskInvalid;
+    self.libraryTesting=[args containsObject:@"--verify-native-library"];
+    self.libraryReport=[NSMutableDictionary dictionary];
     self.storageWriteTest=[args containsObject:@"--verify-native-storage-write"];
     self.storageRestoreTest=[args containsObject:@"--verify-native-storage-restore"];
     self.cacheRepairTest=[args containsObject:@"--verify-native-cache-repair"];
     NSError *storeError=nil;
-    NSString *database=(self.storageWriteTest||self.storageRestoreTest)?@"native-reading-test.sqlite":@"native-reading.sqlite";
+    NSString *database=self.libraryTesting?@"native-library-test.sqlite":((self.storageWriteTest||self.storageRestoreTest)?@"native-reading-test.sqlite":@"native-reading.sqlite");
     if(!self.testing&&!self.transitionTesting&&!self.cacheRepairTest&&!self.lifecycleTesting)
         self.readingStore=[[RBReadingStore alloc] initWithPath:RBReportPath(database) error:&storeError];
     self.storageFailed=storeError!=nil;
@@ -141,12 +159,14 @@ static NSDictionary *RBMemory(void) {
         RBReader *reader=weakSelf;
         if(!reader)return;
         [reader beginHandoffTask];
+        RBTextAudit *publication=reader.publication;
         dispatch_async(reader.work,^{@autoreleasepool{
             NSError *error=nil;
-            NSString *path=[reader.publication extractAudio:member error:&error];
-            BOOL prefetched=reader.publication.audioPrefetchHit;
-            NSUInteger cacheCount=reader.publication.audioCacheCount;
+            NSString *path=[publication extractAudio:member error:&error];
+            BOOL prefetched=publication.audioPrefetchHit;
+            NSUInteger cacheCount=publication.audioCacheCount;
             dispatch_async(dispatch_get_main_queue(),^{
+                if(reader.publication!=publication)return;
                 reader.lastAssetPrefetchHit=prefetched;
                 reader.lastAudioCacheCount=cacheCount;
                 if(prefetched)reader.prefetchHits++;
@@ -173,6 +193,8 @@ static NSDictionary *RBMemory(void) {
             [reader loadChapter:reader.chapterIndex+1 autoplay:YES];
         }
     };
+    self.libraryButton=[self button:@"Library" action:@selector(showLibrary)];
+    self.contentsButton=[self button:@"Contents" action:@selector(showContents)];
     self.header=[UILabel new];self.header.font=[UIFont boldSystemFontOfSize:20];self.header.text=@"Minstrel Text  •  Native experiment";self.header.textAlignment=NSTextAlignmentCenter;
     self.status=[UILabel new];self.status.font=[UIFont systemFontOfSize:13];self.status.textAlignment=NSTextAlignmentCenter;self.status.numberOfLines=2;self.status.text=@"Indexing shared EPUB…";
     self.reader=[[DTAttributedTextView alloc] initWithFrame:CGRectZero];self.reader.backgroundColor=self.view.backgroundColor;
@@ -182,36 +204,53 @@ static NSDictionary *RBMemory(void) {
     self.nextPageButton=[self button:@"Next page" action:@selector(nextPage)];
     self.pageLabel=[UILabel new];self.pageLabel.font=[UIFont systemFontOfSize:15];self.pageLabel.textAlignment=NSTextAlignmentCenter;
     self.pageMask=[UIView new];self.pageMask.backgroundColor=self.view.backgroundColor;self.pageMask.userInteractionEnabled=NO;self.pageMask.accessibilityElementsHidden=YES;
-    for(UIView *v in @[self.header,self.status,self.reader,self.pageMask,self.playButton,self.previousButton,self.nextButton,self.previousPageButton,self.nextPageButton,self.pageLabel])[self.view addSubview:v];
+    for(UIView *v in @[self.libraryButton,self.contentsButton,self.header,self.status,self.reader,self.pageMask,self.playButton,self.previousButton,self.nextButton,self.previousPageButton,self.nextPageButton,self.pageLabel])[self.view addSubview:v];
     self.positionTimer=[NSTimer scheduledTimerWithTimeInterval:10 target:self selector:@selector(periodicSave:) userInfo:nil repeats:YES];
     for(NSNumber *direction in @[@(UISwipeGestureRecognizerDirectionLeft),@(UISwipeGestureRecognizerDirectionRight)]){
         UISwipeGestureRecognizer *swipe=[[UISwipeGestureRecognizer alloc] initWithTarget:self action:@selector(turnPage:)];
         swipe.direction=[direction unsignedIntegerValue];[self.reader addGestureRecognizer:swipe];
     }
-    self.beginUptime=[NSProcessInfo processInfo].systemUptime;
-    self.testReport=[NSMutableDictionary dictionary];
-    self.busy=YES;[self controls];
+    NSString *path=nil;
+    if(![self isTestLaunch])path=[[NSUserDefaults standardUserDefaults] stringForKey:@"RBLastPublicationPath"];
+    if(![RBLocalLibrary containsPath:path])path=[RBLocalLibrary legacyBookPath];
+    if(![RBLocalLibrary containsPath:path])path=[[RBLocalLibrary books] firstObject][@"path"];
+    if(path)[self openPublication:path];
+    else {self.status.text=@"Copy a synchronized EPUB 3 into Downloads or app Documents.";[self controls];}
+}
+- (BOOL)isTestLaunch {
+    return self.testing||self.transitionTesting||self.lifecycleTesting||self.libraryTesting||self.storageWriteTest||self.storageRestoreTest||self.cacheRepairTest;
+}
+- (void)openPublication:(NSString *)path {
+    if(![RBLocalLibrary containsPath:path]){self.status.text=@"Local EPUB is no longer available.";return;}
+    [self savePosition];self.busy=YES;[self.playback stop];[self.playback discardPreparation];[self.media clear];
+    self.chapter=nil;self.pageMap=nil;self.currentID=nil;self.pendingPosition=nil;self.lastSavedPosition=nil;
+    self.preparedChapter=nil;self.preparedChapterPath=nil;self.prefetchReady=nil;self.prefetchRequestedFor=nil;
+    self.reader.attributedString=nil;self.pageMask.hidden=YES;
+    for(CALayer *layer in self.highlightLayers)[layer removeFromSuperlayer];[self.highlightLayers removeAllObjects];
+    self.readingKey=nil;self.pageLabel.text=@"";
+    self.publication=[RBTextAudit new];RBTextAudit *publication=self.publication;
+    self.beginUptime=[NSProcessInfo processInfo].systemUptime;self.testReport=[NSMutableDictionary dictionary];
+    self.status.text=@"Opening local EPUB…";[self controls];
     dispatch_async(self.work,^{@autoreleasepool{
         NSError *error=nil;
-        // An explicitly requested self-test deletes a known extracted CSS
-        // resource, never the source EPUB or another application's files.
         if(self.cacheRepairTest){
             NSString *cache=[[NSSearchPathForDirectoriesInDomains(NSCachesDirectory,NSUserDomainMask,YES) firstObject] stringByAppendingPathComponent:@"NativeTextPrototype"];
             [[NSFileManager defaultManager] removeItemAtPath:[cache stringByAppendingPathComponent:@"epub/Styles/storyteller-readaloud.css"] error:nil];
         }
-        BOOL ok=[self.publication prepare:&error];
-        NSArray *chapters=self.publication.chapterPaths;
+        BOOL ok=[publication prepareBookAtPath:path error:&error];
+        NSArray *chapters=publication.chapterPaths;
         __block NSInteger index=0;
-        for(NSUInteger i=0;i<chapters.count;i++)if([[chapters[i] lastPathComponent] isEqual:@"chapter-1.xhtml"]){index=(NSInteger)i;break;}
+        BOOL legacy=[path isEqual:[RBLocalLibrary legacyBookPath]];
+        if(legacy)for(NSUInteger i=0;i<chapters.count;i++)if([[chapters[i] lastPathComponent] isEqual:@"chapter-1.xhtml"]){index=(NSInteger)i;break;}
         dispatch_async(dispatch_get_main_queue(),^{
+            if(self.publication!=publication)return;
             self.testReport[@"indexSeconds"]=@([NSProcessInfo processInfo].systemUptime-self.beginUptime);
             if(!ok||!chapters.count){[self failure:error.localizedDescription?:@"No synchronized chapters found"];return;}
-            self.testReport[@"structureCacheHit"]=@(self.publication.structureCacheHit);
-            self.testReport[@"indexCacheHit"]=@(self.publication.indexCacheHit);
-            self.readingKey=[@"Moby-Dick|renderer-v1|" stringByAppendingString:self.publication.publicationIdentity];
+            self.testReport[@"structureCacheHit"]=@(publication.structureCacheHit);
+            self.testReport[@"indexCacheHit"]=@(publication.indexCacheHit);
+            self.readingKey=[(legacy?@"Moby-Dick|renderer-v1|":@"publication|renderer-v1|") stringByAppendingString:publication.publicationIdentity];
             if(self.readingStore&&!self.storageWriteTest){
-                NSError *readError=nil;
-                NSDictionary *saved=[self.readingStore positionForBook:self.readingKey error:&readError];
+                NSError *readError=nil;NSDictionary *saved=[self.readingStore positionForBook:self.readingKey error:&readError];
                 if(readError)self.storageFailed=YES;
                 NSUInteger found=saved?[chapters indexOfObject:saved[@"chapter"]]:NSNotFound;
                 if(found!=NSNotFound){index=(NSInteger)found;self.pendingPosition=saved;}
@@ -221,11 +260,39 @@ static NSDictionary *RBMemory(void) {
         });
     }});
 }
+- (void)presentSelection:(NSString *)title entries:(NSArray *)entries action:(void(^)(NSDictionary *))action {
+    RBSelectionController *list=[[RBSelectionController alloc] initWithTitle:title entries:entries selection:action];
+    UINavigationController *nav=[[UINavigationController alloc] initWithRootViewController:list];
+    nav.modalPresentationStyle=UIModalPresentationFormSheet;
+    [self presentViewController:nav animated:YES completion:nil];
+}
+- (void)showLibrary {
+    if(self.busy||self.playback.state==RBPlaybackLoading)return;
+    NSMutableArray *entries=[NSMutableArray array];
+    for(NSDictionary *entry in [RBLocalLibrary books]){
+        NSMutableDictionary *row=[entry mutableCopy];row[@"selected"]=@([row[@"path"] isEqual:self.publication.bookPath]);[entries addObject:row];
+    }
+    __weak RBReader *weakSelf=self;
+    [self presentSelection:@"Local synchronized EPUBs" entries:entries action:^(NSDictionary *row){[weakSelf openPublication:row[@"path"]];}];
+}
+- (void)showContents {
+    if(self.busy||!self.chapter||self.playback.state==RBPlaybackLoading)return;
+    NSMutableArray *entries=[NSMutableArray array];NSUInteger index=0;
+    for(NSString *path in self.publication.chapterPaths){
+        [entries addObject:@{@"title":self.publication.chapterTitles[path]?:path.lastPathComponent,@"detail":[NSString stringWithFormat:@"Synchronized section %lu",(unsigned long)index+1],@"index":@(index),@"selected":@(index==(NSUInteger)self.chapterIndex)}];index++;
+    }
+    NSString *title=self.publication.omittedSpineCount?[NSString stringWithFormat:@"Contents (%lu unsynced omitted)",(unsigned long)self.publication.omittedSpineCount]:@"Contents";
+    __weak RBReader *weakSelf=self;
+    [self presentSelection:title entries:entries action:^(NSDictionary *row){[weakSelf loadChapter:[row[@"index"] integerValue] autoplay:NO];}];
+}
 - (BOOL)prefersStatusBarHidden {return YES;}
 - (void)viewDidLayoutSubviews {
     [super viewDidLayoutSubviews];
     CGFloat w=self.view.bounds.size.width,h=self.view.bounds.size.height;
-    self.header.frame=CGRectMake(10,4,w-20,42);
+    self.libraryButton.frame=CGRectMake(8,4,94,42);
+    self.contentsButton.frame=CGRectMake(w-112,4,104,42);
+    self.header.frame=CGRectMake(106,4,MAX(20,w-224),42);
+    self.header.adjustsFontSizeToFitWidth=YES;self.header.minimumScaleFactor=0.6;
     self.reader.frame=CGRectMake(0,49,w,h-154);
     self.previousPageButton.frame=CGRectMake(10,h-105,w/3-14,35);
     self.pageLabel.frame=CGRectMake(w/3,h-105,w/3,35);
@@ -322,33 +389,48 @@ static NSDictionary *RBMemory(void) {
     RBPlaybackState state=self.playback.state;
     if(state==RBPlaybackIdle||state==RBPlaybackFailed){[self.media clear];return;}
     if(state==RBPlaybackLoading)return;
-    NSString *title=self.chapterPath.lastPathComponent.stringByDeletingPathExtension;
-    [self.media publishTitle:@"Moby-Dick" chapter:title session:self.playback chapterIndex:(NSUInteger)MAX(0,self.chapterIndex) chapterCount:self.publication.chapterPaths.count];
+    NSString *title=self.publication.chapterTitles[self.chapterPath]?:self.chapterPath.lastPathComponent.stringByDeletingPathExtension;
+    [self.media publishTitle:self.publication.bookTitle chapter:title session:self.playback chapterIndex:(NSUInteger)MAX(0,self.chapterIndex) chapterCount:self.publication.chapterPaths.count];
 }
 - (void)prefetchIfNeeded {
     if(self.playback.state!=RBPlaybackPlaying||self.busy||self.auditRunning||!self.playback.resource)return;
-    NSString *current=self.playback.resource,*next=nil;
+    NSString *current=self.playback.resource,*next=nil,*nextChapter=nil;
     NSArray *cues=self.chapter[@"cues"];
     for(NSUInteger i=self.playback.cueIndex+1;i<cues.count;i++){
         NSString *asset=cues[i][@"audio"];if(![asset isEqual:current]){next=asset;break;}
     }
     if(!next&&self.chapterIndex+1<(NSInteger)self.publication.chapterPaths.count){
-        NSString *chapter=self.publication.chapterPaths[self.chapterIndex+1];
-        next=[self.publication.cuesByChapter[chapter] firstObject][@"audio"];
+        nextChapter=self.publication.chapterPaths[self.chapterIndex+1];
+        next=[self.publication.cuesByChapter[nextChapter] firstObject][@"audio"];
     }
     if(!next||[next isEqual:current])return;
     NSString *key=[NSString stringWithFormat:@"%@|%@",current,next];
     if([self.prefetchRequestedFor isEqual:key])return;
     self.prefetchRequestedFor=key;self.prefetchReady=nil;
+    RBTextAudit *publication=self.publication;
     dispatch_async(self.work,^{@autoreleasepool{
         NSError *error=nil;
-        BOOL ok=[self.publication prefetchAudio:next protecting:current error:&error];
-        NSUInteger count=self.publication.audioCacheCount;
+        BOOL ok=[publication prefetchAudio:next protecting:current error:&error];
+        NSUInteger count=publication.audioCacheCount;
+        NSString *local=ok?[publication.cache stringByAppendingPathComponent:next]:nil;
         dispatch_async(dispatch_get_main_queue(),^{
+            if(self.publication!=publication||![self.prefetchRequestedFor isEqual:key])return;
             self.lastAudioCacheCount=count;
-            if(ok){self.prefetchCompleted++;if([self.prefetchRequestedFor isEqual:key])self.prefetchReady=next;}
-            else if([self.prefetchRequestedFor isEqual:key])self.prefetchRequestedFor=nil;
+            if(ok){
+                self.prefetchCompleted++;self.prefetchReady=next;
+                if([self.playback.resource isEqual:current]&&[self.playback prepareResource:next path:local])self.preparedDecoderCount++;
+            }else self.prefetchRequestedFor=nil;
         });
+        if(ok&&nextChapter){
+            // Only one next chapter is kept in memory, and never published
+            // if the reader has changed its selection in the meantime.
+            NSDictionary *prepared=[publication renderChapter:nextChapter error:nil];
+            dispatch_async(dispatch_get_main_queue(),^{
+                if(self.publication==publication&&[self.prefetchRequestedFor isEqual:key]&&prepared){
+                    self.preparedChapterPath=nextChapter;self.preparedChapter=prepared;
+                }
+            });
+        }
     }});
 }
 - (void)saveBeforeBackground:(NSNotification *)note {
@@ -371,6 +453,9 @@ static NSDictionary *RBMemory(void) {
 - (void)controls {
     BOOL available=!self.busy&&!self.auditRunning&&self.chapter!=nil&&!(self.transitionTesting&&!self.testDone)&&!(self.testing&&!self.testDone)&&!(self.lifecycleTesting&&!self.lifecycleDone);
     RBPlaybackState state=self.playback.state;
+    available=available&&state!=RBPlaybackLoading;
+    self.libraryButton.enabled=!self.busy&&!self.auditRunning&&state!=RBPlaybackLoading&&![self isTestLaunch];
+    self.contentsButton.enabled=available&&state!=RBPlaybackLoading&&![self isTestLaunch];
     self.playButton.enabled=available&&(state==RBPlaybackPaused||state==RBPlaybackPlaying||state==RBPlaybackFinished);
     self.previousButton.enabled=available&&self.chapterIndex>0;
     self.previousPageButton.enabled=available&&self.pageIndex>0&&!self.reader.scrollEnabled;
@@ -382,6 +467,7 @@ static NSDictionary *RBMemory(void) {
     [self endHandoffTask];[self.media clear];
     self.busy=NO;self.status.text=message;self.testDone=YES;
     if(self.lifecycleTesting&&!self.lifecycleDone)[self finishLifecycle:NO reason:message];
+    if(self.libraryTesting){self.libraryReport[@"ok"]=@NO;self.libraryReport[@"error"]=message?:@"Library error";[self.libraryReport writeToFile:RBReportPath(@"native-library-result.plist") atomically:YES];}
     self.testReport[@"ok"]=@NO;self.testReport[@"error"]=message?:@"Unknown error";
     [self.testReport writeToFile:RBReportPath(@"native-text-playback.plist") atomically:YES];
     if(self.transitionTesting){
@@ -395,15 +481,15 @@ static NSDictionary *RBMemory(void) {
 }
 - (void)loadChapter:(NSInteger)index autoplay:(BOOL)autoplay {
     if(index<0||index>=(NSInteger)self.publication.chapterPaths.count)return;
+    if(!autoplay)[self.playback discardPreparation];
     [self savePosition];self.busy=YES;self.prefetchRequestedFor=nil;self.prefetchReady=nil;[self.playback stop];self.pageMap=nil;self.pageMask.hidden=YES;[self controls];
     self.status.text=@"Preparing native text…";
     self.chapterIndex=index;self.chapterPath=self.publication.chapterPaths[index];
     NSString *path=self.chapterPath;
     double start=[NSProcessInfo processInfo].systemUptime;
-    dispatch_async(self.work,^{@autoreleasepool{
-        NSError *error=nil;
-        NSDictionary *r=[self.publication renderChapter:path error:&error];
-        dispatch_async(dispatch_get_main_queue(),^{
+    NSDictionary *prepared=([self.preparedChapterPath isEqual:path]?self.preparedChapter:nil);
+    self.preparedChapter=nil;self.preparedChapterPath=nil;
+    void (^apply)(NSDictionary *,NSError *)=^(NSDictionary *r,NSError *error){
             if(!r){[self failure:error.localizedDescription?:@"Could not render chapter"];return;}
             if(!self.testStarted)self.testReport[@"chapterRenderSeconds"]=@([NSProcessInfo processInfo].systemUptime-start);
             self.chapter=r;
@@ -419,7 +505,7 @@ static NSDictionary *RBMemory(void) {
                 self.testReport[@"chapterMatches"]=r[@"matched"];
                 self.testReport[@"chapterIssues"]=r[@"issues"];
             }
-            self.header.text=[NSString stringWithFormat:@"Moby-Dick  •  %@",path.lastPathComponent.stringByDeletingPathExtension];
+            self.header.text=[NSString stringWithFormat:@"%@  •  %@",self.publication.bookTitle,self.publication.chapterTitles[path]?:path.lastPathComponent.stringByDeletingPathExtension];
             NSDictionary *saved=self.pendingPosition;
             NSUInteger cueIndex=0,anchor=0;double offset=0;
             NSArray *cues=r[@"cues"];
@@ -431,14 +517,23 @@ static NSDictionary *RBMemory(void) {
             }
             [self rebuildPagesAtOffset:anchor];
             [self.playback openCues:cues start:cueIndex offset:offset autoplay:autoplay];
-        });
-    }});
+    };
+    if(prepared){self.preparedChapterHits++;apply(prepared,nil);}
+    else {
+        RBTextAudit *publication=self.publication;
+        dispatch_async(self.work,^{@autoreleasepool{
+            NSError *error=nil;
+            NSDictionary *r=[publication renderChapter:path error:&error];
+            dispatch_async(dispatch_get_main_queue(),^{if(self.publication==publication)apply(r,error);});
+        }});
+    }
 }
 - (void)playbackState:(RBPlaybackState)state {
     if(state==RBPlaybackLoading)self.status.text=@"Preparing audio resource…";
     if(state==RBPlaybackPaused||state==RBPlaybackPlaying){
         self.busy=NO;
         [self endHandoffTask];
+        if(![self isTestLaunch]&&self.publication.bookPath)[[NSUserDefaults standardUserDefaults] setObject:self.publication.bookPath forKey:@"RBLastPublicationPath"];
         if(self.pendingPosition){
             NSDictionary *saved=self.pendingPosition;
             NSUInteger restored=[self.pageMap pageForTextOffset:[saved[@"textAnchor"] unsignedIntegerValue]];
@@ -446,7 +541,7 @@ static NSDictionary *RBMemory(void) {
             self.restoreEvidence=@{@"expectedCue":saved[@"cue"],@"actualCue":@(self.playback.cueIndex),@"expectedAnchor":saved[@"textAnchor"],@"actualAnchor":[self.pageMap pageAtIndex:self.pageIndex][@"start"]?:@0,@"expectedOffset":saved[@"offset"],@"actualOffset":@(MAX(0,self.playback.time-[self.chapter[@"cues"][self.playback.cueIndex][@"begin"] doubleValue]))};
             self.pendingPosition=nil;
         }
-        self.status.text=[NSString stringWithFormat:@"%@/%@ logical text matches • chapter %ld of %lu",self.chapter[@"matched"],self.chapter[@"total"],(long)self.chapterIndex+1,(unsigned long)self.publication.chapterPaths.count];
+        self.status.text=[NSString stringWithFormat:@"%@/%@ text matches • section %ld/%lu%@",self.chapter[@"matched"],self.chapter[@"total"],(long)self.chapterIndex+1,(unsigned long)self.publication.chapterPaths.count,self.publication.omittedSpineCount?[NSString stringWithFormat:@" • %lu unsynced omitted",(unsigned long)self.publication.omittedSpineCount]:@""];
         if(!self.testStarted&&(self.testing||self.transitionTesting)){
             self.testStarted=YES;
             self.testReport[@"readySeconds"]=@([NSProcessInfo processInfo].systemUptime-self.beginUptime);
@@ -457,6 +552,8 @@ static NSDictionary *RBMemory(void) {
             [[NSRunLoop mainRunLoop] addTimer:self.timer forMode:NSRunLoopCommonModes];
             [self.playback play];
         }
+        if(self.libraryTesting&&state==RBPlaybackPaused&&self.libraryPhase<5)
+            dispatch_async(dispatch_get_main_queue(),^{[self libraryTestStep];});
         if(self.lifecycleTesting&&!self.lifecycleStarted&&!self.lifecycleDone){
             self.lifecycleStarted=YES;
             dispatch_async(dispatch_get_main_queue(),^{[self beginLifecycleTest];});
@@ -533,6 +630,9 @@ static NSDictionary *RBMemory(void) {
     }else if(self.testPhase==2&&self.chapterIndex==self.initialChapter+1&&self.playback.state==RBPlaybackPlaying&&self.geometryCount>0){
         self.transitionReport[@"chapterHandoff"]=@YES;
         self.transitionReport[@"chapterPrefetchHit"]=@(self.lastAssetPrefetchHit);
+        self.transitionReport[@"chapterHandoffSeconds"]=@(self.playback.lastHandoffSeconds);
+        self.transitionReport[@"chapterPreparedDecoder"]=@(self.playback.lastHandoffPrepared);
+        self.transitionReport[@"chapterPreparedText"]=@(self.preparedChapterHits>0);
         self.transitionReport[@"nextChapter"]=self.chapterPath;
         [self.playback pause];
         NSMutableArray *cases=[NSMutableArray array];
@@ -551,7 +651,7 @@ static NSDictionary *RBMemory(void) {
         self.transitionReport[@"resourceBoundaryCount"]=@(cases.count);
         if(cases.count!=5){[self failure:@"Expected five resource transitions in the Moby-Dick fixture"];return;}
         [self beginBoundaryCase];
-    }else if(self.testPhase==3&&self.playback.state==RBPlaybackPaused&&!self.busy){
+    }else if(self.testPhase==3&&!self.busy&&(self.playback.state==RBPlaybackPaused||(self.preparedBoundaryTesting&&self.playback.state==RBPlaybackPlaying))){
         NSArray *cues=self.chapter[@"cues"];
         NSUInteger index=[self.boundaryCases[self.boundaryIndex][@"cue"] unsignedIntegerValue];
         NSDictionary *cue=cues[index];
@@ -559,10 +659,14 @@ static NSDictionary *RBMemory(void) {
         self.expectedCue=index+1;
         self.expectedResource=cues[index+1][@"audio"];
         self.expectedBegin=[cues[index+1][@"begin"] doubleValue];
+        if(self.preparedBoundaryTesting){
+            if(self.playback.state==RBPlaybackPaused){[self.playback play];return;}
+            if(![self.playback hasPreparedResource:self.expectedResource])return;
+        }
         self.testPhase=4;self.phaseStart=now;self.seekRequested=now;
         [self.playback seekToCue:index offset:MAX(0,[cue[@"end"] doubleValue]-[cue[@"begin"] doubleValue]-0.45) autoplay:YES];
     }else if(self.testPhase==4&&self.playback.state==RBPlaybackPlaying&&self.playback.cueIndex==self.expectedCue&&[self.playback.resource isEqual:self.expectedResource]&&self.geometryCount>0&&self.playback.time>=self.expectedBegin+0.12){
-        [self.boundaryResults addObject:@{@"chapter":self.chapterPath,@"from":self.initialResource,@"to":self.playback.resource,@"cue":@(self.playback.cueIndex),@"clockAdvanced":@YES,@"glyphRects":@(self.geometryCount),@"seekToHandoffSeconds":@(now-self.seekRequested),@"prefetched":@(self.lastAssetPrefetchHit),@"audioCacheCount":@(self.lastAudioCacheCount)}];
+        [self.boundaryResults addObject:@{@"chapter":self.chapterPath,@"from":self.initialResource,@"to":self.playback.resource,@"cue":@(self.playback.cueIndex),@"clockAdvanced":@YES,@"glyphRects":@(self.geometryCount),@"seekToHandoffSeconds":@(now-self.seekRequested),@"prefetched":@(self.lastAssetPrefetchHit),@"audioCacheCount":@(self.lastAudioCacheCount),@"boundaryToPlaySeconds":@(self.playback.lastHandoffSeconds),@"preparedDecoder":@(self.playback.lastHandoffPrepared)}];
         [self.playback pause];
         if(++self.boundaryIndex<self.boundaryCases.count){
             [self beginBoundaryCase];
@@ -582,9 +686,16 @@ static NSDictionary *RBMemory(void) {
         BOOL resumed=self.playback.time>self.pauseTime+0.8;
         self.transitionReport[@"resumeAdvanced"]=@(resumed);
         BOOL ok=[self.transitionReport[@"initialPlayback"] boolValue]&&[self.transitionReport[@"chapterHandoff"] boolValue]&&[self.transitionReport[@"resourceHandoff"] boolValue]&&[self.transitionReport[@"pauseStable"] boolValue]&&resumed;
+        self.transitionReport[@"preparedBoundaryMode"]=@(self.preparedBoundaryTesting);
+        if(self.preparedBoundaryTesting){
+            for(NSDictionary *result in self.boundaryResults)if(![result[@"preparedDecoder"] boolValue])ok=NO;
+            if(![self.transitionReport[@"chapterPreparedText"] boolValue]||![self.transitionReport[@"chapterPreparedDecoder"] boolValue])ok=NO;
+        }
         self.transitionReport[@"ok"]=@(ok);self.transitionReport[@"memory"]=RBMemory();
         self.transitionReport[@"prefetchCompleted"]=@(self.prefetchCompleted);
         self.transitionReport[@"prefetchHits"]=@(self.prefetchHits);
+        self.transitionReport[@"preparedDecoderCount"]=@(self.preparedDecoderCount);
+        self.transitionReport[@"preparedChapterHits"]=@(self.preparedChapterHits);
         [self.playback pause];self.playback.muted=NO;self.testDone=YES;
         [self.timer invalidate];self.timer=nil;
         [self.transitionReport writeToFile:RBReportPath(@"native-playback-transitions.plist") atomically:YES];
@@ -621,7 +732,7 @@ static NSDictionary *RBMemory(void) {
     [self publishMedia];
     NSDictionary *info=[MPNowPlayingInfoCenter defaultCenter].nowPlayingInfo;
     self.lifecycleReport[@"remoteRegistered"]=@(self.media.registered);
-    self.lifecycleReport[@"metadataPublished"]=@([info[MPMediaItemPropertyAlbumTitle] isEqual:@"Moby-Dick"]&&[info[MPMediaItemPropertyPlaybackDuration] doubleValue]>0);
+    self.lifecycleReport[@"metadataPublished"]=@([info[MPMediaItemPropertyAlbumTitle] isEqual:self.publication.bookTitle]&&[info[MPMediaItemPropertyPlaybackDuration] doubleValue]>0);
     self.lifecycleReport[@"remoteHandlerPlay"]=@([self.media play:nil]==MPRemoteCommandHandlerStatusSuccess&&self.playback.state==RBPlaybackPlaying);
     self.lifecycleReport[@"remoteHandlerPause"]=@([self.media pause:nil]==MPRemoteCommandHandlerStatusSuccess&&self.playback.state==RBPlaybackPaused);
     double before=self.playback.chapterTime;
@@ -650,7 +761,7 @@ static NSDictionary *RBMemory(void) {
     self.lifecycleReport[@"startChapterTime"]=@(self.playback.chapterTime);
     self.lifecycleReport[@"startDuration"]=@(self.playback.chapterDuration);
     self.lifecycleReport[@"syntheticNotifications"]=@YES;
-    self.lifecycleDeadline=[NSProcessInfo processInfo].systemUptime+120;
+    self.lifecycleDeadline=[NSProcessInfo processInfo].systemUptime+(self.enduranceTesting?240:120);
     self.lifecycleTimer=[NSTimer timerWithTimeInterval:0.5 target:self selector:@selector(lifecycleTick:) userInfo:nil repeats:YES];
     [[NSRunLoop mainRunLoop] addTimer:self.lifecycleTimer forMode:NSRunLoopCommonModes];
     [self.lifecycleReport writeToFile:RBReportPath(@"native-lifecycle-progress.plist") atomically:YES];
@@ -667,9 +778,13 @@ static NSDictionary *RBMemory(void) {
     self.lifecycleReport[@"actualBackground"]=@([UIApplication sharedApplication].applicationState==UIApplicationStateBackground);
     self.lifecycleReport[@"prefetchHits"]=@(self.prefetchHits);
     self.lifecycleReport[@"prefetchCompleted"]=@(self.prefetchCompleted);
-    if(wall>=60){
-        BOOL ok=[UIApplication sharedApplication].applicationState==UIApplicationStateBackground&&advance>=55&&self.chapterIndex>self.backgroundChapter&&self.playback.state==RBPlaybackPlaying;
+    double required=self.enduranceTesting?150:60;
+    if(wall>=required){
+        BOOL ok=[UIApplication sharedApplication].applicationState==UIApplicationStateBackground&&advance>=required-5&&self.chapterIndex>self.backgroundChapter&&self.playback.state==RBPlaybackPlaying;
         self.lifecycleReport[@"backgroundChapterHandoff"]=@(self.chapterIndex>self.backgroundChapter);
+        self.lifecycleReport[@"handoffSeconds"]=@(self.playback.lastHandoffSeconds);
+        self.lifecycleReport[@"preparedDecoder"]=@(self.playback.lastHandoffPrepared);
+        self.lifecycleReport[@"preparedChapterHits"]=@(self.preparedChapterHits);
         [self finishLifecycle:ok reason:ok?@"":@"Background clock or chapter handoff assertion failed"];return;
     }
     [self.lifecycleReport writeToFile:RBReportPath(@"native-lifecycle-progress.plist") atomically:YES];
@@ -684,6 +799,43 @@ static NSDictionary *RBMemory(void) {
     [self.playback pause];self.playback.muted=NO;
     self.status.text=ok?@"Lifecycle tests passed":reason;
     [self controls];
+}
+- (void)libraryTestStep {
+    if(self.busy||self.playback.state!=RBPlaybackPaused)return;
+    NSString *legacy=[RBLocalLibrary legacyBookPath];
+    if(self.libraryPhase==0){
+        NSArray *books=[RBLocalLibrary books];
+        for(NSDictionary *row in books)if([[row[@"path"] lastPathComponent] isEqual:@"Minstrel-library-fixture.epub"])self.fixturePath=row[@"path"];
+        self.libraryReport[@"discoveredBooks"]=@(books.count);
+        self.libraryReport[@"legacyChapterCount"]=@(self.publication.chapterPaths.count);
+        if(!self.fixturePath||![self.publication.bookPath isEqual:legacy]){[self failure:@"Library fixture or original book unavailable"];return;}
+        self.libraryPhase=1;[self openPublication:self.fixturePath];
+    }else if(self.libraryPhase==1){
+        BOOL metadata=[self.publication.bookTitle isEqual:@"Native Library Fixture"]&&[self.publication.author isEqual:@"Minstrel Tests"];
+        BOOL nav=self.publication.chapterPaths.count==2&&[self.publication.chapterTitles[self.publication.chapterPaths[0]] isEqual:@"First section"]&&[self.publication.chapterTitles[self.publication.chapterPaths[1]] isEqual:@"Second section"];
+        self.libraryReport[@"metadata"]=@(metadata);self.libraryReport[@"navigation"]=@(nav);
+        if(!metadata||!nav){[self failure:@"Fixture metadata or navigation mismatch"];return;}
+        self.libraryPhase=2;[self loadChapter:1 autoplay:NO];
+    }else if(self.libraryPhase==2){
+        [self.playback seekToCue:1 offset:0.25 autoplay:NO];
+        BOOL saved=[self savePosition];
+        NSError *error=nil;self.librarySaved=[self.readingStore positionForBook:self.readingKey error:&error];
+        self.libraryReport[@"selectedChapter"]=self.chapterPath?:@"";
+        self.libraryReport[@"savedFixturePosition"]=self.librarySaved?:@{};
+        if(!saved||!self.librarySaved||error){[self failure:@"Fixture position could not be saved"];return;}
+        self.libraryPhase=3;[self openPublication:legacy];
+    }else if(self.libraryPhase==3){
+        if(![self.publication.bookPath isEqual:legacy]){[self failure:@"Original book could not be reopened"];return;}
+        self.libraryReport[@"originalReopened"]=@YES;
+        self.libraryPhase=4;[self openPublication:self.fixturePath];
+    }else if(self.libraryPhase==4){
+        self.libraryPhase=5;
+        BOOL restored=[self.chapterPath isEqual:self.librarySaved[@"chapter"]]&&self.playback.cueIndex==[self.librarySaved[@"cue"] unsignedIntegerValue]&&fabs(self.playback.chapterTime-([self.chapter[@"cues"][0][@"end"] doubleValue]-[self.chapter[@"cues"][0][@"begin"] doubleValue]+0.25))<0.15;
+        self.libraryReport[@"restoredFixturePosition"]=@(restored);
+        self.libraryReport[@"ok"]=@(restored&&[self.libraryReport[@"metadata"] boolValue]&&[self.libraryReport[@"navigation"] boolValue]&&[self.libraryReport[@"originalReopened"] boolValue]);
+        [self.libraryReport writeToFile:RBReportPath(@"native-library-result.plist") atomically:YES];
+        self.status.text=restored?@"Native library test passed":@"Native library restore failed";
+    }
 }
 - (void)verifyStorage {
     NSMutableDictionary *report=[NSMutableDictionary dictionary];

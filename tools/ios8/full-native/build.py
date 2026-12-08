@@ -147,8 +147,14 @@ if r.returncode and "Segmentation fault" in r.stdout:
     r=sp.run(retry,stdout=sp.PIPE,stderr=sp.STDOUT,text=True)
     (build/"link-retry.log").write_text(r.stdout)
     print("Legacy ld64 retry (compilation order):",r.returncode,flush=True)
+if r.returncode and "Segmentation fault" in r.stdout:
+    first_object=link.index(sorted(str(x[0]) for x in results)[0])
+    retry=link[:first_object]+sorted((str(x[0]) for x in results),reverse=True)+link[first_object+len(results):]
+    r=sp.run(retry,stdout=sp.PIPE,stderr=sp.STDOUT,text=True)
+    (build/"link-reverse.log").write_text(r.stdout)
+    print("Legacy ld64 retry (reverse lexical order):",r.returncode,flush=True)
 if r.returncode:print(r.stdout[-10000:]);raise SystemExit("Link failed")
-info={"CFBundleExecutable":"NativeText","CFBundleIdentifier":"local.dev.minstreltext","CFBundleName":"MinstrelText","CFBundleDisplayName":"Minstrel Text","CFBundleVersion":"5","CFBundleShortVersionString":"0.5","CFBundlePackageType":"APPL","MinimumOSVersion":"8.0","UIDeviceFamily":[2],"UIFileSharingEnabled":True,"UIBackgroundModes":["audio"],"UISupportedInterfaceOrientations":["UIInterfaceOrientationPortrait","UIInterfaceOrientationPortraitUpsideDown","UIInterfaceOrientationLandscapeLeft","UIInterfaceOrientationLandscapeRight"]}
+info={"CFBundleExecutable":"NativeText","CFBundleIdentifier":"local.dev.minstreltext","CFBundleName":"MinstrelText","CFBundleDisplayName":"Minstrel Text","CFBundleVersion":"6","CFBundleShortVersionString":"0.6","CFBundlePackageType":"APPL","MinimumOSVersion":"8.0","UIDeviceFamily":[2],"UIFileSharingEnabled":True,"UIBackgroundModes":["audio"],"UISupportedInterfaceOrientations":["UIInterfaceOrientationPortrait","UIInterfaceOrientationPortraitUpsideDown","UIInterfaceOrientationLandscapeLeft","UIInterfaceOrientationLandscapeRight"]}
 (app/"Info.plist").write_bytes(plistlib.dumps(info))
 sp.run([str(a.signer),"-S","-Hsha1",str(app/"NativeText")],check=True)
 ipa=build/"MinstrelText.ipa"

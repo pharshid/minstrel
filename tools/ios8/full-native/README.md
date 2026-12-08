@@ -428,3 +428,148 @@ long-duration playback; general EPUB/SMIL library support and native
 publication navigation; visual fidelity, orientation/font reflow,
 selection and accessibility. Avoid promoting this experiment to the
 primary reader until those requirements are validated.
+
+## Milestone 0.6: prepared decoder handoffs and native local library
+
+The existing audio-clock session now supports one standby AVAudioPlayer.
+A validated prefetched audio file is activated without enumerating the
+cache or rewriting its receipt. Before the current chapter finishes,
+the reader may also retain one prepared next-chapter attributed string.
+It consumes prepared text only when the publication and target chapter
+match. The prefetch and active-resource loaders remain serialized.
+A caller-supplied member limit in RBArchiveService enforces the 64 MiB
+audio slot limit before extraction, not after the temporary file is
+created. Cache storage is still limited to two audio resources.
+
+This optimization is not sample-accurate playback scheduling.
+The boundary-to-play metric is measured with system uptime between
+natural boundary handling and AVAudioPlayer.play returning success.
+It excludes detection latency and does not measure output-device silence.
+
+RBLocalLibrary enumerates regular .epub files directly in shared
+Downloads and app Documents. The reader opens the selected file without
+copying its archive. RBSelectionController provides searchable UIKit
+lists for books and synchronized chapter titles. The selected book is
+remembered only after a successful ordinary open; self-tests use isolated
+positions and do not modify that preference. Each source identity scopes
+its SQLite position. The original Moby-Dick reading-position key is retained
+for migration compatibility. Only one publication cache is retained, so
+switching books rebuilds the cache but does not erase their saved positions.
+
+RBTextAudit now obtains the package title, creator, media-overlay
+associations and spine order from the OPF. It reads chapter-level titles
+from the EPUB navigation document (filename fallback). Publication index
+format 2 includes metadata and navigation. The old format is reparsed
+from verified structure resources. The cache paths/receipt names remain
+unchanged to retain compatibility with the existing diagnostics.
+
+Supported scope: local, trusted, reflowable EPUB 3 with spine-associated
+SMIL documents containing timed text fragments and M4A or MP3 audio.
+MP3 has not yet been device-tested. The reader rejects missing or invalid
+timing/resources, shared overlay associations, fixed-layout metadata,
+encrypted/obfuscated resources, and ordinary text-only EPUBs. Untimed
+spine items are explicitly counted and omitted; fragment-level navigation
+inside a chapter and the NCX fallback are not yet implemented. Local
+XHTML resource checks and DTD restrictions reduce unintended resource
+access, but this is not a security certification of arbitrary EPUBs.
+
+### Physical device evidence
+
+The 0.6 playback-engine build (before the library UI integration)
+passed a 150-second actual background test with Settings in the
+foreground: 150.379 s elapsed, 150.151 s audio advancement, Chapter 1 to 2
+handoff, prepared text and decoder used, 0.179 s handoff processing time,
+20.55 MiB peak process RSS. All playback test audio was muted.
+
+The integrated library build passed the independent two-book fixture test.
+The fixture has a different package directory, title, author, two SMIL
+chapters, two navigation labels and repeated audio source. It uses a small
+audio resource from the supplied local EPUB for testing only; the generator
+does not distribute any source narration. The test discovers both books,
+opens the fixture, selects its second chapter, saves cue 1 at 0.25 s,
+opens the original book, and reopens the fixture at its saved position.
+The fixture EPUB was removed from device Documents after verification.
+The native table UI and actual touchscreen interactions are not separately
+automated by this test.
+
+The integrated immediate-seek transition regression passed all five
+within-chapter boundaries and the Chapter 1 to 2 transition. All audio
+resources were prefetched, but only two within-chapter decoders were
+prepared when the test sought less than half a second before each boundary.
+The observed boundary-to-play processing range was 0.044-0.996 s.
+
+The final build's separate prepared-transition suite waited for the
+standby decoder before seeking near the actual boundary.
+
+| Boundary | Processing time |
+|---|---:|
+| Chapter 1 to 2 | 182.24 ms |
+| Extracts | 44.47 ms |
+| Chapter 77 | 44.88 ms |
+| Chapter 122 | 45.31 ms |
+| Chapter 126 | 43.89 ms |
+| Epilogue | 44.50 ms |
+
+All six transitions used prepared decoders, and the chapter transition
+used prepared text. Peak process RSS: 25.86 MiB. Initial chapter
+preparation: 3.85 s (individual warm-index run with audio extraction).
+Pause/resume and native highlight checks passed. These are not controlled
+acoustic gap measurements. Instant seeks without enough prefetch lead
+time can still wait for extraction/decoder setup.
+
+The final cached index was exported and independently checked against the
+original OPF and SMIL XML: 137 synchronized chapters in exact spine order,
+10,181 exact ordered cue records, 293 exact document-resource SHA-256
+digests. The book has eight untimed spine items, explicitly omitted.
+
+### Reproduce
+
+    python3 tools/ios8/full-native/build.py --build ~/tools/minstrel-ios8-build/audit/full-native/final-v6
+
+Test flags:
+    --verify-native-endurance
+    --verify-native-playback
+    --verify-native-prepared
+    --verify-native-library
+    --verify-native-text
+
+For endurance, bring Settings to the foreground after readyForBackground.
+For the library test, generate the local fixture with
+tests/make-library-fixture.py, copy Minstrel-library-fixture.epub into
+the application's Documents, launch the test, and remove that fixture
+after recording the result. Its position store is isolated.
+The full text test requires the app to be foregrounded at initial launch.
+One attempt timed out when the app was not foregrounded; the report is
+retained separately.
+
+The existing legacy ld64 crash workaround now also permits a deterministic
+reverse lexical object order, preserving unwind data. The final clean
+build succeeded and was tested on the iPad. No production app or original
+book was modified.
+
+Evidence directories under ~/tools/minstrel-ios8-build/audit/full-native/:
+- next-v6: 150-second background test, initial prepared-engine build
+- library-v6: two-book fixture and immediate-seek transition results
+- final-v6: final IPA, prepared transition results and index receipts
+
+Remaining work: sample-accurate audio scheduling/output-gap measurement,
+longer endurance beyond 150 seconds, real interruptions/lock-screen input,
+ordinary EPUB and unsynchronized spine rendering, richer EPUB navigation,
+full visual/accessibility fidelity, and multi-book cache policy.
+
+Final integrated full-book audit (foreground relaunch after the first
+automated launch timed out): 137/137 chapters, 10,181/10,181 verified
+logical-text references, 9,961 raw matches, 219 verified small-caps
+transforms, one verified inline object, zero missing ranges and zero
+unresolved differences. Peak RSS 24.95 MiB; elapsed 332.279 s (not
+a controlled rendering-speed benchmark).
+
+Verified final IPA SHA256:
+    be82031c4727ecc258c95b241aec438665d7843dc6d8522c8eca0abb9a338e38
+
+Independent index verification:
+    python3 tools/ios8/full-native/tests/verify-index.py ORIGINAL.epub AUDIT_DIRECTORY
+
+The earlier native-host/WebView fallback also rebuilt on dev with the
+optional archive member-size limit; its host bridge regression passed.
+That fallback was not reinstalled.

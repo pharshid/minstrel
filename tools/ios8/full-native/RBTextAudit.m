@@ -109,7 +109,12 @@ static NSString *RBLogicalRendered(NSAttributedString *text,NSRange range,BOOL *
 }
 static xmlDocPtr RBXML(NSData *data) {
     if(!data.length||data.length>4*1024*1024)return NULL;
-    return xmlReadMemory(data.bytes,(int)data.length,NULL,NULL,XML_PARSE_NONET|XML_PARSE_NOERROR|XML_PARSE_NOWARNING);
+    xmlDocPtr doc=xmlReadMemory(data.bytes,(int)data.length,NULL,NULL,XML_PARSE_NONET|XML_PARSE_NOERROR|XML_PARSE_NOWARNING);
+    // Allow a plain HTML5 doctype, but not external subsets or DTD entities.
+    if(doc&&(doc->extSubset||(doc->intSubset&&(doc->intSubset->SystemID||doc->intSubset->ExternalID||doc->intSubset->entities||doc->intSubset->pentities)))){
+        xmlFreeDoc(doc);return NULL;
+    }
+    return doc;
 }
 // Source identity changes on ordinary replacement/edit. The cache is not
 // a substitute for authenticating a maliciously modified source archive.
@@ -146,6 +151,10 @@ static NSString *RBDigest(NSString *file,NSUInteger maximum) {
 @interface RBTextAudit ()
 @property(nonatomic,readwrite) NSString *cache;
 @property(nonatomic,readwrite) NSString *bookPath;
+@property(nonatomic,readwrite) NSString *bookTitle;
+@property(nonatomic,readwrite) NSString *author;
+@property(nonatomic,readwrite) NSDictionary *chapterTitles;
+@property(nonatomic,readwrite) NSUInteger omittedSpineCount;
 @property(nonatomic,readwrite) NSString *publicationIdentity;
 @property(nonatomic,readwrite) BOOL structureCacheHit;
 @property(nonatomic,readwrite) BOOL indexCacheHit;
@@ -162,7 +171,9 @@ static NSString *RBDigest(NSString *file,NSUInteger maximum) {
 @end
 @implementation RBTextAudit
 - (BOOL)adoptIndex:(NSDictionary *)index members:(NSSet *)members {
-    if(![index isKindOfClass:[NSDictionary class]])return NO;
+    if(![index isKindOfClass:[NSDictionary class]]||[index[@"format"] integerValue]!=2||
+        ![index[@"title"] isKindOfClass:[NSString class]]||![index[@"author"] isKindOfClass:[NSString class]]||
+        ![index[@"chapterTitles"] isKindOfClass:[NSDictionary class]])return NO;
     NSArray *chapters=index[@"chapters"];NSDictionary *cues=index[@"cues"];
     if(![chapters isKindOfClass:[NSArray class]]||!chapters.count||chapters.count>20000||
         ![cues isKindOfClass:[NSDictionary class]]||chapters.count!=cues.count)return NO;
@@ -178,12 +189,16 @@ static NSString *RBDigest(NSString *file,NSUInteger maximum) {
             NSString *fragment=cue[@"fragment"],*resource=cue[@"audio"];
             NSNumber *begin=cue[@"begin"],*end=cue[@"end"];
             if(![fragment isKindOfClass:[NSString class]]||!fragment.length||
-                !RBSafeCachedMember(resource)||![resource.pathExtension.lowercaseString isEqual:@"m4a"]||
+                !RBSafeCachedMember(resource)||![@[@"m4a",@"mp3"] containsObject:resource.pathExtension.lowercaseString]||
                 ![begin isKindOfClass:[NSNumber class]]||![end isKindOfClass:[NSNumber class]]||
                 !isfinite(begin.doubleValue)||!isfinite(end.doubleValue)||begin.doubleValue<0||end.doubleValue<=begin.doubleValue)return NO;
             [audio addObject:resource];
         }
     }
+    NSDictionary *titles=index[@"chapterTitles"];
+    for(NSString *chapter in chapters)if(![titles[chapter] isKindOfClass:[NSString class]]||![titles[chapter] length])return NO;
+    self.bookTitle=index[@"title"];self.author=index[@"author"];self.chapterTitles=[titles copy];
+    self.omittedSpineCount=[index[@"omitted"] unsignedIntegerValue];
     self.chapterPaths=[chapters copy];self.cuesByChapter=[cues copy];self.audioMembers=audio;
     return YES;
 }
@@ -202,14 +217,16 @@ static NSString *RBDigest(NSString *file,NSUInteger maximum) {
     if(!structure)return;
     NSString *path=[self.cache stringByAppendingPathComponent:@".publication-index-v1.plist"];
     NSString *receiptPath=[self.cache stringByAppendingPathComponent:@".publication-index-receipt-v1.plist"];
-    NSData *data=[NSPropertyListSerialization dataWithPropertyList:@{@"chapters":self.chapterPaths,@"cues":self.cuesByChapter} format:NSPropertyListBinaryFormat_v1_0 options:0 error:nil];
+    NSData *data=[NSPropertyListSerialization dataWithPropertyList:@{@"format":@2,@"chapters":self.chapterPaths,@"cues":self.cuesByChapter,@"title":self.bookTitle,@"author":self.author,@"chapterTitles":self.chapterTitles,@"omitted":@(self.omittedSpineCount)} format:NSPropertyListBinaryFormat_v1_0 options:0 error:nil];
     if(!data||data.length>8*1024*1024||![data writeToFile:path options:NSDataWritingAtomic error:nil])return;
     NSString *digest=RBDigest(path,8*1024*1024);
     if(digest)[@{@"identity":self.publicationIdentity,@"structure":structure,@"digest":digest} writeToFile:receiptPath atomically:YES];
 }
-- (BOOL)prepare:(NSError **)error {
-    // Intentionally scoped to the user's already copied, known Moby-Dick fixture.
-    self.bookPath=@"/var/mobile/Media/Downloads/Moby-Dick (Frank Muller, read-along).epub";
+- (BOOL)prepareBookAtPath:(NSString *)path error:(NSError **)error {
+    // The host selects a local, regular EPUB file. Keep only one publication
+    // cache across book switches, rather than duplicating entire archives.
+    self.bookPath=[path copy];
+    if(!self.bookPath.length||![self.bookPath.pathExtension.lowercaseString isEqual:@"epub"])return RBFail(error,@"Select a local EPUB");
     self.archive=[RBArchiveService new];
     self.cache=[[NSSearchPathForDirectoriesInDomains(NSCachesDirectory,NSUserDomainMask,YES) firstObject] stringByAppendingPathComponent:@"NativeTextPrototype"];
     NSFileManager *fm=[NSFileManager defaultManager];
@@ -252,6 +269,7 @@ static NSString *RBDigest(NSString *file,NSUInteger maximum) {
             return RBFail(error,@"Could not commit structure cache");
     }
     NSSet *memberSet=[NSSet setWithArray:members];
+    if([memberSet containsObject:@"META-INF/encryption.xml"])return RBFail(error,@"Encrypted or obfuscated EPUB resources are not supported");
     NSString *structure=RBDigest(marker,8*1024*1024);
     if(self.structureCacheHit&&[self restoreIndexWithStructure:structure members:memberSet]){
         self.indexCacheHit=YES;return YES;
@@ -265,22 +283,49 @@ static NSString *RBDigest(NSString *file,NSUInteger maximum) {
     if(![memberSet containsObject:opf?:@""])return RBFail(error,@"Missing package document");
     xmlDocPtr package=RBXML([NSData dataWithContentsOfFile:[self.cache stringByAppendingPathComponent:opf]]);
     if(!package)return RBFail(error,@"Invalid package document");
-    NSMutableDictionary *manifest=[NSMutableDictionary dictionary];
+    NSMutableDictionary *manifest=[NSMutableDictionary dictionary],*overlays=[NSMutableDictionary dictionary],*types=[NSMutableDictionary dictionary];
     NSMutableArray *spine=[NSMutableArray array];
+    __block NSString *title=nil,*author=nil,*nav=nil;
+    __block BOOL fixed=NO;
+    NSString *version=RBProperty(xmlDocGetRootElement(package),"version");
+    if(![version hasPrefix:@"3"]){xmlFreeDoc(package);return RBFail(error,@"This reader currently supports synchronized EPUB 3 books");}
     RBWalk(xmlDocGetRootElement(package),^(xmlNodePtr n){
         if(RBIs(n,"item")){
             NSString *identifier=RBProperty(n,"id");
             NSString *path=RBResolve(opf,RBProperty(n,"href"));
-            if(identifier.length&&path.length)manifest[identifier]=path;
+            if(identifier.length&&path.length){
+                manifest[identifier]=path;types[identifier]=RBProperty(n,"media-type")?:@"";
+                NSString *overlay=RBProperty(n,"media-overlay");if(overlay.length)overlays[identifier]=overlay;
+                NSArray *properties=[(RBProperty(n,"properties")?:@"") componentsSeparatedByCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+                if([properties containsObject:@"nav"])nav=path;
+            }
         }
+        if(RBIs(n,"title")&&!title.length)title=RBNorm(RBContent(n));
+        if(RBIs(n,"creator")&&!author.length)author=RBNorm(RBContent(n));
+        if(RBIs(n,"meta")&&[RBProperty(n,"property") isEqual:@"rendition:layout"]&&[RBNorm(RBContent(n)) isEqual:@"pre-paginated"])fixed=YES;
         if(RBIs(n,"itemref")){
+            if([(RBProperty(n,"properties")?:@"") containsString:@"rendition:layout-pre-paginated"])fixed=YES;
             NSString *identifier=RBProperty(n,"idref");
             if(identifier.length)[spine addObject:identifier];
         }
     });
     xmlFreeDoc(package);
+    if(fixed)return RBFail(error,@"Fixed-layout EPUB is not supported");
+    NSMutableDictionary *chapterOverlay=[NSMutableDictionary dictionary];
+    NSMutableArray *orderedOverlays=[NSMutableArray array],*chapters=[NSMutableArray array];
+    NSUInteger omitted=0;
+    for(NSString *identifier in spine){
+        NSString *chapter=manifest[identifier],*overlayID=overlays[identifier],*overlay=overlayID?manifest[overlayID]:nil;
+        if(!overlayID){omitted++;continue;}
+        if(!chapter||!overlay||![memberSet containsObject:chapter]||![memberSet containsObject:overlay]||![types[overlayID] isEqual:@"application/smil+xml"]||chapterOverlay[overlay])
+            return RBFail(error,@"Invalid or shared media-overlay manifest association");
+        chapterOverlay[overlay]=chapter;[orderedOverlays addObject:overlay];[chapters addObject:chapter];
+    }
+    if(!chapters.count)return RBFail(error,@"No supported synchronized chapters. Ordinary text-only EPUBs are not yet supported.");
+    NSSet *archiveMembers=[NSSet setWithArray:[self.archive entriesForArchive:self.bookPath error:error]?:@[]];
+    NSSet *declaredAssets=[NSSet setWithArray:manifest.allValues];
     NSMutableDictionary *cues=[NSMutableDictionary dictionary];
-    for(NSString *member in members)if([member.pathExtension.lowercaseString isEqual:@"smil"]){
+    for(NSString *member in orderedOverlays){
         __block NSString *failure=nil;
         @autoreleasepool {
             xmlDocPtr smil=RBXML([NSData dataWithContentsOfFile:[self.cache stringByAppendingPathComponent:member]]);
@@ -294,11 +339,12 @@ static NSString *RBDigest(NSString *file,NSUInteger maximum) {
                 if(!ref.length||hash.location==NSNotFound){failure=@"SMIL reference has no fragment";return;}
                 NSString *chapter=RBResolve(member,[ref substringToIndex:hash.location]);
                 NSString *fragment=[[ref substringFromIndex:hash.location+1] stringByRemovingPercentEncoding];
-                if(!chapter.length||!fragment.length||![memberSet containsObject:chapter]){failure=@"Unresolvable SMIL text resource";return;}
+                if(!chapter.length||!fragment.length||![chapter isEqual:chapterOverlay[member]]){failure=@"SMIL text must reference its associated spine chapter";return;}
                 NSString *sound=RBResolve(member,RBProperty(audio,"src"));
-                NSNumber *begin=RBClock(RBProperty(audio,"clipBegin"))?:@0;
+                NSString *beginValue=RBProperty(audio,"clipBegin");
+                NSNumber *begin=beginValue?RBClock(beginValue):@0;
                 NSNumber *end=RBClock(RBProperty(audio,"clipEnd"));
-                if(audio&&(!sound||!end||[end doubleValue]<[begin doubleValue])){failure=@"Unsupported clip boundaries";return;}
+                if(!audio||!sound||![archiveMembers containsObject:sound]||![declaredAssets containsObject:sound]||!begin||!end||[end doubleValue]<=[begin doubleValue]){failure=@"Unsupported or invalid timed audio reference";return;}
                 xmlChar *role=xmlGetNsProp(n,(const xmlChar *)"type",(const xmlChar *)"http://www.idpf.org/2007/ops");
                 NSDictionary *cue=@{@"fragment":fragment,@"audio":sound?:@"",@"begin":begin,@"end":end?:@0,@"role":RBString(role)?:@""};
                 if(role)xmlFree(role);
@@ -310,13 +356,30 @@ static NSString *RBDigest(NSString *file,NSUInteger maximum) {
         }
         if(failure)return RBFail(error,[NSString stringWithFormat:@"%@: %@",member,failure]);
     }
-    NSMutableArray *chapters=[NSMutableArray array];
-    for(NSString *identifier in spine){
-        NSString *path=manifest[identifier];
-        if(path&&cues[path]&&![chapters containsObject:path])[chapters addObject:path];
+    if(chapters.count!=cues.count)return RBFail(error,@"A synchronized spine chapter is missing its timeline");
+    NSMutableDictionary *titles=[NSMutableDictionary dictionary];
+    if(nav&&[memberSet containsObject:nav]){
+        xmlDocPtr toc=RBXML([NSData dataWithContentsOfFile:[self.cache stringByAppendingPathComponent:nav]]);
+        if(toc){
+            RBWalk(xmlDocGetRootElement(toc),^(xmlNodePtr n){
+                if(!RBIs(n,"nav"))return;
+                xmlChar *raw=xmlGetNsProp(n,(const xmlChar *)"type",(const xmlChar *)"http://www.idpf.org/2007/ops");
+                NSString *role=RBString(raw);if(raw)xmlFree(raw);
+                if(![(role?:@"") containsString:@"toc"])return;
+                RBWalk(n->children,^(xmlNodePtr link){
+                    if(!RBIs(link,"a"))return;
+                    NSString *ref=RBProperty(link,"href");
+                    NSString *target=RBResolve(nav,[[ref componentsSeparatedByString:@"#"] firstObject]);
+                    NSString *label=RBNorm(RBContent(link));
+                    if(target&&cues[target]&&label.length&&!titles[target])titles[target]=label;
+                });
+            });
+            xmlFreeDoc(toc);
+        }
     }
-    if(chapters.count!=cues.count)return RBFail(error,@"A synchronized chapter is missing from the package spine");
-    if(![self adoptIndex:@{@"chapters":chapters,@"cues":cues} members:memberSet])return RBFail(error,@"Invalid or unsupported publication timeline");
+    for(NSString *chapter in chapters)if(!titles[chapter])titles[chapter]=chapter.lastPathComponent.stringByDeletingPathExtension;
+    NSDictionary *index=@{@"format":@2,@"chapters":chapters,@"cues":cues,@"title":title.length?title:self.bookPath.lastPathComponent.stringByDeletingPathExtension,@"author":author?:@"",@"chapterTitles":titles,@"omitted":@(omitted)};
+    if(![self adoptIndex:index members:memberSet])return RBFail(error,@"Invalid or unsupported publication timeline");
     [self commitIndexWithStructure:structure];
     return YES;
 }
@@ -328,6 +391,17 @@ static NSString *RBDigest(NSString *file,NSUInteger maximum) {
     for(NSDictionary *cue in cues)[wanted addObject:cue[@"fragment"]];
     xmlDocPtr document=RBXML([NSData dataWithContentsOfFile:path]);
     if(!document){RBFail(error,@"Invalid XHTML");return nil;}
+    __block BOOL unsupported=NO;
+    RBWalk(xmlDocGetRootElement(document),^(xmlNodePtr n){
+        if(RBIs(n,"script")||RBIs(n,"iframe")||RBIs(n,"base")||RBIs(n,"object")||RBIs(n,"embed")||RBIs(n,"video")||RBIs(n,"audio"))unsupported=YES;
+        NSString *ref=RBIs(n,"link")?RBProperty(n,"href"):(RBIs(n,"img")?RBProperty(n,"src"):nil);
+        if(ref.length){
+            NSString *local=RBResolve(chapter,ref);
+            NSString *resource=local?[self.cache stringByAppendingPathComponent:local]:nil;
+            if(!local||!RBSafeCachedMember(local)||![[NSFileManager defaultManager] isReadableFileAtPath:resource])unsupported=YES;
+        }
+    });
+    if(unsupported){xmlFreeDoc(document);RBFail(error,@"Unsupported active content or non-local resource");return nil;}
     NSMutableDictionary *expected=[NSMutableDictionary dictionary],*semantic=[NSMutableDictionary dictionary];
     // Unique per-element marker keys keep parent/child IDs separate through DTCoreText.
     __block NSUInteger sequence=0;
@@ -431,7 +505,7 @@ static const NSUInteger RBAudioSlotLimit=64*1024*1024;
 - (BOOL)pruneAudioKeeping:(NSSet *)keep error:(NSError **)error {
     NSFileManager *fm=[NSFileManager defaultManager];NSMutableArray *stale=[NSMutableArray array];
     for(NSString *entry in [fm enumeratorAtPath:self.cache])
-        if(RBSafeCachedMember(entry)&&[entry.pathExtension.lowercaseString isEqual:@"m4a"]&&![keep containsObject:entry])[stale addObject:entry];
+        if(RBSafeCachedMember(entry)&&[@[@"m4a",@"mp3"] containsObject:entry.pathExtension.lowercaseString]&&![keep containsObject:entry])[stale addObject:entry];
     for(NSString *entry in stale)if(![fm removeItemAtPath:[self.cache stringByAppendingPathComponent:entry] error:error])return NO;
     for(NSString *entry in [self.audioReceipts.allKeys copy])if(![keep containsObject:entry]){
         [self.audioReceipts removeObjectForKey:entry];[self.verifiedAudio removeObject:entry];
@@ -450,7 +524,7 @@ static const NSUInteger RBAudioSlotLimit=64*1024*1024;
         if(digest&&[digest isEqual:self.audioReceipts[member]]){[self.verifiedAudio addObject:member];return path;}
         [self.audioReceipts removeObjectForKey:member];[self.verifiedAudio removeObject:member];
     }
-    if(![self.archive extractArchive:self.bookPath intoFolder:self.cache mode:@"selected" options:@{@"entries":@[member]} error:error])return nil;
+    if(![self.archive extractArchive:self.bookPath intoFolder:self.cache mode:@"selected" options:@{@"entries":@[member],@"maximumMemberBytes":@(RBAudioSlotLimit)} error:error])return nil;
     NSString *digest=RBDigest(path,RBAudioSlotLimit);
     if(!digest||![self.publicationIdentity isEqual:RBIdentity(self.bookPath)]){
         [fm removeItemAtPath:path error:nil];RBFail(error,@"Audio resource exceeds slot budget or failed validation");return nil;
@@ -463,6 +537,13 @@ static const NSUInteger RBAudioSlotLimit=64*1024*1024;
 - (NSString *)extractAudio:(NSString *)member error:(NSError **)error {
     if(![self.audioMembers containsObject:member]||!RBSafeCachedMember(member)){RBFail(error,@"Unknown audio resource");return nil;}
     [self loadAudioReceipts];
+    NSString *cachedPath=[self.cache stringByAppendingPathComponent:member];
+    // The serial worker already verified this slot during prefetch. Its
+    // activation need not enumerate the cache or rewrite the receipt.
+    if([self.prefetchedMember isEqual:member]&&[self.verifiedAudio containsObject:member]&&self.audioReceipts[member]&&[self.publicationIdentity isEqual:RBIdentity(self.bookPath)]&&[[NSFileManager defaultManager] fileExistsAtPath:cachedPath]){
+        self.audioCacheHit=YES;self.audioPrefetchHit=YES;self.activeAudio=cachedPath;self.prefetchedMember=nil;
+        return cachedPath;
+    }
     NSString *previous=self.activeAudio;
     NSMutableSet *keep=[NSMutableSet setWithObject:member];
     if(previous){

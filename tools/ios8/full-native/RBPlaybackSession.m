@@ -12,6 +12,12 @@ static NSError *RBPlaybackError(NSString *text) {
 @property(nonatomic,strong) NSArray *chapterStarts;
 @property(nonatomic,readwrite) double chapterDuration;
 @property(nonatomic,strong) AVAudioPlayer *player;
+@property(nonatomic,strong) AVAudioPlayer *preparedPlayer;
+@property(nonatomic,copy) NSString *preparedResource;
+@property(nonatomic,copy) NSString *preparedPath;
+@property(nonatomic) double boundaryStart;
+@property(nonatomic,readwrite) double lastHandoffSeconds;
+@property(nonatomic,readwrite) BOOL lastHandoffPrepared;
 @property(nonatomic,strong) NSTimer *clock;
 @property(nonatomic) NSUInteger generation;
 @property(nonatomic) BOOL wantsPlayback;
@@ -49,6 +55,25 @@ static NSError *RBPlaybackError(NSString *text) {
     }
     [self seekToCue:lo offset:target-[self.chapterStarts[lo] doubleValue] autoplay:self.state==RBPlaybackPlaying];
 }
+- (void)discardPreparation {
+    [self.preparedPlayer stop];self.preparedPlayer=nil;self.preparedResource=nil;self.preparedPath=nil;
+    self.boundaryStart=0;
+}
+- (BOOL)hasPreparedResource:(NSString *)resource {
+    return self.preparedPlayer&&[self.preparedResource isEqual:resource];
+}
+- (BOOL)prepareResource:(NSString *)resource path:(NSString *)path {
+    if(!resource.length||!path.length||[resource isEqual:self.resource])return NO;
+    if([resource isEqual:self.preparedResource]&&[path isEqual:self.preparedPath]&&self.preparedPlayer)return YES;
+    // Maintain one standby decoder. Preparation is never allowed to start audio.
+    [self.preparedPlayer stop];self.preparedPlayer=nil;self.preparedResource=nil;self.preparedPath=nil;
+    NSError *error=nil;
+    AVAudioPlayer *player=[[AVAudioPlayer alloc] initWithContentsOfURL:[NSURL fileURLWithPath:path] error:&error];
+    if(!player||![player prepareToPlay])return NO;
+    player.volume=self.muted?0:1;
+    self.preparedPlayer=player;self.preparedResource=resource;self.preparedPath=path;
+    return YES;
+}
 - (void)setMuted:(BOOL)muted { _muted=muted; self.player.volume=muted?0:1; }
 - (void)updateState:(RBPlaybackState)state {
     if(_state==state)return;
@@ -64,7 +89,7 @@ static NSError *RBPlaybackError(NSString *text) {
 - (void)fail:(NSError *)error {
     self.generation++;self.wantsPlayback=NO;self.resumeAfterInterruption=NO;[self stopClock];
     [self.player stop];self.player.delegate=nil;self.player=nil;
-    [self updateState:RBPlaybackFailed];
+    [self discardPreparation];[self updateState:RBPlaybackFailed];
     if(self.failed)self.failed(error?:RBPlaybackError(@"Playback failed"));
 }
 - (void)stop {
@@ -102,6 +127,10 @@ static NSError *RBPlaybackError(NSString *text) {
         if(![session setCategory:AVAudioSessionCategoryPlayback error:&error]||![session setActive:YES error:&error]||![self.player play]){
             [self fail:error?:RBPlaybackError(@"Audio could not start")];return;
         }
+        if(self.boundaryStart>0){
+            self.lastHandoffSeconds=[NSProcessInfo processInfo].systemUptime-self.boundaryStart;
+            self.boundaryStart=0;
+        }
         [self updateState:RBPlaybackPlaying];[self startClock];
     }else{
         [self.player pause];[self stopClock];[self updateState:RBPlaybackPaused];
@@ -114,6 +143,7 @@ static NSError *RBPlaybackError(NSString *text) {
     double begin=[cue[@"begin"] doubleValue],end=[cue[@"end"] doubleValue];
     double target=begin+MAX(0,MIN(offset,MAX(0,end-begin-0.01)));
     self.wantsPlayback=autoplay;[self stopClock];
+    if(!autoplay)self.boundaryStart=0;
     if(self.player&&[self.resource isEqual:member]){
         [self.player pause];
         if(target>=self.player.duration+0.2){[self fail:RBPlaybackError(@"Clip begins beyond its audio file")];return;}
@@ -130,14 +160,19 @@ static NSError *RBPlaybackError(NSString *text) {
         if(!s||token!=s.generation)return;
         if(!path){[s fail:error?:RBPlaybackError(@"Missing audio resource")];return;}
         NSError *problem=nil;
-        AVAudioPlayer *player=[[AVAudioPlayer alloc] initWithContentsOfURL:[NSURL fileURLWithPath:path] error:&problem];
+        BOOL prepared=s.preparedPlayer&&[s.preparedResource isEqual:member]&&[s.preparedPath isEqual:path];
+        AVAudioPlayer *player=prepared?s.preparedPlayer:[[AVAudioPlayer alloc] initWithContentsOfURL:[NSURL fileURLWithPath:path] error:&problem];
+        if(!prepared)[s.preparedPlayer stop];
+        s.preparedPlayer=nil;s.preparedResource=nil;s.preparedPath=nil;
+        if(s.boundaryStart>0)s.lastHandoffPrepared=prepared;
         if(!player||target>=player.duration+0.2){
             [s fail:problem?:RBPlaybackError(@"Clip begins beyond its audio file")];return;
         }
         s.player=player;player.delegate=s;player.volume=s.muted?0:1;
         s.resource=member;s.cueIndex=index;
         player.currentTime=MIN(target,MAX(0,player.duration-0.01));
-        [player prepareToPlay];[s announceCue];[s startOrPause];
+        if(!prepared)[player prepareToPlay];
+        [s announceCue];[s startOrPause];
     });
 }
 - (void)play {
@@ -146,7 +181,7 @@ static NSError *RBPlaybackError(NSString *text) {
     if(self.state==RBPlaybackPaused&&self.player)[self startOrPause];
 }
 - (void)pause {
-    self.wantsPlayback=NO;self.resumeAfterInterruption=NO;
+    self.wantsPlayback=NO;self.resumeAfterInterruption=NO;self.boundaryStart=0;
     if(self.state==RBPlaybackPlaying){
         [self.player pause];[self stopClock];[self updateState:RBPlaybackPaused];
     }
@@ -155,7 +190,10 @@ static NSError *RBPlaybackError(NSString *text) {
     BOOL advance=self.wantsPlayback;
     [self stopClock];[self.player pause];self.wantsPlayback=NO;
     [self updateState:RBPlaybackFinished];
-    if(advance&&self.chapterFinished)self.chapterFinished();
+    if(advance&&self.chapterFinished){
+        self.boundaryStart=[NSProcessInfo processInfo].systemUptime;self.lastHandoffPrepared=NO;
+        self.chapterFinished();
+    }
 }
 - (void)advanceAtTime:(double)time {
     // Follow spine/SMIL order. A clock reset belongs to a new resource, not
@@ -169,6 +207,7 @@ static NSError *RBPlaybackError(NSString *text) {
         NSDictionary *following=self.cues[next];
         double begin=[following[@"begin"] doubleValue];
         if(![following[@"audio"] isEqual:self.resource]||fabs(begin-end)>0.015){
+            self.boundaryStart=[NSProcessInfo processInfo].systemUptime;self.lastHandoffPrepared=NO;
             [self seekToCue:next offset:0 autoplay:self.wantsPlayback];return;
         }
         self.cueIndex=next;[self announceCue];

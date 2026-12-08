@@ -190,9 +190,16 @@ static BOOL RBSafeDirectory(NSString *path,NSError **error) {
         if(![self indexArchive:file identity:identity error:error])return nil;
         NSArray *selected=[self selectMode:mode options:options error:error];
         if(!selected)return nil;
-        uint64_t total=0;
+        uint64_t total=0,memberLimit=RBMaxMemberBytes;
+        NSNumber *limit=options[@"maximumMemberBytes"];
+        if(limit){
+            if(![limit isKindOfClass:[NSNumber class]]||limit.doubleValue<=0||limit.doubleValue>RBMaxMemberBytes){
+                RBArchiveFail(error,@"Invalid member limit");return nil;
+            }
+            memberLimit=limit.unsignedLongLongValue;
+        }
         for(RBArchiveMember *m in selected){
-            if(m.size>RBMaxMemberBytes||total>RBMaxBatchBytes-m.size){RBArchiveFail(error,@"Extraction exceeds bounded cache limits");return nil;}
+            if(m.size>memberLimit||total>RBMaxBatchBytes-m.size){RBArchiveFail(error,@"Extraction exceeds bounded cache limits");return nil;}
             total+=m.size;
         }
         NSFileManager *fm=[NSFileManager defaultManager];
