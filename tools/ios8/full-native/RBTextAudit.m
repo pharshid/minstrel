@@ -1,5 +1,7 @@
 #import "RBTextAudit.h"
 #import "RBArchiveService.h"
+#import "RBNativeImage.h"
+#import <UIKit/UIKit.h>
 #import <libxml/parser.h>
 #import <libxml/tree.h>
 #import <CommonCrypto/CommonDigest.h>
@@ -161,6 +163,100 @@ static NSString *RBDigest(NSString *file,NSUInteger maximum) {
     NSMutableString *hex=[NSMutableString stringWithCapacity:2*sizeof(digest)];
     for(NSUInteger i=0;i<sizeof(digest);i++)[hex appendFormat:@"%02x",digest[i]];
     return hex;
+}
+// Reading presentation metadata is independent of SMIL cue indexing.
+static CGFloat RBRenderNumber(NSDictionary *options,NSString *key,CGFloat fallback,CGFloat minimum,CGFloat maximum){
+    id value=options[key];double number=[value respondsToSelector:@selector(doubleValue)]?[value doubleValue]:fallback;
+    return isfinite(number)?MAX(minimum,MIN(maximum,number)):fallback;
+}
+static void RBAppendReadable(xmlNodePtr node,NSMutableString *text){
+    if(text.length>200000)return;
+    for(xmlNodePtr child=node?node->children:NULL;child;child=child->next){
+        if(child->type==XML_TEXT_NODE||child->type==XML_CDATA_SECTION_NODE)[text appendString:RBString(child->content)?:@""];
+        else if(child->type==XML_ELEMENT_NODE){
+            if(RBIs(child,"script")||RBIs(child,"style"))continue;
+            if(RBIs(child,"br")){[text appendString:@"\n"];continue;}
+            if(RBIs(child,"img")){NSString *alt=RBProperty(child,"alt");if(alt.length)[text appendFormat:@" [%@] ",alt];continue;}
+            BOOL block=RBIs(child,"p")||RBIs(child,"div")||RBIs(child,"li")||RBIs(child,"section")||RBIs(child,"aside")||RBIs(child,"tr")||RBIs(child,"h1")||RBIs(child,"h2")||RBIs(child,"h3")||RBIs(child,"h4")||RBIs(child,"blockquote");
+            if(block&&text.length&&![text hasSuffix:@"\n"])[text appendString:@"\n"];
+            RBAppendReadable(child,text);
+            if(block&&![text hasSuffix:@"\n"])[text appendString:@"\n"];
+            else if(RBIs(child,"td")||RBIs(child,"th"))[text appendString:@"\t"];
+        }
+        if(text.length>200000)break;
+    }
+}
+static NSString *RBReadableChecked(xmlNodePtr node,BOOL *truncated){
+    NSMutableString *text=[NSMutableString string];RBAppendReadable(node,text);
+    // Normalization can discard the whitespace that crossed the extraction
+    // budget. Preserve that evidence before constructing the display string.
+    if(truncated)*truncated=text.length>200000;
+    NSMutableArray *lines=[NSMutableArray array];
+    for(NSString *line in [text componentsSeparatedByCharactersInSet:[NSCharacterSet newlineCharacterSet]]){NSString *clean=RBNorm(line);if(clean.length)[lines addObject:clean];}
+    return [lines componentsJoinedByString:@"\n\n"];
+}
+static NSString *RBEPUBTypes(xmlNodePtr node){xmlChar *raw=xmlGetNsProp(node,(const xmlChar *)"type",(const xmlChar *)"http://www.idpf.org/2007/ops");NSString *types=RBString(raw);if(raw)xmlFree(raw);return types?:@"";}
+static NSDictionary *RBLinkMetadata(xmlNodePtr node,NSString *chapter,NSString *cache){
+    NSString *href=RBProperty(node,"href");if(!href.length||href.length>8192)return nil;
+    NSString *title=RBNorm(RBContent(node));if(!title.length)title=RBProperty(node,"aria-label")?:RBProperty(node,"title")?:href;
+    NSArray *types=[RBEPUBTypes(node) componentsSeparatedByCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+    BOOL note=[types containsObject:@"noteref"]||[RBProperty(node,"role") isEqual:@"doc-noteref"];
+    NSURL *absolute=[NSURL URLWithString:href relativeToURL:[NSURL fileURLWithPath:[cache stringByAppendingPathComponent:chapter]]];
+    if([href rangeOfString:@":"].location!=NSNotFound||[href hasPrefix:@"//"]){
+        NSString *scheme=absolute.scheme.lowercaseString;if(![@[@"http",@"https",@"mailto"] containsObject:scheme])return nil;
+        return @{@"href":href,@"url":absolute.absoluteURL.absoluteString?:href,@"title":title,@"chapter":@"",@"fragment":@"",@"footnote":@NO,@"external":@YES};
+    }
+    NSArray *parts=[href componentsSeparatedByString:@"#"];if(parts.count>2||[parts[0] containsString:@"?"])return nil;
+    NSString *member=[parts[0] length]?RBResolve(chapter,parts[0]):chapter;
+    NSString *fragment=parts.count>1?[parts[1] stringByRemovingPercentEncoding]:@"";
+    if(!member||!fragment||fragment.length>4096||!RBSafeCachedMember(member)||![@[@"xhtml",@"html"] containsObject:member.pathExtension.lowercaseString])return nil;
+    NSString *local=[cache stringByAppendingPathComponent:member];if(![[NSFileManager defaultManager] isReadableFileAtPath:local])return nil;
+    NSURLComponents *url=[NSURLComponents componentsWithURL:[NSURL fileURLWithPath:local] resolvingAgainstBaseURL:NO];if(fragment.length)url.fragment=fragment;
+    return @{@"href":href,@"url":url.URL.absoluteString,@"title":title,@"chapter":member,@"fragment":fragment,@"footnote":@(note),@"external":@NO};
+}
+static void RBTableRows(xmlNodePtr node,NSMutableArray *rows){
+    for(xmlNodePtr child=node?node->children:NULL;child;child=child->next){if(RBIs(child,"table"))continue;if(RBIs(child,"tr")){if(rows.count<501)[rows addObject:[NSValue valueWithPointer:child]];}else if(child->type==XML_ELEMENT_NODE)RBTableRows(child,rows);}
+}
+static NSDictionary *RBTableMetadata(xmlNodePtr table,NSUInteger ordinal){
+    BOOL captionTruncated=NO;
+    NSString *caption=RBReadableChecked(RBChild(table,"caption"),&captionTruncated);if(!caption.length)caption=[NSString stringWithFormat:@"Table %lu",(unsigned long)ordinal];
+    NSMutableArray *nodes=[NSMutableArray array],*rows=[NSMutableArray array],*headers=[NSMutableArray array],*remaining=[NSMutableArray array],*spanning=[NSMutableArray array];RBTableRows(table,nodes);
+    for(NSUInteger i=0;i<32;i++){[remaining addObject:@0];[spanning addObject:@""];}
+    BOOL mergedCells=NO,truncated=NO;NSUInteger totalCharacters=0;
+    for(NSValue *rowValue in [nodes subarrayWithRange:NSMakeRange(0,MIN(nodes.count,(NSUInteger)500))]){xmlNodePtr row=rowValue.pointerValue;NSMutableArray *values=[NSMutableArray array],*occupied=[NSMutableArray array];BOOL allHeaders=YES,anyCell=NO;NSUInteger last=0;
+        for(NSUInteger c=0;c<32;c++){NSInteger count=[remaining[c] integerValue];[values addObject:count>0?spanning[c]:@""];[occupied addObject:@(count>0)];if(count>0){remaining[c]=@(count-1);last=c+1;}}
+        NSUInteger column=0;
+        for(xmlNodePtr cell=row->children;cell;cell=cell->next){if(!RBIs(cell,"td")&&!RBIs(cell,"th"))continue;anyCell=YES;if(RBIs(cell,"td"))allHeaders=NO;
+            while(column<32&&[occupied[column] boolValue])column++;if(column>=32){truncated=YES;break;}
+            BOOL cellTruncated=NO;
+            NSString *text=RBReadableChecked(cell,&cellTruncated);totalCharacters+=text.length;
+            if(cellTruncated||totalCharacters>200000){truncated=YES;break;}
+            NSUInteger cols=MAX(1,MIN(32,[RBProperty(cell,"colspan") integerValue])),spanRows=MAX(1,MIN(500,[RBProperty(cell,"rowspan") integerValue]));if(cols>1||spanRows>1)mergedCells=YES;
+            if(column+cols>32){cols=32-column;truncated=YES;}
+            for(NSUInteger c=column;c<column+cols;c++){if([occupied[c] boolValue]){truncated=YES;continue;}values[c]=text;occupied[c]=@YES;if(spanRows>1){remaining[c]=@(spanRows-1);spanning[c]=text;}}
+            column+=cols;last=MAX(last,column);
+        }
+        if(!anyCell&&last==0)continue;NSArray *trim=[values subarrayWithRange:NSMakeRange(0,last)];
+        if(!headers.count&&!rows.count&&allHeaders)[headers addObjectsFromArray:trim];else [rows addObject:trim];
+        if(truncated)break;
+    }
+    return @{@"title":caption,@"headers":headers,@"rows":rows,@"complex":@(mergedCells),@"truncated":@(truncated||captionTruncated||nodes.count>500),@"readingOrder":@"row-major; merged values repeated across occupied cells"};
+}
+static NSString *RBSelectableText(NSAttributedString *text){
+    NSMutableString *result=[text.string mutableCopy];[text enumerateAttribute:@"RBSourceSmallCaps" inRange:NSMakeRange(0,text.length) options:0 usingBlock:^(NSDictionary *marker,NSRange range,BOOL *stop){NSString *source=marker[@"source"];if(source.length==range.length&&[[source uppercaseString] isEqual:[text.string substringWithRange:range]])[result replaceCharactersInRange:range withString:source];}];return result;
+}
+static NSAttributedString *RBReaderTypography(NSAttributedString *source,NSDictionary *options){
+    if(!options.count)return source;NSMutableAttributedString *text=[source mutableCopy];NSString *family=options[@"fontFamily"],*theme=options[@"theme"];
+    if(![@[@"Georgia",@"Palatino",@"Helvetica"] containsObject:family])family=nil;
+    CGFloat spacing=RBRenderNumber(options,@"lineHeightMultiple",1,1,1.8);BOOL adjustSpacing=options[@"lineHeightMultiple"]!=nil;
+    BOOL night=[theme isEqual:@"night"],sepia=[theme isEqual:@"sepia"],day=[theme isEqual:@"day"];
+    UIColor *foreground=night?[UIColor colorWithWhite:.91 alpha:1]:(sepia?[UIColor colorWithRed:.20 green:.16 blue:.12 alpha:1]:[UIColor colorWithWhite:.10 alpha:1]);
+    UIColor *link=night?[UIColor colorWithRed:.47 green:.75 blue:1 alpha:1]:[UIColor colorWithRed:.05 green:.29 blue:.56 alpha:1];
+    [source enumerateAttributesInRange:NSMakeRange(0,source.length) options:0 usingBlock:^(NSDictionary *attributes,NSRange range,BOOL *stop){
+        UIFont *font=attributes[NSFontAttributeName];if(family&&[font isKindOfClass:[UIFont class]]){UIFontDescriptor *descriptor=[font.fontDescriptor fontDescriptorWithFamily:family];descriptor=[descriptor fontDescriptorWithSymbolicTraits:font.fontDescriptor.symbolicTraits]?:descriptor;UIFont *replacement=[UIFont fontWithDescriptor:descriptor size:font.pointSize];if(replacement)[text addAttribute:NSFontAttributeName value:replacement range:range];}
+        if(adjustSpacing){NSParagraphStyle *paragraph=attributes[NSParagraphStyleAttributeName];NSMutableParagraphStyle *style=paragraph?[paragraph mutableCopy]:[NSMutableParagraphStyle new];style.lineHeightMultiple=attributes[NSAttachmentAttributeName]?1:spacing;style.minimumLineHeight=0;style.maximumLineHeight=0;[text addAttribute:NSParagraphStyleAttributeName value:style range:range];}
+        if(night||sepia||day){[text addAttribute:NSForegroundColorAttributeName value:attributes[DTLinkAttribute]?link:foreground range:range];[text removeAttribute:NSBackgroundColorAttributeName range:range];}
+    }];return text;
 }
 @interface RBTextAudit ()
 @property(nonatomic,readwrite) NSString *cache;
@@ -456,7 +552,25 @@ static NSString *RBDigest(NSString *file,NSUInteger maximum) {
     [self commitIndexWithStructure:structure];
     return YES;
 }
+- (NSDictionary *)footnoteForChapter:(NSString *)chapter fragment:(NSString *)fragment error:(NSError **)error {
+    if(!RBSafeCachedMember(chapter)||![@[@"xhtml",@"html"] containsObject:chapter.pathExtension.lowercaseString]||!fragment.length||fragment.length>4096){RBFail(error,@"This is not a local note target");return nil;}
+    xmlDocPtr document=RBXML([NSData dataWithContentsOfFile:[self.cache stringByAppendingPathComponent:chapter]]);if(!document){RBFail(error,@"The note document is unavailable");return nil;}
+    __block xmlNodePtr match=NULL;__block NSUInteger matches=0;
+    RBWalk(xmlDocGetRootElement(document),^(xmlNodePtr node){if([RBProperty(node,"id") isEqual:fragment]){match=node;matches++;}});
+    if(matches!=1){xmlFreeDoc(document);RBFail(error,matches?@"The note target is ambiguous":@"The note target was not found");return nil;}
+    BOOL textTruncated=NO;
+    NSString *text=RBReadableChecked(match,&textTruncated),*title=RBProperty(match,"aria-label")?:RBProperty(match,"title");
+    if(textTruncated||text.length>200000){xmlFreeDoc(document);RBFail(error,@"This note is too long for the popup; open its section instead");return nil;}
+    if(!title.length){xmlNodePtr heading=RBChild(match,"h1")?:RBChild(match,"h2")?:RBChild(match,"h3");title=heading?RBNorm(RBContent(heading)):@"Footnote";}
+    NSDictionary *note=text.length?@{@"title":title,@"text":text,@"chapter":chapter,@"fragment":fragment}:nil;xmlFreeDoc(document);
+    if(!note)RBFail(error,@"This note contains no readable text");return note;
+}
 - (NSDictionary *)renderChapter:(NSString *)chapter error:(NSError **)error {
+    NSDictionary *presentation=[self.renderOptions copy]?:@{};
+    CGFloat fontSize=RBRenderNumber(presentation,@"fontSize",23,16,36),spacing=RBRenderNumber(presentation,@"lineHeightMultiple",1,1,1.8);
+    CGSize imageMaximum=CGSizeMake(RBRenderNumber(presentation,@"maximumImageWidth",640,24,1024),RBRenderNumber(presentation,@"maximumImageHeight",480,24,1024));
+    NSString *family=[@[@"Georgia",@"Palatino",@"Helvetica"] containsObject:presentation[@"fontFamily"]]?presentation[@"fontFamily"]:@"Georgia";
+    NSMutableArray *links=[NSMutableArray array],*images=[NSMutableArray array],*tables=[NSMutableArray array],*contentWarnings=[NSMutableArray array];
     NSString *path=[self.cache stringByAppendingPathComponent:chapter];
     NSArray *cues=self.cuesByChapter[chapter];
     if(!cues){RBFail(error,@"Unknown publication chapter");return nil;}
@@ -466,8 +580,11 @@ static NSString *RBDigest(NSString *file,NSUInteger maximum) {
         if([entry[@"chapter"] isEqual:chapter]&&[entry[@"fragment"] length])[wanted addObject:entry[@"fragment"]];
     xmlDocPtr document=RBXML([NSData dataWithContentsOfFile:path]);
     if(!document){RBFail(error,@"Invalid XHTML");return nil;}
-    __block BOOL unsupported=NO;
+    __block BOOL unsupported=NO;__block NSUInteger imagePixels=0;
     RBWalk(xmlDocGetRootElement(document),^(xmlNodePtr n){
+        // Reserved marker attributes always come from this renderer.
+        for(xmlAttrPtr attr=n->properties;attr;){xmlAttrPtr next=attr->next;if([RBString(attr->name) hasPrefix:@"data-rb-"])xmlRemoveProp(attr);attr=next;}
+        NSString *identifier=RBProperty(n,"id");if(identifier.length){if(identifier.length>4096||wanted.count>=50000)unsupported=YES;else [wanted addObject:identifier];}
         if(RBIs(n,"script")||RBIs(n,"iframe")||RBIs(n,"base")||RBIs(n,"object")||RBIs(n,"embed")||RBIs(n,"video")||RBIs(n,"audio"))unsupported=YES;
         NSString *ref=RBIs(n,"link")?RBProperty(n,"href"):(RBIs(n,"img")?RBProperty(n,"src"):nil);
         if(ref.length){
@@ -475,8 +592,30 @@ static NSString *RBDigest(NSString *file,NSUInteger maximum) {
             NSString *resource=local?[self.cache stringByAppendingPathComponent:local]:nil;
             if(!local||!RBSafeCachedMember(local)||![[NSFileManager defaultManager] isReadableFileAtPath:resource])unsupported=YES;
         }
+        if(RBIs(n,"a")&&RBProperty(n,"href")){
+            NSDictionary *link=RBLinkMetadata(n,chapter,self.cache);
+            if(link&&links.count<5000){NSString *index=[NSString stringWithFormat:@"%lu",(unsigned long)links.count];xmlSetProp(n,(const xmlChar *)"data-rb-link-index",(const xmlChar *)index.UTF8String);[links addObject:[link mutableCopy]];}
+            else xmlUnsetProp(n,(const xmlChar *)"href");
+        }
+        if(RBIs(n,"table")&&tables.count<64){NSString *index=[NSString stringWithFormat:@"%lu",(unsigned long)tables.count];xmlSetProp(n,(const xmlChar *)"data-rb-table-index",(const xmlChar *)index.UTF8String);[tables addObject:[RBTableMetadata(n,tables.count+1) mutableCopy]];}
+        if(RBIs(n,"tr")){NSString *style=[(RBProperty(n,"style")?:@"") stringByAppendingString:@";display:block;"];xmlSetProp(n,(const xmlChar *)"style",(const xmlChar *)style.UTF8String);}
+        if(RBIs(n,"img")){
+            NSString *source=RBResolve(chapter,RBProperty(n,"src")),*local=source?[self.cache stringByAppendingPathComponent:source]:nil;
+            NSError *imageError=nil;NSDictionary *preview=nil;
+            if(images.count<24&&imagePixels<2*1024*1024&&local&&!unsupported)preview=[RBNativeImage previewForPath:local maximumSize:imageMaximum error:&imageError];
+            else preview=[RBNativeImage placeholderWithMaximumSize:CGSizeMake(160,80) reason:@"Chapter image preview budget reached"];
+            imagePixels+=[preview[@"width"] unsignedIntegerValue]*[preview[@"height"] unsignedIntegerValue];
+            NSMutableDictionary *image=[preview mutableCopy];image[@"source"]=source?:@"";image[@"alt"]=RBProperty(n,"alt")?:RBProperty(n,"aria-label")?:source.lastPathComponent?:@"Image";
+            if(![image[@"alt"] length])image[@"alt"]=@"Decorative image";
+            if(![preview[@"supported"] boolValue])[contentWarnings addObject:@{@"kind":@"image",@"source":source?:@"",@"reason":preview[@"reason"]?:@"Image unavailable"}];
+            NSString *index=[NSString stringWithFormat:@"%lu",(unsigned long)images.count];xmlSetProp(n,(const xmlChar *)"data-rb-image-index",(const xmlChar *)index.UTF8String);[images addObject:image];
+            NSString *url=[NSURL fileURLWithPath:preview[@"previewPath"]].absoluteString;xmlSetProp(n,(const xmlChar *)"src",(const xmlChar *)url.UTF8String);
+            // Explicit bounded intrinsic size prevents unscaled SVG/large raster
+            // dimensions from forcing an unusable, oversized page.
+            NSString *width=[preview[@"width"] stringValue],*height=[preview[@"height"] stringValue];xmlSetProp(n,(const xmlChar *)"width",(const xmlChar *)width.UTF8String);xmlSetProp(n,(const xmlChar *)"height",(const xmlChar *)height.UTF8String);
+        }
     });
-    if(unsupported){xmlFreeDoc(document);RBFail(error,@"Unsupported active content or non-local resource");return nil;}
+    if(unsupported){xmlFreeDoc(document);RBFail(error,@"Unsupported active content, non-local resource or excessive XHTML IDs");return nil;}
     NSMutableDictionary *expected=[NSMutableDictionary dictionary],*semantic=[NSMutableDictionary dictionary];
     // Unique per-element marker keys keep parent/child IDs separate through DTCoreText.
     __block NSUInteger sequence=0;
@@ -501,13 +640,15 @@ static NSString *RBDigest(NSString *file,NSUInteger maximum) {
     NSData *html=bytes&&length>0?[NSData dataWithBytes:bytes length:length]:nil;
     if(bytes)xmlFree(bytes);xmlFreeDoc(document);
     if(!html){RBFail(error,@"Could not serialize XHTML");return nil;}
-    NSDictionary *options=@{DTProcessCustomHTMLAttributes:@YES,DTDefaultFontSize:@23,DTDefaultFontFamily:@"Georgia",DTUseiOS6Attributes:@YES,NSBaseURLDocumentOption:[NSURL fileURLWithPath:path]};
+    NSDictionary *options=@{DTProcessCustomHTMLAttributes:@YES,DTDefaultFontSize:@23,DTDefaultFontFamily:family,NSTextSizeMultiplierDocumentOption:@(fontSize/23.0),DTDefaultLineHeightMultiplier:@(spacing),DTMaxImageSize:[NSValue valueWithCGSize:imageMaximum],DTUseiOS6Attributes:@YES,NSBaseURLDocumentOption:[NSURL fileURLWithPath:path]};
     DTHTMLAttributedStringBuilder *builder=[[DTHTMLAttributedStringBuilder alloc] initWithHTML:html options:options documentAttributes:NULL];
-    NSAttributedString *attributed=[builder generatedAttributedString];
+    NSAttributedString *attributed=RBReaderTypography([builder generatedAttributedString],presentation);
     if(!attributed.length){RBFail(error,@"Native renderer returned empty text");return nil;}
     NSMutableDictionary *ranges=[NSMutableDictionary dictionary];
     NSMutableSet *discontinuous=[NSMutableSet set];
     [attributed enumerateAttribute:DTCustomAttributesAttribute inRange:NSMakeRange(0,attributed.length) options:0 usingBlock:^(NSDictionary *attrs,NSRange range,BOOL *stop){
+        NSDictionary *collections=@{@"data-rb-link-index":links,@"data-rb-image-index":images,@"data-rb-table-index":tables};
+        for(NSString *key in collections){NSString *marker=attrs[key];NSArray *entries=collections[key];NSInteger index=[marker integerValue];if(marker&&index>=0&&(NSUInteger)index<entries.count){NSMutableDictionary *entry=entries[(NSUInteger)index];NSValue *previous=entry[@"range"];entry[@"range"]=[NSValue valueWithRange:previous?NSUnionRange(previous.rangeValue,range):range];}}
         for(NSString *key in attrs){
             if(![key hasPrefix:@"data-rb-cue-"])continue;
             NSString *identifier=attrs[key];
@@ -554,7 +695,7 @@ static NSString *RBDigest(NSString *file,NSUInteger maximum) {
             }
         }
     }
-    return @{@"text":attributed,@"ranges":ranges,@"logicalTextByFragment":logicalByFragment,@"cues":cues,@"total":@(cues.count),@"matched":@(matched),@"rawMatches":@(rawMatches),@"typographyDifferences":@(typography),@"structureDifferences":@(structure),@"combinedDifferences":@(both),@"missing":@(missing),@"mismatched":@(mismatched),@"issues":issues};
+    return @{@"text":attributed,@"selectableText":RBSelectableText(attributed),@"ranges":ranges,@"logicalTextByFragment":logicalByFragment,@"links":links,@"images":images,@"tables":tables,@"contentWarnings":contentWarnings,@"renderOptions":@{@"fontSize":@(fontSize),@"fontFamily":family,@"lineHeightMultiple":@(spacing),@"maximumImageWidth":@(imageMaximum.width),@"maximumImageHeight":@(imageMaximum.height),@"theme":presentation[@"theme"]?:@"publisher"},@"cues":cues,@"total":@(cues.count),@"matched":@(matched),@"rawMatches":@(rawMatches),@"typographyDifferences":@(typography),@"structureDifferences":@(structure),@"combinedDifferences":@(both),@"missing":@(missing),@"mismatched":@(mismatched),@"issues":issues};
 }
 
 // Two verified audio slots, at most 64 MiB per file for this fixture.
@@ -615,7 +756,15 @@ static const NSUInteger RBAudioSlotLimit=64*1024*1024;
     return path;
 }
 - (NSString *)extractAudio:(NSString *)member error:(NSError **)error {
+    NSString *prefix=[self.cache stringByAppendingString:@"/"];
+    NSSet *resources=[self.activeAudio hasPrefix:prefix]?[NSSet setWithObject:[self.activeAudio substringFromIndex:prefix.length]]:[NSSet set];
+    return [self extractAudio:member protecting:resources error:error];
+}
+- (NSString *)extractAudio:(NSString *)member protecting:(NSSet *)resources error:(NSError **)error {
     if(![self.audioMembers containsObject:member]||!RBSafeCachedMember(member)){RBFail(error,@"Unknown audio resource");return nil;}
+    NSMutableSet *keep=[NSMutableSet setWithObject:member];
+    for(NSString *resource in resources){if(![resource isKindOfClass:[NSString class]]||![self.audioMembers containsObject:resource]){RBFail(error,@"Unknown protected audio resource");return nil;}[keep addObject:resource];}
+    if(keep.count>2){RBFail(error,@"Both audio cache slots are still in use");return nil;}
     [self loadAudioReceipts];
     NSString *cachedPath=[self.cache stringByAppendingPathComponent:member];
     // The serial worker already verified this slot during prefetch. Its
@@ -624,25 +773,29 @@ static const NSUInteger RBAudioSlotLimit=64*1024*1024;
         self.audioCacheHit=YES;self.audioPrefetchHit=YES;self.activeAudio=cachedPath;self.prefetchedMember=nil;
         return cachedPath;
     }
-    NSString *previous=self.activeAudio;
-    NSMutableSet *keep=[NSMutableSet setWithObject:member];
-    if(previous){
-        NSString *prefix=[self.cache stringByAppendingString:@"/"];
-        if([previous hasPrefix:prefix])[keep addObject:[previous substringFromIndex:prefix.length]];
-    }
     if(![self pruneAudioKeeping:keep error:error])return nil;
     self.audioCacheHit=self.audioReceipts[member]!=nil;
     self.audioPrefetchHit=[self.prefetchedMember isEqual:member]&&[self.verifiedAudio containsObject:member];
     NSString *path=[self ensureAudio:member error:error];
-    if(path){self.activeAudio=path;self.prefetchedMember=nil;}
+    if(path){self.activeAudio=path;if([self.prefetchedMember isEqual:member])self.prefetchedMember=nil;}
     else {self.audioCacheHit=NO;self.audioPrefetchHit=NO;}
     return path;
 }
 - (BOOL)prefetchAudio:(NSString *)member protecting:(NSString *)current error:(NSError **)error {
+    return [self prefetchAudio:member protecting:current retaining:nil error:error];
+}
+- (BOOL)prefetchAudio:(NSString *)member protecting:(NSString *)current retaining:(NSSet *)resources error:(NSError **)error {
     if(![self.audioMembers containsObject:member]||![self.audioMembers containsObject:current]||[member isEqual:current])return NO;
-    if(![self.activeAudio isEqual:[self.cache stringByAppendingPathComponent:current]])return NO;
+    // The compatibility path has a single active extraction. The scheduled
+    // backend supplies explicit ownership because its extraction can be ahead
+    // of the file currently being rendered.
+    if(resources){if(![resources containsObject:current])return NO;}
+    else if(![self.activeAudio isEqual:[self.cache stringByAppendingPathComponent:current]])return NO;
+    NSMutableSet *keep=[NSMutableSet setWithObjects:current,member,nil];
+    for(NSString *resource in resources){if(![resource isKindOfClass:[NSString class]]||![self.audioMembers containsObject:resource])return RBFail(error,@"Unknown protected audio resource");[keep addObject:resource];}
+    if(keep.count>2)return RBFail(error,@"Both audio cache slots are still in use");
     [self loadAudioReceipts];
-    if(![self pruneAudioKeeping:[NSSet setWithObjects:current,member,nil] error:error])return NO;
+    if(![self pruneAudioKeeping:keep error:error])return NO;
     NSString *path=[self ensureAudio:member error:error];
     if(!path)return NO;
     self.prefetchedMember=member;return YES;

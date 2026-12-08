@@ -1,0 +1,278 @@
+#import "RBReaderUIValidation.h"
+#import "RBTextAudit.h"
+#import "RBPageMap.h"
+#import "RBPlaybackSession.h"
+#import <objc/runtime.h>
+#import <mach/mach.h>
+#import <math.h>
+#import <dispatch/dispatch.h>
+
+@interface UIViewController (RBReaderValidationEntryPoints)
+- (NSUInteger)visibleTextAnchor;
+- (void)rebuildPagesAtOffset:(NSUInteger)offset;
+- (void)applyTypographyOptions:(NSDictionary *)options;
+- (void)showTypography;
+- (void)showSelectableText;
+- (void)showPageResources;
+- (void)openReaderLink:(NSDictionary *)link;
+- (void)showReaderImage:(NSDictionary *)image;
+- (void)showReaderTable:(NSDictionary *)table;
+- (void)openPublication:(NSString *)path;
+- (dispatch_queue_t)work;
+@end
+
+static const char RBValidationKey;
+static BOOL ImageColorMatches(UIImage *image,CGFloat x,CGFloat y,int red,int green,int blue) {
+    unsigned char pixel[4]={0,0,0,0};
+    CGColorSpaceRef space=CGColorSpaceCreateDeviceRGB();
+    CGContextRef context=CGBitmapContextCreate(pixel,1,1,8,4,space,kCGImageAlphaPremultipliedLast|kCGBitmapByteOrder32Big);
+    CGColorSpaceRelease(space);if(!context)return NO;
+    CGFloat width=CGImageGetWidth(image.CGImage),height=CGImageGetHeight(image.CGImage);
+    CGContextSetInterpolationQuality(context,kCGInterpolationNone);
+    CGContextDrawImage(context,CGRectMake(-floor(x*width),-floor(y*height),width,height),image.CGImage);
+    CGContextRelease(context);
+    return abs((int)pixel[0]-red)<=4&&abs((int)pixel[1]-green)<=4&&abs((int)pixel[2]-blue)<=4&&pixel[3]>=250;
+}
+static id FindView(UIView *root,Class cls) {
+    if([root isKindOfClass:cls])return root;
+    for(UIView *child in root.subviews){id found=FindView(child,cls);if(found)return found;}
+    return nil;
+}
+static void CollectLabels(UIView *root,NSMutableArray *strings) {
+    if([root isKindOfClass:[UILabel class]]&&[(UILabel *)root text])[strings addObject:[(UILabel *)root text]];
+    if([root isKindOfClass:[UITextView class]]&&[(UITextView *)root text])[strings addObject:[(UITextView *)root text]];
+    for(UIView *child in root.subviews)CollectLabels(child,strings);
+}
+@interface RBReaderUIValidation : NSObject
+@property(nonatomic,weak) UIViewController *reader;
+@property(nonatomic,strong) NSTimer *timer;
+@property(nonatomic,strong) NSMutableDictionary *report;
+@property(nonatomic,strong) NSDictionary *chapter, *options, *noteLink, *localLink;
+@property(nonatomic) NSUInteger step, anchor;
+@property(nonatomic) double began;
+@property(nonatomic) CGRect originalFrame;
+@property(nonatomic) BOOL done;
+@property(nonatomic) BOOL readableLimitCheckStarted;
+@end
+@implementation RBReaderUIValidation
+- (void)start:(UIViewController *)reader {
+    self.reader=reader;self.report=[NSMutableDictionary dictionary];
+    self.report[@"runID"]=[[NSUUID UUID] UUIDString];self.report[@"startedAt"]=[NSDate date];
+    self.report[@"orientationTest"]=@"Programmatic view bounds; physical rotation not exercised";
+    self.timer=[NSTimer timerWithTimeInterval:0.15 target:self selector:@selector(tick:) userInfo:nil repeats:YES];
+    [[NSRunLoop mainRunLoop] addTimer:self.timer forMode:NSRunLoopCommonModes];
+    self.began=[NSProcessInfo processInfo].systemUptime;
+}
+- (NSString *)path {
+    return [[NSSearchPathForDirectoriesInDomains(NSDocumentDirectory,NSUserDomainMask,YES) firstObject] stringByAppendingPathComponent:@"native-reader-ui-result.plist"];
+}
+- (void)finish:(BOOL)ok error:(NSString *)error {
+    if(self.done)return;self.done=YES;[self.timer invalidate];self.timer=nil;
+    self.report[@"ok"]=@(ok);self.report[@"finishedAt"]=[NSDate date];
+    if(error.length)self.report[@"error"]=error;
+    self.report[@"step"]=@(self.step);
+    mach_task_basic_info_data_t info;mach_msg_type_number_t count=MACH_TASK_BASIC_INFO_COUNT;
+    if(task_info(mach_task_self(),MACH_TASK_BASIC_INFO,(task_info_t)&info,&count)==KERN_SUCCESS)self.report[@"peakResidentBytes"]=@(info.resident_size_max);
+    [self.report writeToFile:[self path] atomically:YES];
+    UILabel *label=[self.reader valueForKey:@"status"];label.text=ok?@"Reader feature tests passed":error;
+    objc_setAssociatedObject(self.reader,&RBValidationKey,nil,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+}
+- (BOOL)check:(BOOL)value name:(NSString *)name {
+    self.report[name]=@(value);
+    if(!value)[self finish:NO error:name];
+    return value;
+}
+- (void)capture:(NSString *)name {
+    UIWindow *window=self.reader.view.window;if(!window)return;
+    UIGraphicsBeginImageContextWithOptions(window.bounds.size,YES,1);
+    [window drawViewHierarchyInRect:window.bounds afterScreenUpdates:YES];UIImage *image=UIGraphicsGetImageFromCurrentImageContext();UIGraphicsEndImageContext();
+    NSString *folder=[[self path] stringByDeletingLastPathComponent];
+    [UIImagePNGRepresentation(image) writeToFile:[folder stringByAppendingPathComponent:[NSString stringWithFormat:@"native-reader-ui-%@.png",name]] atomically:YES];
+}
+- (void)advance {self.step++;self.began=[NSProcessInfo processInfo].systemUptime;self.report[@"step"]=@(self.step);[self.report writeToFile:[[self path] stringByReplacingOccurrencesOfString:@"-result.plist" withString:@"-progress.plist"] atomically:YES];}
+- (void)dismiss {
+    [self.reader dismissViewControllerAnimated:NO completion:^{[self advance];}];
+}
+- (BOOL)pageContains:(NSUInteger)offset {
+    RBPageMap *map=[self.reader valueForKey:@"pageMap"];
+    NSUInteger page=[[self.reader valueForKey:@"pageIndex"] unsignedIntegerValue];
+    return [map pageForTextOffset:offset]==page;
+}
+- (UIView *)modalView {
+    UIViewController *p=self.reader.presentedViewController;
+    if([p isKindOfClass:[UINavigationController class]])p=[(UINavigationController *)p topViewController];
+    return p.view;
+}
+- (void)tick:(NSTimer *)timer {
+    if(self.done)return;
+    UIViewController *r=self.reader;if(!r){[self finish:NO error:@"Reader released during UI test"];return;}
+    if([NSProcessInfo processInfo].systemUptime-self.began>35){[self finish:NO error:@"Reader feature phase timed out"];return;}
+    if([[r valueForKey:@"busy"] boolValue]||[[r valueForKey:@"typographyRendering"] boolValue])return;
+    RBPlaybackSession *playback=[r valueForKey:@"playback"];
+    switch(self.step){
+    case 0:{
+        if([NSProcessInfo processInfo].systemUptime-self.began<0.8)return;
+        [self capture:@"page"];
+        self.chapter=[r valueForKey:@"chapter"];self.options=[[r valueForKey:@"typographyOptions"] copy];
+        NSArray *images=self.chapter[@"images"],*tables=self.chapter[@"tables"],*links=self.chapter[@"links"];
+        BOOL imageMetadata=images.count==2;
+        for(NSDictionary *image in images)imageMetadata=imageMetadata&&[image[@"alt"] length]>0&&[image[@"supported"] boolValue];
+        for(NSDictionary *link in links){if([link[@"footnote"] boolValue])self.noteLink=link;else if([link[@"fragment"] isEqual:@"after-note"])self.localLink=link;}
+        if(![self check:imageMetadata name:@"rasterAndSVGMetadata"])return;
+        if(![self check:tables.count==1&&[tables[0][@"rows"] count]>=2 name:@"tableRowsAndHeaders"])return;
+        if(![self check:self.noteLink&&self.localLink name:@"footnoteAndLocalLinks"])return;
+        if(![self check:[self.chapter[@"text"] length]>10000&&self.chapter[@"ranges"][@"paragraph-25"] name:@"longTextAndFragmentIndex"])return;
+        [r rebuildPagesAtOffset:[self.chapter[@"ranges"][@"paragraph-25"] rangeValue].location];
+        self.anchor=[r visibleTextAnchor];self.report[@"anchorBefore"]=@(self.anchor);
+        id textView=[r valueForKey:@"reader"];
+        NSArray *elements=[textView valueForKey:@"readingAccessibilityElements"];
+        BOOL accessible=elements.count>0;
+        for(id element in elements)accessible=accessible&&[element accessibilityLabel].length>0;
+        if(![self check:accessible name:@"visibleParagraphAccessibility"])return;
+        NSMutableDictionary *options=[self.options mutableCopy];options[@"fontSize"]=@30;options[@"fontFamily"]=@"Helvetica";options[@"lineHeightMultiple"]=@1.6;
+        [r applyTypographyOptions:options];[self advance];break;
+    }
+    case 1:{
+        NSDictionary *updated=[r valueForKey:@"chapter"];
+        NSAttributedString *text=updated[@"text"];
+        __block BOOL largeFont=NO;
+        [text enumerateAttribute:NSFontAttributeName inRange:NSMakeRange(0,text.length) options:0 usingBlock:^(id value,NSRange range,BOOL *stop){
+            if([value isKindOfClass:[UIFont class]]&&[(UIFont *)value pointSize]>=29&&[[(UIFont *)value familyName] rangeOfString:@"Helvetica"].location!=NSNotFound){largeFont=YES;*stop=YES;}
+        }];
+        if(![self check:largeFont name:@"fontFamilyAndSizeApplied"])return;
+        if(![self check:[self pageContains:self.anchor] name:@"typographyPreservesReadingAnchor"])return;
+        self.report[@"anchorAfterTypography"]=@([r visibleTextAnchor]);
+        NSString *old=[self.chapter[@"text"] string],*new=[updated[@"text"] string];
+        if(![self check:[old isEqual:new] name:@"typographyPreservesText"])return;
+        self.originalFrame=r.view.frame;
+        NSUInteger portraitPages=[[[r valueForKey:@"pageMap"] pages] count];
+        NSUInteger before=[r visibleTextAnchor];
+        r.view.frame=CGRectMake(0,0,1024,768);[r viewDidLayoutSubviews];
+        NSUInteger landscapePages=[[[r valueForKey:@"pageMap"] pages] count];
+        BOOL landscape=[self pageContains:before];
+        r.view.frame=self.originalFrame;[r viewDidLayoutSubviews];
+        BOOL portrait=[self pageContains:before];
+        self.report[@"portraitPageCount"]=@(portraitPages);self.report[@"landscapePageCount"]=@(landscapePages);
+        if(![self check:landscape&&portrait&&landscapePages>0 name:@"viewportReflowPreservesAnchor"])return;
+        [r showSelectableText];[self advance];break;
+    }
+    case 2:{
+        if(!r.presentedViewController)return;
+        UITextView *text=FindView([self modalView],[UITextView class]);
+        if(![self check:text&&text.selectable&&!text.editable&&text.text.length>20 name:@"nativeSelectableText"])return;
+        text.selectedRange=NSMakeRange(0,MIN((NSUInteger)12,text.text.length));
+        if(![self check:text.selectedRange.length==12&&[text.text substringWithRange:text.selectedRange].length==12 name:@"nativeTextSelectionRange"])return;
+        self.report[@"selectionUsesNativeTextView"]=@YES;[self capture:@"selection"];[self dismiss];break;
+    }
+    case 3:
+        self.anchor=[r visibleTextAnchor];[r openReaderLink:self.noteLink];[self advance];break;
+    case 4:{
+        if(!r.presentedViewController)return;
+        UITextView *text=FindView([self modalView],[UITextView class]);
+        if(!text)return;
+        if(![self check:[text.text rangeOfString:@"without losing the reading position"].location!=NSNotFound name:@"nativeFootnoteText"])return;
+        if(![self check:[r visibleTextAnchor]==self.anchor name:@"footnoteKeepsReadingPosition"])return;
+        [self capture:@"footnote"];[self dismiss];break;
+    }
+    case 5:
+        [r showReaderImage:self.chapter[@"images"][1]];[self advance];break;
+    case 6:{
+        if(!r.presentedViewController)return;
+        UIImageView *image=FindView([self modalView],[UIImageView class]);
+        if(![self check:image.image&&image.image.size.width>0&&image.image.size.height>0 name:@"nativeSVGImageDetail"])return;
+        self.report[@"imagePixels"]=@[@(image.image.size.width),@(image.image.size.height)];
+        BOOL pixels=fabs(image.image.size.width/image.image.size.height-2.5)<0.02&&ImageColorMatches(image.image,110.0/600,0.5,239,143,36)&&ImageColorMatches(image.image,320.0/600,0.5,36,111,179)&&ImageColorMatches(image.image,10.0/600,10.0/240,255,255,255);
+        if(![self check:pixels name:@"SVGGeometryAndColorPixels"])return;
+        [self capture:@"image"];[self dismiss];break;
+    }
+    case 7:
+        [r showReaderTable:self.chapter[@"tables"][0]];[self advance];break;
+    case 8:{
+        if(!r.presentedViewController)return;
+        NSMutableArray *labels=[NSMutableArray array];CollectLabels([self modalView],labels);
+        NSString *text=[labels componentsJoinedByString:@" "];
+        if(![self check:[text rangeOfString:@"Shorter"].location!=NSNotFound&&[text rangeOfString:@"Spacing"].location!=NSNotFound name:@"nativeTableContent"])return;
+        [self capture:@"table"];[self dismiss];break;
+    }
+    case 9:
+        [r showTypography];[self advance];break;
+    case 10:{
+        if(!r.presentedViewController)return;
+        UIView *view=[self modalView];
+        BOOL controls=FindView(view,[UISlider class])||FindView(view,[UIStepper class])||FindView(view,[UITableView class]);
+        if(![self check:controls name:@"typographyControlsAvailable"])return;
+        [self capture:@"appearance"];[self dismiss];break;
+    }
+    case 11:
+        [r openReaderLink:self.localLink];[self advance];break;
+    case 12:{
+        if(self.readableLimitCheckStarted)return;
+        if(![[r valueForKey:@"chapterPath"] isEqual:@"Book/notes.xhtml"])return;
+        NSDictionary *chapter=[r valueForKey:@"chapter"];
+        NSValue *range=chapter[@"ranges"][@"after-note"];
+        if(![self check:range&&[self pageContains:range.rangeValue.location] name:@"crossChapterFragmentNavigation"])return;
+        RBTextAudit *publication=[r valueForKey:@"publication"];
+        dispatch_queue_t work=[r work];
+        if(![self check:publication!=nil&&work!=nil name:@"readableLimitWorkerAvailable"])return;
+        self.readableLimitCheckStarted=YES;self.began=[NSProcessInfo processInfo].systemUptime;
+        // Exercise the public publication operations on their owning serial
+        // worker. The visible reader section is not replaced by this render.
+        dispatch_async(work,^{
+            @autoreleasepool {
+                NSError *largeError=nil,*ordinaryError=nil,*tableError=nil;
+                NSDictionary *large=[publication footnoteForChapter:@"Book/notes.xhtml" fragment:@"overflow-note" error:&largeError];
+                NSDictionary *ordinary=[publication footnoteForChapter:@"Book/notes.xhtml" fragment:@"normal-note" error:&ordinaryError];
+                NSDictionary *limits=[publication renderChapter:@"Book/limits.xhtml" error:&tableError];
+                NSArray *tables=limits[@"tables"];
+                BOOL rejected=large==nil&&largeError!=nil&&[largeError.localizedDescription rangeOfString:@"too long"].location!=NSNotFound;
+                NSString *ordinaryText=ordinary[@"text"];
+                BOOL complete=ordinary!=nil&&ordinaryError==nil&&ordinaryText.length>0&&
+                    [ordinaryText rangeOfString:@"VISIBLE PREFIX"].location!=NSNotFound&&
+                    [ordinaryText rangeOfString:@"REQUIRED NOTE TAIL"].location!=NSNotFound;
+                BOOL cell=limits!=nil&&tableError==nil&&tables.count==2&&[tables[0][@"truncated"] boolValue];
+                BOOL caption=limits!=nil&&tableError==nil&&tables.count==2&&[tables[1][@"truncated"] boolValue];
+                NSArray *rows=tables.count==2?tables[0][@"rows"]:@[];
+                NSArray *first=rows.count?rows[0]:@[];
+                BOOL normalCell=first.count==2&&[first[0] isEqual:@"Normal row"]&&[first[1] isEqual:@"Preserved value"];
+                NSDictionary *checks=@{@"whitespaceHeavyFootnoteRejected":@(rejected),
+                    @"ordinaryFootnoteTailRetained":@(complete),@"oversizedTableCellMarked":@(cell),
+                    @"oversizedTableCaptionMarked":@(caption),@"ordinaryTableRowRetained":@(normalCell),
+                    @"largeFootnoteError":largeError.localizedDescription?:@"",
+                    @"tableError":tableError.localizedDescription?:@"",
+                    @"ordinaryNoteCharacters":@(ordinaryText.length),@"tableCount":@(tables.count)};
+                dispatch_async(dispatch_get_main_queue(),^{
+                    if(self.done)return;
+                    if(![self check:[r valueForKey:@"publication"]==publication name:@"readableLimitPublicationUnchanged"])return;
+                    self.report[@"readableLimitDetails"]=checks;
+                    for(NSString *name in @[@"whitespaceHeavyFootnoteRejected",@"ordinaryFootnoteTailRetained",
+                        @"oversizedTableCellMarked",@"oversizedTableCaptionMarked",@"ordinaryTableRowRetained"])
+                        if(![self check:[checks[name] boolValue] name:name])return;
+                    NSString *documents=[NSSearchPathForDirectoriesInDomains(NSDocumentDirectory,NSUserDomainMask,YES) firstObject];
+                    [r openPublication:[documents stringByAppendingPathComponent:@"Minstrel-timed-plain-fixture.epub"]];
+                    [self advance];
+                });
+            }
+        });
+        break;
+    }
+    case 13:
+        if(playback.state!=RBPlaybackPaused)return;
+        if(![self check:[[[r valueForKey:@"chapter"] objectForKey:@"cues"] count]==1 name:@"timedToTextFixtureReady"])return;
+        [playback play];[self advance];break;
+    case 14:{
+        if([[r valueForKey:@"chapterIndex"] integerValue]!=1)return;
+        UIButton *play=[r valueForKey:@"playButton"];
+        BOOL ok=playback.state==RBPlaybackIdle&&!play.enabled&&[[[r valueForKey:@"chapter"] objectForKey:@"cues"] count]==0;
+        if(![self check:ok name:@"naturalTimedToUntimedTransition"])return;
+        [self finish:YES error:nil];break;
+    }
+    }
+}
+@end
+
+void RBRunReaderUIValidation(UIViewController *reader) {
+    if(objc_getAssociatedObject(reader,&RBValidationKey))return;
+    RBReaderUIValidation *validation=[RBReaderUIValidation new];
+    objc_setAssociatedObject(reader,&RBValidationKey,validation,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    [validation start:reader];
+}

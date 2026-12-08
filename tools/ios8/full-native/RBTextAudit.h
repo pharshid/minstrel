@@ -18,9 +18,18 @@
 @property(nonatomic,readonly) NSUInteger audioCacheCount;
 @property(nonatomic,readonly) NSArray *chapterPaths;
 @property(nonatomic,readonly) NSDictionary *cuesByChapter;
+// Set/capture on the publication's serial worker before rendering. Supported keys:
+// fontFamily, fontSize, lineHeightMultiple, theme, maximumImageWidth/Height.
+@property(nonatomic,copy) NSDictionary *renderOptions;
 - (BOOL)prepareBookAtPath:(NSString *)path error:(NSError **)error;
 - (NSDictionary *)renderChapter:(NSString *)chapter error:(NSError **)error;
+// Local note popup, including XHTML resources outside the linear spine.
+- (NSDictionary *)footnoteForChapter:(NSString *)chapter fragment:(NSString *)fragment error:(NSError **)error;
 - (NSString *)extractAudio:(NSString *)member error:(NSError **)error;
+// A main-thread snapshot of backend file ownership is passed to the serial worker.
+// A request that would require more than two slots fails without evicting a live file.
+- (NSString *)extractAudio:(NSString *)member protecting:(NSSet *)resources error:(NSError **)error;
 - (BOOL)prefetchAudio:(NSString *)member protecting:(NSString *)current error:(NSError **)error;
+- (BOOL)prefetchAudio:(NSString *)member protecting:(NSString *)current retaining:(NSSet *)resources error:(NSError **)error;
 - (NSDictionary *)auditAllChapters;
 @end

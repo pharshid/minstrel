@@ -60,6 +60,18 @@ s=f.read_text()
 old="- (void)safeAreaInsetsDidChange\n{\n\t[super safeAreaInsetsDidChange];\n}"
 assert s.count(old)==1
 f.write_text(s.replace(old,""))
+# Bound dependency thumbnail caching across chapters, in the staged copy only.
+f=inc/"DTCoreText/DTImageTextAttachment.m"
+s=f.read_text()
+old="imageCache = [[NSCache alloc] init];"
+assert s.count(old)==1
+s=s.replace(old,old+" imageCache.totalCostLimit=12*1024*1024; imageCache.countLimit=48;")
+for member in ("contentURL","_contentURL"):
+    old="[[DTImageTextAttachment sharedImageCache] setObject:image forKey:["+member+" absoluteString]];"
+    new="[[DTImageTextAttachment sharedImageCache] setObject:image forKey:["+member+" absoluteString] cost:(NSUInteger)(image.size.width*image.size.height*image.scale*image.scale*4)];"
+    assert s.count(old)==1
+    s=s.replace(old,new)
+f.write_text(s)
 # Keep the synthetic small-caps source alongside the visual glyph string.
 # Each transformed run has unique provenance, preventing adjacent identical
 # runs from being merged into one ambiguous source range.
@@ -154,7 +166,7 @@ if r.returncode and "Segmentation fault" in r.stdout:
     (build/"link-reverse.log").write_text(r.stdout)
     print("Legacy ld64 retry (reverse lexical order):",r.returncode,flush=True)
 if r.returncode:print(r.stdout[-10000:]);raise SystemExit("Link failed")
-info={"CFBundleExecutable":"NativeText","CFBundleIdentifier":"local.dev.minstreltext","CFBundleName":"MinstrelText","CFBundleDisplayName":"Minstrel Text","CFBundleVersion":"7","CFBundleShortVersionString":"0.7","CFBundlePackageType":"APPL","MinimumOSVersion":"8.0","UIDeviceFamily":[2],"UIFileSharingEnabled":True,"UIBackgroundModes":["audio"],"UISupportedInterfaceOrientations":["UIInterfaceOrientationPortrait","UIInterfaceOrientationPortraitUpsideDown","UIInterfaceOrientationLandscapeLeft","UIInterfaceOrientationLandscapeRight"]}
+info={"CFBundleExecutable":"NativeText","CFBundleIdentifier":"local.dev.minstreltext","CFBundleName":"MinstrelText","CFBundleDisplayName":"Minstrel Text","CFBundleVersion":"8","CFBundleShortVersionString":"0.8","CFBundlePackageType":"APPL","MinimumOSVersion":"8.0","UIDeviceFamily":[2],"UIFileSharingEnabled":True,"UIBackgroundModes":["audio"],"UISupportedInterfaceOrientations":["UIInterfaceOrientationPortrait","UIInterfaceOrientationPortraitUpsideDown","UIInterfaceOrientationLandscapeLeft","UIInterfaceOrientationLandscapeRight"]}
 (app/"Info.plist").write_bytes(plistlib.dumps(info))
 sp.run([str(a.signer),"-S","-Hsha1",str(app/"NativeText")],check=True)
 ipa=build/"MinstrelText.ipa"

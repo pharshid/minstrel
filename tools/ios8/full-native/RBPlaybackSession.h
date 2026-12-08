@@ -1,13 +1,20 @@
-#import <Foundation/Foundation.h>
-#import <AVFoundation/AVFoundation.h>
+#import "RBPlaybackBackend.h"
 
-// Main-thread playback session. The host supplies archive resources asynchronously.
-typedef NS_ENUM(NSInteger,RBPlaybackState) {
-    RBPlaybackIdle,RBPlaybackLoading,RBPlaybackPaused,RBPlaybackPlaying,RBPlaybackFinished,RBPlaybackFailed
+typedef NS_ENUM(NSInteger,RBPlaybackBackendPreference) {
+    RBPlaybackBackendAutomatic=0,
+    RBPlaybackBackendAudioPlayer=1,
+    RBPlaybackBackendAudioEngine=2
 };
-typedef void (^RBAssetCompletion)(NSString *path,NSError *error);
-typedef void (^RBAssetLoader)(NSString *member,RBAssetCompletion completion);
-@interface RBPlaybackSession : NSObject<AVAudioPlayerDelegate>
+
+// Stable reader-facing facade. Automatic/AudioEngine prefer the scheduler and
+// retain AudioPlayer as a recovery path. Set preference before openCues.
+@interface RBPlaybackSession : NSObject<RBPlaybackBackend>
+@property(nonatomic) RBPlaybackBackendPreference backendPreference;
+@property(nonatomic,readonly) NSString *backendName;
+@property(nonatomic,readonly) NSDictionary *diagnostics;
+@property(nonatomic,readonly) NSSet *protectedResources;
+@property(nonatomic,readonly) AVAudioPlayerNode *diagnosticPlayerNode;
+@property(nonatomic) double diagnosticTailDrainSeconds;
 @property(nonatomic,copy) RBAssetLoader assetLoader;
 @property(nonatomic,copy) void (^cueChanged)(NSUInteger index,NSDictionary *cue);
 @property(nonatomic,copy) void (^stateChanged)(RBPlaybackState state);

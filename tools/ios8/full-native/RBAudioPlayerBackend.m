@@ -1,0 +1,281 @@
+#import "RBAudioPlayerBackend.h"
+#import "RBAudioSessionCoordinator.h"
+#import <math.h>
+
+static NSError *RBPlaybackError(NSString *text) {
+    return [NSError errorWithDomain:@"Minstrel.NativePlayback" code:1 userInfo:@{NSLocalizedDescriptionKey:text?:@"Playback failed"}];
+}
+@interface RBAudioPlayerBackend ()
+@property(nonatomic,readwrite) RBPlaybackState state;
+@property(nonatomic,readwrite) NSUInteger cueIndex;
+@property(nonatomic,readwrite) NSString *resource;
+@property(nonatomic,strong) NSArray *cues;
+@property(nonatomic,strong) NSArray *chapterStarts;
+@property(nonatomic,readwrite) double chapterDuration;
+@property(nonatomic,strong) AVAudioPlayer *player;
+@property(nonatomic,strong) AVAudioPlayer *preparedPlayer;
+@property(nonatomic,copy) NSString *preparedResource;
+@property(nonatomic,copy) NSString *preparedPath;
+@property(nonatomic) double boundaryStart;
+@property(nonatomic,readwrite) double lastHandoffSeconds;
+@property(nonatomic,readwrite) BOOL lastHandoffPrepared;
+@property(nonatomic,strong) NSTimer *clock;
+@property(nonatomic) NSUInteger generation;
+@property(nonatomic) BOOL wantsPlayback;
+@property(nonatomic) BOOL interrupted;
+@property(nonatomic) BOOL resumeAfterInterruption;
+@end
+@implementation RBAudioPlayerBackend
+- (NSString *)backendName { return @"AVAudioPlayer"; }
+- (AVAudioPlayerNode *)diagnosticPlayerNode { return nil; }
+- (NSSet *)protectedResources {
+    NSMutableSet *resources=[NSMutableSet set];
+    if(self.player&&self.resource)[resources addObject:self.resource];
+    if(self.preparedPlayer&&self.preparedResource)[resources addObject:self.preparedResource];
+    return [resources copy];
+}
+- (NSDictionary *)diagnostics {
+    return @{@"backend":self.backendName,@"audioSession":[RBAudioSessionCoordinator diagnostics],@"sampleRate":@(self.player?[self.player.settings[AVSampleRateKey] doubleValue]:0),
+             @"renderedFrames":@0,@"scheduledFrames":@0,@"queueDepth":@(self.player?1:0),
+             @"retainedResourceCount":@((self.player?1:0)+(self.preparedPlayer?1:0)),
+             @"underrunCount":@0,@"rebuildCount":@0,@"generation":@(self.generation),
+             @"diagnosticTailDrainSeconds":@(self.diagnosticTailDrainSeconds),@"productionTailDrainSeconds":@0};
+}
+- (instancetype)init {
+    if((self=[super init])){
+        _cueIndex=NSNotFound;
+        [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(interruption:) name:AVAudioSessionInterruptionNotification object:nil];
+        [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(routeChanged:) name:AVAudioSessionRouteChangeNotification object:nil];
+    }
+    return self;
+}
+- (void)dealloc {
+    [_clock invalidate];
+    [[NSNotificationCenter defaultCenter] removeObserver:self];
+}
+- (double)time { return self.player?self.player.currentTime:0; }
+- (double)chapterTime {
+    if(self.state==RBPlaybackFinished)return self.chapterDuration;
+    if(self.cueIndex>=self.cues.count||self.cueIndex>=self.chapterStarts.count)return 0;
+    NSDictionary *cue=self.cues[self.cueIndex];
+    double begin=[cue[@"begin"] doubleValue],end=[cue[@"end"] doubleValue];
+    return [self.chapterStarts[self.cueIndex] doubleValue]+MAX(0,MIN(end-begin,self.time-begin));
+}
+- (void)skipBySeconds:(double)seconds {
+    if(!isfinite(seconds)||!self.cues.count||!self.player||self.state==RBPlaybackLoading)return;
+    double target=MAX(0,MIN(MAX(0,self.chapterDuration-0.01),self.chapterTime+seconds));
+    NSUInteger lo=0,hi=self.chapterStarts.count;
+    while(lo+1<hi){
+        NSUInteger mid=lo+(hi-lo)/2;
+        if([self.chapterStarts[mid] doubleValue]<=target)lo=mid;else hi=mid;
+    }
+    [self seekToCue:lo offset:target-[self.chapterStarts[lo] doubleValue] autoplay:self.state==RBPlaybackPlaying];
+}
+- (void)discardPreparation {
+    [self.preparedPlayer stop];self.preparedPlayer=nil;self.preparedResource=nil;self.preparedPath=nil;
+    self.boundaryStart=0;
+}
+- (BOOL)hasPreparedResource:(NSString *)resource {
+    return self.preparedPlayer&&[self.preparedResource isEqual:resource];
+}
+- (BOOL)prepareResource:(NSString *)resource path:(NSString *)path {
+    if(!resource.length||!path.length||[resource isEqual:self.resource])return NO;
+    if([resource isEqual:self.preparedResource]&&[path isEqual:self.preparedPath]&&self.preparedPlayer)return YES;
+    // Maintain one standby decoder. Preparation is never allowed to start audio.
+    [self.preparedPlayer stop];self.preparedPlayer=nil;self.preparedResource=nil;self.preparedPath=nil;
+    NSError *error=nil;
+    AVAudioPlayer *player=[[AVAudioPlayer alloc] initWithContentsOfURL:[NSURL fileURLWithPath:path] error:&error];
+    if(!player||![player prepareToPlay])return NO;
+    player.volume=self.muted?0:1;
+    self.preparedPlayer=player;self.preparedResource=resource;self.preparedPath=path;
+    return YES;
+}
+- (void)setMuted:(BOOL)muted { _muted=muted; self.player.volume=muted?0:1; }
+- (void)updateState:(RBPlaybackState)state {
+    if(_state==state)return;
+    _state=state;
+    if(self.stateChanged)self.stateChanged(state);
+}
+- (void)stopClock { [self.clock invalidate];self.clock=nil; }
+- (void)startClock {
+    [self stopClock];
+    self.clock=[NSTimer timerWithTimeInterval:0.05 target:self selector:@selector(tick:) userInfo:nil repeats:YES];
+    [[NSRunLoop mainRunLoop] addTimer:self.clock forMode:NSRunLoopCommonModes];
+}
+- (void)fail:(NSError *)error {
+    self.generation++;self.wantsPlayback=NO;self.resumeAfterInterruption=NO;[self stopClock];
+    [self.player stop];self.player.delegate=nil;self.player=nil;
+    [self discardPreparation];[self updateState:RBPlaybackFailed];
+    if(self.failed)self.failed(error?:RBPlaybackError(@"Playback failed"));
+}
+- (void)stop {
+    self.generation++;self.wantsPlayback=NO;self.resumeAfterInterruption=NO;[self stopClock];
+    self.player.delegate=nil;[self.player stop];self.player=nil;
+    self.resource=nil;self.cues=nil;self.chapterStarts=nil;self.chapterDuration=0;self.cueIndex=NSNotFound;
+    [self updateState:RBPlaybackIdle];
+}
+- (void)openCues:(NSArray *)cues start:(NSUInteger)index offset:(double)offset autoplay:(BOOL)autoplay {
+    [self stop];
+    if(!cues.count||index>=cues.count){[self fail:RBPlaybackError(@"No playable SMIL cues")];return;}
+    for(NSDictionary *cue in cues){
+        double b=[cue[@"begin"] doubleValue],e=[cue[@"end"] doubleValue];
+        if(![cue[@"audio"] length]||!isfinite(b)||!isfinite(e)||b<0||e<=b){
+            [self fail:RBPlaybackError(@"Invalid or unsupported SMIL clip")];return;
+        }
+    }
+    NSMutableArray *starts=[NSMutableArray arrayWithCapacity:cues.count];
+    double duration=0;
+    for(NSDictionary *cue in cues){
+        [starts addObject:@(duration)];
+        duration+=[cue[@"end"] doubleValue]-[cue[@"begin"] doubleValue];
+    }
+    self.chapterDuration=duration;self.chapterStarts=starts;
+    self.cues=[cues copy];
+    [self seekToCue:index offset:offset autoplay:autoplay];
+}
+- (void)announceCue {
+    if(self.cueIndex<self.cues.count&&self.cueChanged)self.cueChanged(self.cueIndex,self.cues[self.cueIndex]);
+}
+- (void)startOrPause {
+    if(self.wantsPlayback&&!self.interrupted){
+        NSError *error=nil;
+        if(![RBAudioSessionCoordinator activatePlayback:&error]||![self.player play]){
+            [RBAudioSessionCoordinator invalidate];
+            [self fail:error?:RBPlaybackError(@"Audio could not start")];return;
+        }
+        if(self.boundaryStart>0){
+            self.lastHandoffSeconds=[NSProcessInfo processInfo].systemUptime-self.boundaryStart;
+            self.boundaryStart=0;
+        }
+        [self updateState:RBPlaybackPlaying];[self startClock];
+    }else{
+        [self.player pause];[self stopClock];[self updateState:RBPlaybackPaused];
+    }
+}
+- (void)seekToCue:(NSUInteger)index offset:(double)offset autoplay:(BOOL)autoplay {
+    if(index>=self.cues.count||!isfinite(offset))return;
+    NSDictionary *cue=self.cues[index];
+    NSString *member=cue[@"audio"];
+    double begin=[cue[@"begin"] doubleValue],end=[cue[@"end"] doubleValue];
+    double target=begin+MAX(0,MIN(offset,MAX(0,end-begin-0.01)));
+    self.wantsPlayback=autoplay;[self stopClock];
+    if(!autoplay)self.boundaryStart=0;
+    if(self.player&&[self.resource isEqual:member]){
+        [self.player pause];
+        if(target>=self.player.duration+0.2){[self fail:RBPlaybackError(@"Clip begins beyond its audio file")];return;}
+        self.cueIndex=index;self.player.currentTime=MIN(target,MAX(0,self.player.duration-0.01));
+        [self announceCue];[self startOrPause];return;
+    }
+    NSUInteger token=++self.generation;
+    self.player.delegate=nil;[self.player stop];self.player=nil;
+    self.resource=nil;[self updateState:RBPlaybackLoading];
+    if(!self.assetLoader){[self fail:RBPlaybackError(@"No archive audio loader")];return;}
+    __weak RBAudioPlayerBackend *weakSelf=self;
+    self.assetLoader(member,^(NSString *path,NSError *error){
+        RBAudioPlayerBackend *s=weakSelf;
+        if(!s||token!=s.generation)return;
+        if(!path){[s fail:error?:RBPlaybackError(@"Missing audio resource")];return;}
+        NSError *problem=nil;
+        BOOL prepared=s.preparedPlayer&&[s.preparedResource isEqual:member]&&[s.preparedPath isEqual:path];
+        AVAudioPlayer *player=prepared?s.preparedPlayer:[[AVAudioPlayer alloc] initWithContentsOfURL:[NSURL fileURLWithPath:path] error:&problem];
+        if(!prepared)[s.preparedPlayer stop];
+        s.preparedPlayer=nil;s.preparedResource=nil;s.preparedPath=nil;
+        if(s.boundaryStart>0)s.lastHandoffPrepared=prepared;
+        if(!player||target>=player.duration+0.2){
+            [s fail:problem?:RBPlaybackError(@"Clip begins beyond its audio file")];return;
+        }
+        s.player=player;player.delegate=s;player.volume=s.muted?0:1;
+        s.resource=member;s.cueIndex=index;
+        player.currentTime=MIN(target,MAX(0,player.duration-0.01));
+        if(!prepared)[player prepareToPlay];
+        [s announceCue];[s startOrPause];
+    });
+}
+- (void)play {
+    self.wantsPlayback=YES;
+    if(self.interrupted){
+        self.resumeAfterInterruption=YES;
+        if(!self.cues.count)return;
+        NSError *activationError=nil;
+        if(![RBAudioSessionCoordinator activatePlayback:&activationError])return;
+        self.interrupted=NO;self.resumeAfterInterruption=NO;
+    }
+    if(self.state==RBPlaybackFinished){[self seekToCue:0 offset:0 autoplay:YES];return;}
+    if(self.state==RBPlaybackPaused&&self.player)[self startOrPause];
+}
+- (void)pause {
+    self.wantsPlayback=NO;self.resumeAfterInterruption=NO;self.boundaryStart=0;
+    if(self.state==RBPlaybackPlaying){
+        [self.player pause];[self stopClock];[self updateState:RBPlaybackPaused];
+    }
+}
+- (void)finishChapter {
+    BOOL advance=self.wantsPlayback;
+    [self stopClock];[self.player pause];self.wantsPlayback=NO;
+    [self updateState:RBPlaybackFinished];
+    if(advance&&self.chapterFinished){
+        self.boundaryStart=[NSProcessInfo processInfo].systemUptime;self.lastHandoffPrepared=NO;
+        self.chapterFinished();
+    }
+}
+- (void)advanceAtTime:(double)time {
+    // Follow spine/SMIL order. A clock reset belongs to a new resource, not
+    // an earlier cue with the same timestamp.
+    while(self.cueIndex<self.cues.count){
+        NSDictionary *cue=self.cues[self.cueIndex];
+        double end=[cue[@"end"] doubleValue];
+        if(time<end)return;
+        NSUInteger next=self.cueIndex+1;
+        if(next>=self.cues.count){[self finishChapter];return;}
+        NSDictionary *following=self.cues[next];
+        double begin=[following[@"begin"] doubleValue];
+        if(![following[@"audio"] isEqual:self.resource]||fabs(begin-end)>0.015){
+            self.boundaryStart=[NSProcessInfo processInfo].systemUptime;self.lastHandoffPrepared=NO;
+            [self seekToCue:next offset:0 autoplay:self.wantsPlayback];return;
+        }
+        self.cueIndex=next;[self announceCue];
+    }
+}
+- (void)tick:(NSTimer *)timer {
+    if(self.state!=RBPlaybackPlaying||!self.player.isPlaying)return;
+    [self advanceAtTime:self.player.currentTime];
+}
+- (void)audioPlayerDidFinishPlaying:(AVAudioPlayer *)player successfully:(BOOL)flag {
+    if(player!=self.player||self.state!=RBPlaybackPlaying)return;
+    if(!flag){[self fail:RBPlaybackError(@"Audio decode did not finish")];return;}
+    // Encoded file durations may be a few frames shorter than the SMIL end.
+    double end=[self.cues[self.cueIndex][@"end"] doubleValue];
+    if(player.duration+0.25<end){[self fail:RBPlaybackError(@"Audio ended before its SMIL clip")];return;}
+    [self advanceAtTime:MAX(end,player.duration)];
+    if(player==self.player&&self.state==RBPlaybackPlaying&&!player.isPlaying)
+        [self fail:RBPlaybackError(@"SMIL requests another clip beyond the end of this audio file")];
+}
+- (void)audioPlayerDecodeErrorDidOccur:(AVAudioPlayer *)player error:(NSError *)error {
+    if(player==self.player)[self fail:error];
+}
+- (void)interruption:(NSNotification *)note {
+    if(![NSThread isMainThread]){
+        dispatch_async(dispatch_get_main_queue(),^{[self interruption:note];});return;
+    }
+    NSInteger type=[note.userInfo[AVAudioSessionInterruptionTypeKey] integerValue];
+    if(type==AVAudioSessionInterruptionTypeBegan){
+        [RBAudioSessionCoordinator invalidateForNotification:note];
+        self.interrupted=YES;self.resumeAfterInterruption=self.wantsPlayback;
+        [self.player pause];[self stopClock];
+        if(self.state==RBPlaybackPlaying)[self updateState:RBPlaybackPaused];
+    }else{
+        // Ignore an end event after an explicit Play already reacquired audio.
+        if(!self.interrupted)return;
+        self.interrupted=NO;
+        BOOL resume=self.resumeAfterInterruption&&([note.userInfo[AVAudioSessionInterruptionOptionKey] unsignedIntegerValue]&AVAudioSessionInterruptionOptionShouldResume);
+        self.resumeAfterInterruption=NO;
+        self.wantsPlayback=resume;
+        if(resume&&self.state==RBPlaybackPaused&&self.player)[self startOrPause];
+    }
+}
+- (void)routeChanged:(NSNotification *)note {
+    if([note.userInfo[AVAudioSessionRouteChangeReasonKey] unsignedIntegerValue]!=AVAudioSessionRouteChangeReasonOldDeviceUnavailable)return;
+    if([NSThread isMainThread])[self pause];
+    else dispatch_async(dispatch_get_main_queue(),^{[self pause];});
+}
+@end
