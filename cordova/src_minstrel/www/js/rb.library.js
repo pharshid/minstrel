@@ -490,7 +490,8 @@ RB.Library.initializationCompleted = function(message) {
             RB.UI.showNotification(RB.UI.i18n(RB.Library.UI.txtUpdatingLibraryItemsWarning));
             RB.Library.refreshLibraryList(true);
         } else {
-            RB.Library.refreshLibraryList(false);
+            // Refresh shared USB books on each iOS launch without duplicating files.
+            RB.Library.refreshLibraryList(RB.App.isIOS());
         }
     } catch (e) {
         RB.App.message('A fatal error occurred while getting filesystem information. You might need to force close Minstrel and start it again.', RB.App.MessageSeverityEnum.CRITICAL);

@@ -113,6 +113,7 @@ NSString * const RBLIBRARIAN_FORMAT_CBZ                                 = @"cbz"
             
             // full
             if ([mode isEqualToString:RBLIBRARIAN_ARGUMENT_MODE_FULL]) {
+                [RBLibrarian discoverSharedEPUBLinks];
                 NSEnumerator *iter = [formats keyEnumerator];
                 id f;
                 while ((f = [iter nextObject]) != nil) {
@@ -167,6 +168,32 @@ NSString * const RBLIBRARIAN_FORMAT_CBZ                                 = @"cbz"
 
 
 
+
+// USB transfers store EPUBs in Media/Downloads. Create lightweight aliases in
+// Documents so the existing library, reader and per-book storage can use
+// their normal relative paths. Never replace or delete a source book.
++ (void)discoverSharedEPUBLinks
+{
+    NSFileManager *fm = [NSFileManager defaultManager];
+    NSString *source = @"/var/mobile/Media/Downloads";
+    NSString *documents = [RBLibrarian getDocumentsDirectoryPath];
+    if (!documents.length) return;
+    NSString *links = [documents stringByAppendingPathComponent:@"USB Books"];
+    NSArray *names = [fm contentsOfDirectoryAtPath:source error:nil];
+    if (!names.count) return;
+    [fm createDirectoryAtPath:links withIntermediateDirectories:YES attributes:nil error:nil];
+    NSDictionary *folder = [fm attributesOfItemAtPath:links error:nil];
+    if (![[folder fileType] isEqualToString:NSFileTypeDirectory]) return;
+    for (NSString *name in names) {
+        if ([name hasPrefix:@"."] || ![[name.pathExtension lowercaseString] isEqualToString:@"epub"]) continue;
+        NSString *path = [source stringByAppendingPathComponent:name];
+        NSDictionary *attrs = [fm attributesOfItemAtPath:path error:nil];
+        if (![[attrs fileType] isEqualToString:NSFileTypeRegular] || ![fm isReadableFileAtPath:path]) continue;
+        NSString *alias = [links stringByAppendingPathComponent:name];
+        if ([fm attributesOfItemAtPath:alias error:nil] || [fm fileExistsAtPath:alias]) continue;
+        [fm createSymbolicLinkAtPath:alias withDestinationPath:path error:nil];
+    }
+}
 
 + (void)discoverPublicationFiles:(NSString *)rootDirectory formatHandler:(id)fh publications:(NSMutableArray *)publications
 {

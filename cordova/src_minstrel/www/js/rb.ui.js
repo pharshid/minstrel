@@ -958,7 +958,8 @@ RB.UI.changePage = function(id) {
 // getters
 RB.UI.getElement = function(id) {
     if (typeof id === 'string') {
-        return $('#' + id);
+        // EPUB IDs are literal strings, not CSS selectors (e.g. chapter-1.xhtml-s0).
+        return $(document.getElementById(id));
     }
     return $(id); 
 };
@@ -1006,8 +1007,11 @@ RB.UI.scrollTo = function(parent, target, offset, duration) {
     } else {
         parent = RB.UI.getElement(parent);
     }
-    if (target.slice(-2) !== 'px') {
-        target = '#' + target;
+    var element = document.getElementById(target);
+    if (element) {
+        target = $(element);
+    } else if (target.slice(-2) !== 'px') {
+        return;
     }
     parent.scrollTo(target, {offset: offset, duration: duration, axis: 'y'});
 };

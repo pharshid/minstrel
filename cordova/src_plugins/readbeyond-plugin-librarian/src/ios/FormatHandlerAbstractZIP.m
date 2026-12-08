@@ -80,7 +80,7 @@ NSString * const PATTERN_TITLE              = @"title:(.*?)[\r\n]";
     NSString    *rp     = [file substringFromIndex:([[RBLibrarian getDocumentsDirectoryPath] length]+1)];
     NSString    *id     = [NSString stringWithFormat:@"%lx", (unsigned long)[rp hash]];
     NSString    *title  = [NSString stringWithFormat:@"File %@", name];
-    NSDictionary *attrs = [[NSFileManager defaultManager] attributesOfItemAtPath:ap error:nil];
+    NSDictionary *attrs = [[NSFileManager defaultManager] attributesOfItemAtPath:[ap stringByResolvingSymlinksInPath] error:nil];
 
     [p setAbsolutePath:ap];
     [p setRelativePath:rp];
