@@ -147,12 +147,16 @@ static void CollectLabels(UIView *root,NSMutableArray *strings) {
         if(![self check:[old isEqual:new] name:@"typographyPreservesText"])return;
         self.originalFrame=r.view.frame;
         NSUInteger portraitPages=[[[r valueForKey:@"pageMap"] pages] count];
-        NSUInteger before=[r visibleTextAnchor];
+        // The first glyph of a reflowed page is not necessarily the saved
+        // text anchor. Check the original anchor and the visible page at
+        // each size; do not allow accumulating page-start drift.
+        NSUInteger before=self.anchor;
+        if(![self check:[[r valueForKey:@"preservesReflowAnchor"] boolValue]&&[[r valueForKey:@"reflowAnchor"] unsignedIntegerValue]==before name:@"exactReflowAnchorRetained"])return;
         r.view.frame=CGRectMake(0,0,1024,768);[r viewDidLayoutSubviews];
         NSUInteger landscapePages=[[[r valueForKey:@"pageMap"] pages] count];
-        BOOL landscape=[self pageContains:before];
+        BOOL landscape=[self pageContains:before]&&[[r valueForKey:@"reflowAnchor"] unsignedIntegerValue]==before;
         r.view.frame=self.originalFrame;[r viewDidLayoutSubviews];
-        BOOL portrait=[self pageContains:before];
+        BOOL portrait=[self pageContains:before]&&[[r valueForKey:@"reflowAnchor"] unsignedIntegerValue]==before;
         self.report[@"portraitPageCount"]=@(portraitPages);self.report[@"landscapePageCount"]=@(landscapePages);
         if(![self check:landscape&&portrait&&landscapePages>0 name:@"viewportReflowPreservesAnchor"])return;
         [r showSelectableText];[self advance];break;

@@ -505,6 +505,7 @@ static NSDictionary *RBMemory(void) {
         self.status.text=@"Section anchor is not available in the native rendering";
         return NO;
     }
+    self.preservesReflowAnchor=NO;
     if(self.pageMap&&!self.reader.scrollEnabled)
         [self showPage:[self.pageMap pageForTextOffset:range?range.rangeValue.location:0] persist:NO];
     else if(!fragment.length)[self.reader setContentOffset:CGPointMake(-self.reader.contentInset.left,-self.reader.contentInset.top) animated:NO];
@@ -1339,6 +1340,7 @@ static NSDictionary *RBMemory(void) {
     }
     self.geometryCount=self.highlightLayers.count;
     if(scroll&&!CGRectIsNull(unionRect)){
+        self.preservesReflowAnchor=NO;
         if(self.pageMap&&!self.reader.scrollEnabled){
             [self showPage:[self.pageMap pageForTextOffset:range.location] persist:NO];
         }else{
