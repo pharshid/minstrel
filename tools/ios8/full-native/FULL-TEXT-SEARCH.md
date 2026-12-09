@@ -6,7 +6,7 @@ Search captures the publication, prepared paths, opening chapter and render opti
 
 ## Coverage and limits
 
-Each submission accepts 1–128 UTF-16 query units after trimming outer whitespace. It attempts at most 64 sections, admits at most 512 KiB of XHTML per section and 8 MiB total, searches rendered strings up to 256 Ki UTF-16 units, and retains up to 100 non-overlapping hits with 96-unit excerpts. Render failures and oversized sections count as skipped. Book scope also counts omitted spine items. A stopped scan or a scan that hits a limit reports partial coverage, including when exactly 100 hits were found.
+Each submission accepts 1–128 UTF-16 query units after trimming outer whitespace. It attempts at most 256 sections, admits at most 512 KiB of XHTML per section and 8 MiB total, searches rendered strings up to 256 Ki UTF-16 units, and retains up to 100 non-overlapping hits with 96-unit excerpts. Render failures and oversized sections count as skipped. Book scope also counts omitted spine items. A stopped scan or a scan that hits a limit reports partial coverage, including when exactly 100 hits were found.
 
 The byte budget covers chapter XHTML. The existing renderer owns linked-resource limits and can allocate a rendered chapter before search checks its string length. Cancellation discards outstanding work and takes effect between renders and matches. An in-progress synchronous render or Foundation comparison can finish. Results cover characters produced by DTCoreText, including renderer substitutions. Image pixels and separate resource viewers supply no search text. Closing the sheet or choosing a hit ends the search session. The standalone RBBookSearch source-XHTML scanner remains independent.
 

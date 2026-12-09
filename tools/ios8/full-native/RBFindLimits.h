@@ -5,7 +5,7 @@
 #include <stdbool.h>
 
 enum {
-    RBFindChapterLimit = 64,
+    RBFindChapterLimit = 256,
     RBFindSourceLimit = 512 * 1024,
     RBFindTotalSourceLimit = 8 * 1024 * 1024,
     RBFindUnitLimit = 256 * 1024,

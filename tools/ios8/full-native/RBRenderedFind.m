@@ -91,7 +91,7 @@ NSArray *RBFindMatches(NSString *text,NSString *query,NSUInteger limit,NSOperati
 - (void)searchBarSearchButtonClicked:(UISearchBar *)bar {
     [self reset];[bar resignFirstResponder];
     NSString *query=[bar.text stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
-    if(!query.length||query.length>128){self.navigationItem.prompt=@"Enter 1–128 UTF-16 units";return;}
+    if(!query.length||query.length>128){self.navigationItem.prompt=@"Enter a shorter search term (1–128 characters)";return;}
     BOOL book=bar.selectedScopeButtonIndex==1;
     _next=book?0:_current;_end=book?_paths.count:_current+1;_omitted=book?_publication.omittedSpineCount:0;
     _attempted=_bytes=_skipped=0;_token=[NSOperation new];
