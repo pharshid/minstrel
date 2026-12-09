@@ -48,3 +48,7 @@ Fresh 0.14 automated evidence and normal-launch results are in the [0.14 device 
 The [0.16 position-model milestone](MILESTONE-0.16.md) adds a twelfth portable C suite and 25 native model checks plus the actual rendered-sentence assertion in the native reader UI suite. These are isolated validation-bundle results, not live position synchronization.
 
 The [0.21 live acceptance](MILESTONE-0.21.md) records the first full trusted authenticated read-aloud acquisition and position/conflict round trip on the actual iPad, with eleven passing live assertions plus independent server/database and downloaded-byte readback. This is a separate synthetic-fixture validation gate, not a release acceptance of the ordinary reader UI.
+
+## 0.22 production reader controls
+
+The [0.22 milestone](MILESTONE-0.22.md) adds manual reader-facing pull/publish, exact sentence preview and store-first independent anchor application. The physical iPad passed 77/77 top-level assertions, including all 20 new reader UI checks, and all existing nested suites. The synthetic remote envelopes exercise the real native reader and SQLite commits, not live API requests through these controls. The 0.21 transport acceptance is separate. Real-account use through production controls, actual secure session persistence and extended/manual acceptance remain pending. The ordinary 0.14 database was byte-identical.

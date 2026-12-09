@@ -401,3 +401,7 @@ The [0.19 candidate](MILESTONE-0.19.md) adds an explicit one-shot position trans
 ## 0.21 live acceptance
 
 The [0.21 device report](MILESTONE-0.21.md) supersedes the earlier pending live gates. After user-approved system trust and device-code authorization, the actual native client acquired the designated read-aloud over HTTPS, verified its exact edition and bytes, resolved its real SMIL fragment, and completed one position POST/GET and deliberate stale-proposal 409 with exact readback. The server independently retained the accepted timestamp and locator. In-memory previews preserved the other local anchor. This proves the exercised live transport and model path for the synthetic publication, not production reader UI/commit wiring or general automatic synchronization.
+
+## 0.22 production reader controls
+
+The [0.22 milestone](MILESTONE-0.22.md) adds manual reader-facing pull/publish, exact sentence preview and store-first independent anchor application. The physical iPad passed 77/77 top-level assertions, including all 20 new reader UI checks, and all existing nested suites. The synthetic remote envelopes exercise the real native reader and SQLite commits, not live API requests through these controls. The 0.21 transport acceptance is separate. Real-account use through production controls, actual secure session persistence and extended/manual acceptance remain pending. The ordinary 0.14 database was byte-identical.
