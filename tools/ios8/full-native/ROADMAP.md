@@ -1,6 +1,6 @@
 # Native reader roadmap
 
-The development candidate is 0.14. Its new reader, catalog and format workflows require fresh physical acceptance. The latest device-validated candidate remains 0.13, reading-v13-identity. Its cumulative run supersedes the earlier 0.13 host-only record. [0.13 device report](MILESTONE-0.13-DEVICE.md) · [Hardware results](tests/evidence/0.13-device-results.json) · [Current verification procedure](VERIFICATION.md)
+The development candidate is 0.14. Its [combined host/build and reproducibility results](MILESTONE-0.14.md) passed. Its new reader, catalog and format workflows require fresh physical acceptance. The latest device-validated candidate remains 0.13, reading-v13-identity. Its cumulative run supersedes the earlier 0.13 host-only record. [0.13 device report](MILESTONE-0.13-DEVICE.md) · [Hardware results](tests/evidence/0.13-device-results.json) · [Current verification procedure](VERIFICATION.md)
 
 | Area | Implemented scope | Remaining work |
 |---|---|---|
@@ -11,7 +11,7 @@ The development candidate is 0.14. Its new reader, catalog and format workflows 
 | Comics | Indexed CBZ reading, numeric ordering, lazy bounded images, zoom, page picker and independent resume | Physical image/zoom/rotation/memory acceptance; spreads, RTL page-order settings and richer comic metadata |
 | Catalog acquisition | Native OPDS 1.2/2 subset, explicit navigation/pagination and bounded EPUB/MP3/M4B downloads | Live device transport acceptance; authentication, OpenSearch, resumable/background downloads and additional acquisition workflows |
 | EPUB fidelity | Local reflowable EPUB 2/3, SMIL, links/notes, bounded tables and static images/SVG | Fixed-layout EPUB; broader CSS, complex SVG, MathML, ruby, vertical writing, bidirectional and CJK fidelity; representative visual corpus |
-| Server synchronization | Local durable positions and explicit note export | Agreed server/API and authentication; portable publication/location identity; conflict-aware reading/listening/annotation sync |
+| Server synchronization | Local durable positions and explicit note export | Storyteller on dev selected as target; implement authentication and portable publication/location identity, then conflict-aware sync that preserves separate local reading/listening anchors; annotation sync remains separate |
 | Product readiness | Bounded local resources, transactional migrations, host regression runner and deterministic ARMv7 build pipeline | Current-device acceptance, recovery/backup exercise, localization, custom fonts, wider accessibility and performance coverage |
 
 ## Historical 0.13 release checklist

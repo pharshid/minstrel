@@ -1,0 +1,98 @@
+{
+  "milestone": "0.14",
+  "recordedDate": "2026-12-09",
+  "timeZone": "Asia/Tehran",
+  "sourceCommit": "f49a33cd06be216b2ce7fefdbcb98261d976e0f9",
+  "branch": "ios8-modernization",
+  "sourceTreeCleanAtBuild": true,
+  "candidate": "reading-v14-cloud-20261209",
+  "runtime": "dev",
+  "cloudSubagents": {
+    "available": true,
+    "maximumConcurrentWorkers": 3,
+    "totalConcurrencyIncludingCoordinator": 4,
+    "execution": "Cloud GPT agents, code and builds on the On dev runtime"
+  },
+  "deviceInstalled": false,
+  "deviceTestsRun": false,
+  "latestDeviceValidatedMilestone": "0.13",
+  "deviceBlocker": {
+    "ideviceIdExitCode": 255,
+    "ideviceIdResult": "Unable to retrieve device list",
+    "usbmuxd": "inactive",
+    "usbmuxdSocketPresent": false,
+    "lsusb": "Linux USB root hubs only"
+  },
+  "hostChecks": {
+    "compilerFlags": "-O2 -Wall -Wextra -Werror",
+    "cSuiteCount": 11,
+    "cSuites": [
+      "test-listening-policy",
+      "test-smil",
+      "test-book-search",
+      "test-package-properties",
+      "bookmark-sql",
+      "test-find-limits",
+      "test-audiobook-time",
+      "catalog-fields",
+      "test-opds-core",
+      "test-comic-policy",
+      "test-abz-playlist"
+    ],
+    "cSuitesPassed": 11,
+    "reportedAssertionCounts": {
+      "test-listening-policy": 53,
+      "test-smil": 88
+    },
+    "offlineOPDSPythonTests": 2,
+    "offlineOPDSPythonTestsPassed": 2,
+    "validationLog": "/home/pharshid/workspace/minstrel-builds/reading-v14-cloud-20261209/validation.log"
+  },
+  "build": {
+    "nativeSourcesCompiled": 144,
+    "architecture": "ARMv7",
+    "bundleVersion": "14",
+    "shortVersion": "0.14",
+    "minimumOS": "8.0.0",
+    "ipaPath": "/home/pharshid/workspace/minstrel-builds/reading-v14-cloud-20261209/MinstrelText.ipa",
+    "ipaBytes": 908557,
+    "ipaSha256": "4eb044a2be9797b4f0dd673f604d77856f4ecd716511fb088ac2b18ced435f3c",
+    "unsignedIpaSha256": "cb0413d99a225615c1055135254487cbb57585b9a6dc73d7a9336d5112e76091",
+    "zipIntegrityPassed": true,
+    "codeSignatureLoadCommandPresent": true,
+    "backgroundAudioDeclared": true,
+    "noBundledJavaScriptOrHtml": true,
+    "noDirectWebKitJavaScriptCoreCordovaLinkage": true,
+    "noUIWebViewOrWKWebViewSymbols": true
+  },
+  "reproducibility": {
+    "passed": true,
+    "freshBuilds": 2,
+    "objectsCompared": 144,
+    "signedIpaByteIdentical": true,
+    "unsignedIpaByteIdentical": true,
+    "candidateHashesMatchFreshBuilds": true,
+    "noEmbeddedStagingPaths": true
+  },
+  "nativeValidation": {
+    "compiled": true,
+    "executed": false,
+    "readerLaunch": "--verify-native-reader-ui",
+    "opds": "Offline subreport within native-reader-ui-result.plist",
+    "comicLaunch": "--verify-native-comics",
+    "abzLaunch": "--verify-native-abz"
+  },
+  "dataFormats": {
+    "readingStoreSchema": 5,
+    "publicationIndexFormat": 5,
+    "catalogFieldsVersion": 2
+  },
+  "limitations": [
+    "No 0.14 device acceptance or installation in this session",
+    "No live OPDS transport exercised by offline native fixtures",
+    "Standalone audiobooks remain foreground-only; ABZ has no automatic next-track playback",
+    "OPDS client has no authentication or progress synchronization",
+    "Storyteller server setup is separate from this candidate and does not add native client synchronization",
+    "Broader EPUB fidelity, portable annotation import, localization and wider accessibility remain work"
+  ]
+}

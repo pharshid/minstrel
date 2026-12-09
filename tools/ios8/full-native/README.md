@@ -1,6 +1,6 @@
 # Minstrel Text: zero-JavaScript rendering experiment
 
-**Development candidate: 0.14. Latest device-validated milestone: 0.13, installed as reading-v13-identity on iPad mini 1 (iPad2,6), ARMv7, iOS 8.4.1.** The new candidate has not been installed or accepted on the physical iPad. See the [0.13 device report](MILESTONE-0.13-DEVICE.md), [recorded device results](tests/evidence/0.13-device-results.json), [current roadmap](ROADMAP.md), and [verification procedure](VERIFICATION.md).
+**Development candidate: 0.14. Latest device-validated milestone: 0.13, installed as reading-v13-identity on iPad mini 1 (iPad2,6), ARMv7, iOS 8.4.1.** The new candidate has not been installed or accepted on the physical iPad. See the [0.14 candidate report](MILESTONE-0.14.md), [0.13 device report](MILESTONE-0.13-DEVICE.md), [recorded device results](tests/evidence/0.13-device-results.json), [current roadmap](ROADMAP.md), and [verification procedure](VERIFICATION.md).
 
 ## Supported scope
 
