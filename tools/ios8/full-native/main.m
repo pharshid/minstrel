@@ -23,6 +23,9 @@
 #import "RBLibraryCatalog.h"
 #import "RBLibraryController.h"
 #import "RBAudiobooks.h"
+#import "RBOPDSController.h"
+#import "RBComics.h"
+#import "RBComicValidation.h"
 #import "RBLibraryValidation.h"
 #import "RBReadingUI.h"
 #import "RBAnnotationUI.h"
@@ -68,6 +71,7 @@ static NSDictionary *RBMemory(void) {
 @property(nonatomic) NSUInteger chapterRequestGeneration;
 @property(nonatomic) NSUInteger annotationRequestGeneration;
 @property(nonatomic) BOOL readerUITesting;
+@property(nonatomic) BOOL comicTesting,comicTestStarted;
 @property(nonatomic) BOOL readerUITestStarted;
 @property(nonatomic) BOOL realInterruptionTesting;
 @property(nonatomic) BOOL backgroundFallbackTesting;
@@ -232,6 +236,7 @@ static double RBListeningUptime(void){return [NSProcessInfo processInfo].systemU
     self.catalogObservation=[args containsObject:@"--observe-native-library"];
     self.catalogObservationRunID=[NSUUID UUID].UUIDString;
     self.readerUITesting=[args containsObject:@"--verify-native-reader-ui"];
+    self.comicTesting=[args containsObject:@"--verify-native-comics"];
     self.p0Testing=[args containsObject:@"--verify-native-p0"];
     self.speedTesting=[args containsObject:@"--verify-native-speed"];
     self.enduranceSeconds=180;self.enduranceRate=1;
@@ -269,7 +274,7 @@ static double RBListeningUptime(void){return [NSProcessInfo processInfo].systemU
     // Independent validation launches always begin at their fixture's initial
     // chapter. Reopening books within a run still exercises saved positions.
     if(self.p0Testing||self.readerUITesting||self.appearanceTesting||self.listeningTesting)[[NSFileManager defaultManager] removeItemAtPath:RBReportPath(database) error:nil];
-    if(!self.smilTesting&&!self.catalogTesting&&!self.testing&&!self.transitionTesting&&!self.cacheRepairTest&&!self.lifecycleTesting&&!self.realInterruptionTesting&&!self.backgroundFallbackTesting&&!self.speedTesting)
+    if(!self.comicTesting&&!self.smilTesting&&!self.catalogTesting&&!self.testing&&!self.transitionTesting&&!self.cacheRepairTest&&!self.lifecycleTesting&&!self.realInterruptionTesting&&!self.backgroundFallbackTesting&&!self.speedTesting)
         self.readingStore=[[RBReadingStore alloc] initWithPath:RBReportPath(database) error:&storeError];
     self.storageFailed=storeError!=nil;
     [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(saveBeforeBackground:) name:UIApplicationDidEnterBackgroundNotification object:nil];
@@ -380,6 +385,7 @@ static double RBListeningUptime(void){return [NSProcessInfo processInfo].systemU
         UISwipeGestureRecognizer *swipe=[[UISwipeGestureRecognizer alloc] initWithTarget:self action:@selector(turnPage:)];
         swipe.direction=[direction unsignedIntegerValue];[self.reader addGestureRecognizer:swipe];[narrationTap requireGestureRecognizerToFail:swipe];
     }
+    if(self.comicTesting){self.status.text=@"Preparing comic verification…";return;}
     if(self.smilTesting){RBRunSMILValidation(self);return;}
     if(self.catalogTesting){RBRunLibraryValidation(self);return;}
     NSString *path=nil;
@@ -394,9 +400,15 @@ static double RBListeningUptime(void){return [NSProcessInfo processInfo].systemU
     if(path)[self openPublication:path];
     else {self.status.text=@"Copy a reflowable EPUB into Downloads or app Documents.";[self controls];}
 }
+- (void)viewDidAppear:(BOOL)animated {
+    [super viewDidAppear:animated];
+    if(self.comicTesting&&!self.comicTestStarted&&!self.presentedViewController){
+        self.comicTestStarted=YES;RBRunComicValidation(self);
+    }
+}
 - (void)dealloc {[[NSNotificationCenter defaultCenter] removeObserver:self];}
 - (BOOL)isTestLaunch {
-    return self.smilTesting||self.listeningTesting||self.appearanceTesting||self.catalogTesting||self.p0Testing||self.speedTesting||self.testing||self.transitionTesting||self.lifecycleTesting||self.libraryTesting||self.textLibraryTesting||self.storageWriteTest||self.storageRestoreTest||self.cacheRepairTest||self.readerUITesting||self.realInterruptionTesting||self.backgroundFallbackTesting;
+    return self.comicTesting||self.smilTesting||self.listeningTesting||self.appearanceTesting||self.catalogTesting||self.p0Testing||self.speedTesting||self.testing||self.transitionTesting||self.lifecycleTesting||self.libraryTesting||self.textLibraryTesting||self.storageWriteTest||self.storageRestoreTest||self.cacheRepairTest||self.readerUITesting||self.realInterruptionTesting||self.backgroundFallbackTesting;
 }
 - (void)openPublication:(NSString *)path {
     if(![RBLocalLibrary containsPath:path]){self.status.text=@"Local EPUB is no longer available.";return;}
@@ -475,8 +487,26 @@ static double RBListeningUptime(void){return [NSProcessInfo processInfo].systemU
     browser.closed=^{RBReader *reader=weakSelf;reader.audiobookBrowser=nil;[reader publishMedia];};
     [(UINavigationController *)self.presentedViewController pushViewController:browser animated:YES];
 }
+- (void)showLibrarySources:(UIBarButtonItem *)sender {
+    if(![self.presentedViewController isKindOfClass:[UINavigationController class]])return;
+    UINavigationController *nav=(UINavigationController *)self.presentedViewController;
+    if(nav.presentedViewController||![nav.topViewController isKindOfClass:[RBLibraryController class]])return;
+    UIAlertController *menu=[UIAlertController alertControllerWithTitle:@"Library" message:nil preferredStyle:UIAlertControllerStyleActionSheet];
+    __weak RBReader *weakSelf=self;
+    [menu addAction:[UIAlertAction actionWithTitle:@"Audiobooks" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action){[weakSelf showAudiobooks];}]];
+    [menu addAction:[UIAlertAction actionWithTitle:@"Comics (CBZ)" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action){
+        if(weakSelf.presentedViewController==nav)[nav pushViewController:[RBComics new] animated:YES];
+    }]];
+    [menu addAction:[UIAlertAction actionWithTitle:@"Online catalogs" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action){
+        if(weakSelf.presentedViewController==nav)[nav pushViewController:[RBOPDSController new] animated:YES];
+    }]];
+    [menu addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:nil]];
+    menu.popoverPresentationController.barButtonItem=sender;
+    [nav presentViewController:menu animated:YES completion:nil];
+}
 - (void)showLibrary {
     if(self.busy||self.playback.state==RBPlaybackLoading)return;
+    self.annotationRequestGeneration++;
     __weak RBReader *weakSelf=self;
     RBLibraryController *list=[[RBLibraryController alloc] initWithLoader:^(RBLibraryLoadCompletion completion){
         RBReader *r=weakSelf;if(!r)return;
@@ -512,7 +542,9 @@ static double RBListeningUptime(void){return [NSProcessInfo processInfo].systemU
     list.sortMode=[[NSUserDefaults standardUserDefaults] stringForKey:@"RBLocalLibrarySort"]?:@"recent";
     list.sortModeChanged=^(NSString *mode){[[NSUserDefaults standardUserDefaults] setObject:mode forKey:@"RBLocalLibrarySort"];};
     [list view];
-    list.navigationItem.leftBarButtonItems=@[list.navigationItem.leftBarButtonItem,[[UIBarButtonItem alloc] initWithTitle:@"Audiobooks" style:UIBarButtonItemStylePlain target:self action:@selector(showAudiobooks)]];
+    UIBarButtonItem *sources=[[UIBarButtonItem alloc] initWithTitle:@"More" style:UIBarButtonItemStylePlain target:self action:@selector(showLibrarySources:)];
+    sources.accessibilityLabel=@"More library sources";
+    list.navigationItem.leftBarButtonItems=@[list.navigationItem.leftBarButtonItem,sources];
     UINavigationController *nav=[[UINavigationController alloc] initWithRootViewController:list];
     nav.modalPresentationStyle=UIModalPresentationFormSheet;
     [self presentViewController:nav animated:YES completion:nil];

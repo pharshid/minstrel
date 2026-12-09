@@ -48,6 +48,8 @@ def verify():
         ("test-audiobook-time", [], ["-lm"], []),
         ("catalog-fields", ["RBCatalogFields.c"], xml,
          [native / "tests/catalog-fields.opf"]),
+        ("test-opds-core", ["RBOPDSCore.c"], xml, []),
+        ("test-comic-policy", ["RBComicPolicy.c"], [], []),
     ]
     with tempfile.TemporaryDirectory(prefix="minstrel-tests-") as directory:
         for name, sources, libraries, arguments in suites:

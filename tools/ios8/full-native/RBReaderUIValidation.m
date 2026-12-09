@@ -7,6 +7,7 @@
 #import "RBReadingStore.h"
 #import "RBAnnotationUI.h"
 #import "RBAnnotationPresentation.h"
+#import "RBOPDSCatalog.h"
 #import <objc/runtime.h>
 #import <mach/mach.h>
 #import <math.h>
@@ -68,6 +69,8 @@ static void CollectLabels(UIView *root,NSMutableArray *strings) {
     self.reader=reader;self.report=[NSMutableDictionary dictionary];
     self.report[@"runID"]=[[NSUUID UUID] UUIDString];self.report[@"startedAt"]=[NSDate date];
     self.report[@"orientationTest"]=@"Programmatic view bounds; physical rotation not exercised";
+    NSDictionary *catalog=RBOPDSNativeValidation();self.report[@"opds"]=catalog?:@{};
+    if(![self check:[catalog[@"ok"] boolValue] name:@"offlineOPDSFixtures"])return;
     self.timer=[NSTimer timerWithTimeInterval:0.15 target:self selector:@selector(tick:) userInfo:nil repeats:YES];
     [[NSRunLoop mainRunLoop] addTimer:self.timer forMode:NSRunLoopCommonModes];
     self.began=[NSProcessInfo processInfo].systemUptime;
