@@ -140,3 +140,7 @@ Use http://127.0.0.1:18080 on Windows. The dedicated loopback-only paced forward
 ## Synthetic read-aloud import (0.18)
 
 A supported configuration-file watch rule now watches only /data/minstrel-validation-library in reference mode. The Native Timed Plain Fixture is registered ALIGNED, 15,479 bytes, with matching server fingerprint and original bytes. The dedicated optional compose.validation-library.yaml overlay is included by storyteller.sh; a controlled server recreation and health check passed, and the original administrator remains. The iPad's isolated Wi-Fi diagnostic returned no IPv4 address. The HTTPS gateway and browser relay remain loopback-only; connect the iPad to a reachable private Wi-Fi network before setting up restricted TLS access. See the [0.18 milestone](MILESTONE-0.18.md).
+
+## Restricted iPad HTTPS transport (0.19)
+
+The iPad at 192.168.137.94 reached https://192.168.137.1:18443 through a single-source Windows hotspot relay, paced WSL loopback transport and a separate OpenSSL TLS compatibility bridge. The negotiated TLS 1.2 cipher was ECDHE-RSA-AES128-SHA256; TLS 1.1 rejected. The scoped development CA verification returned HTTP 200 on the physical iPad, while normal system trust returned -1202. A removable public-root-only profile was requested through the normal interactive install API; its installation is not confirmed. No silent install, firewall changes, global TLS policy change or main gateway modification. See the deployment gateway/ipad-access/README.md and [0.19 milestone](MILESTONE-0.19.md).

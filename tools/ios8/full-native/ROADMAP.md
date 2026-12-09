@@ -1,6 +1,6 @@
 # Native reader roadmap
 
-The installed candidate is 0.14. Its [host/build and reproducibility results](MILESTONE-0.14.md) and [automated physical-device gates](MILESTONE-0.14-DEVICE.md) passed, including ordinary schema-5 migration and two normal launches. Manual and extended acceptance remain pending. The [0.18 development candidate](MILESTONE-0.18.md) retains Storyteller device authorization and the new edition/shared-sentence model. Isolated native regression tests passed without replacing 0.14. [Current device results](tests/evidence/0.14-device-results.json) · [Historical 0.13 report](MILESTONE-0.13-DEVICE.md) · [Current verification procedure](VERIFICATION.md)
+The installed candidate is 0.14. Its [host/build and reproducibility results](MILESTONE-0.14.md) and [automated physical-device gates](MILESTONE-0.14-DEVICE.md) passed, including ordinary schema-5 migration and two normal launches. Manual and extended acceptance remain pending. The [0.19 development candidate](MILESTONE-0.19.md) retains Storyteller device authorization and the new edition/shared-sentence model. Isolated native regression tests passed without replacing 0.14. [Current device results](tests/evidence/0.14-device-results.json) · [Historical 0.13 report](MILESTONE-0.13-DEVICE.md) · [Current verification procedure](VERIFICATION.md)
 
 | Area | Implemented scope | Remaining work |
 |---|---|---|
@@ -27,3 +27,7 @@ Checked items record the cumulative 0.13 run on iPad2,6 with iOS 8.4.1. For a ne
 - [ ] Verify appearance restoration across processes and brightness through actual background and foreground transitions.
 - [ ] Exercise physical rotation, touch delivery, identified accessory controls and VoiceOver speech and gestures.
 - [ ] Repeat long-duration playback and inspect rendering across the book on this candidate. Earlier endurance results are recorded in the [0.9 report](MILESTONE-0.9.md).
+
+### 0.19 checkpoint
+
+Private iPad Wi-Fi TLS 1.2 transport passed a scoped-CA health check. The user must approve the public development root for normal system trust before live authorization. Position transport and edition revalidation are implemented with 24 native offline assertions; the remaining client work is explicit reader actions, preview/commit integration, live authenticated acquisition and two-way position/conflict acceptance.

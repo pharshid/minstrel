@@ -393,3 +393,7 @@ All implementation links below are pinned to web-v2.14.23. General documentation
 ## 0.18 implementation receipt
 
 The [0.18 candidate](MILESTONE-0.18.md) wires the edition model into exact authenticated read-aloud downloads and persists a bounded token-free association candidate. Local delegate tests prove pre/post metadata checks, full-file hashing, publication/cancellation and binding readback. The server now contains an ALIGNED synthetic read-aloud imported using its supported watch rule. No live authenticated download or position API call has passed yet. Revalidation of the stored association and the explicit pull/publish actions remain required.
+
+## 0.19 implementation receipt
+
+The [0.19 candidate](MILESTONE-0.19.md) adds an explicit one-shot position transport. It rehashes the locally acquired file, checks current authenticated book details, verifies the full server file hash via an exact one-byte range with the saved If-Range ETag, and repeats book detail/local identity checks before position requests. It preserves the original publication timestamp, retrieves the current remote position on HTTP 409, and reports uncertain POST outcomes without automatically resending. The server does not provide an atomic compare-and-set across edition metadata and position writes. Reader preview/commit and action UI remain unwired. Actual iPad Wi-Fi TLS 1.2 health with scoped development CA verification passed; normal system trust approval and live authorized actions are pending.
