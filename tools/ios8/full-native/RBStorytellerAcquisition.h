@@ -1,0 +1,17 @@
+#import <Foundation/Foundation.h>
+
+// Only the pinned server's exact readaloud acquisition URL is eligible.
+// Book detail, full file response headers, and post-download book detail
+// must agree. These records are candidates, not a permission to sync.
+NSString *RBSTReadaloudBookUUID(NSURL *origin,NSURL *url);
+NSDictionary *RBSTReadaloudDetails(NSURL *origin,NSString *userID,NSString *bookUUID,NSDictionary *json);
+NSDictionary *RBSTAcquisitionMetadata(NSDictionary *details,NSHTTPURLResponse *response);
+NSDictionary *RBSTParseBoundedBookDetail(NSData *data);
+enum { RBSTBookDetailLimit=2*1024*1024 };
+// Store a private candidate after full file verification and publication.
+// The caller must revalidate the local full SHA-256 and live server edition
+// before using this record to make any position requests.
+BOOL RBSTSaveAcquiredBinding(NSString *directory,NSString *filename,NSDictionary *metadata);
+NSDictionary *RBSTLoadAcquiredBinding(NSString *directory,NSString *filename);
+NSString *RBSTBindingDirectory(void);
+NSDictionary *RBStorytellerAcquisitionNativeValidation(void);

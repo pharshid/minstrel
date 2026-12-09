@@ -1,6 +1,8 @@
 #import "RBOPDSController.h"
 #import "RBOPDSCatalog.h"
 #import "RBStorytellerLogin.h"
+#import "RBStorytellerAcquisition.h"
+#import "RBStorytellerPosition.h"
 #import <fcntl.h>
 #import <unistd.h>
 #import <sys/stat.h>
@@ -55,6 +57,15 @@ static NSString *SafeFilename(NSString *title) {
 @interface RBOPDSTransfer : NSObject <NSURLSessionDataDelegate,NSURLSessionTaskDelegate>
 @property(nonatomic,strong) NSURL *URL;
 @property(nonatomic,strong) RBStorytellerSession *storytellerSession;
+// Only exact Storyteller readaloud URLs enter the bound acquisition path.
+@property(nonatomic,copy) NSString *storytellerBookUUID;
+@property(nonatomic,strong) NSDictionary *editionDetails,*editionMetadata;
+@property(nonatomic,strong) RBStorytellerEdition *verifiedEdition;
+@property(nonatomic,strong) NSMutableData *detailData;
+@property(nonatomic,strong) NSURL *detailURL;
+@property(nonatomic) NSUInteger detailStage; // 1 before file, 2 after verified file
+@property(nonatomic) BOOL detailResponseSeen;
+@property(nonatomic,copy) NSString *bindingDirectory;
 @property(nonatomic) RBOPDSKind kind;
 @property(nonatomic,copy) NSString *directory,*title,*temporary;
 @property(nonatomic,strong) NSMutableData *feed;
@@ -118,9 +129,46 @@ static bool CommitTransfer(void *context) {return [(__bridge RBOPDSTransfer *)co
     NSMutableURLRequest *request=[self requestForURL:self.URL];
     if(!request){[self finish:nil error:TransferError(@"Sign in again or open an address on the same HTTPS Storyteller server.")];return;}
     self.session=[NSURLSession sessionWithConfiguration:configuration delegate:self delegateQueue:TransferQueue()];
+    if(self.storytellerSession&&self.kind==RBOPDSEPUB){
+        self.storytellerBookUUID=RBSTReadaloudBookUUID(self.storytellerSession.origin,self.URL);
+        if(self.storytellerBookUUID){
+            self.bindingDirectory=RBSTBindingDirectory();
+            [self requestEditionDetails:1];return;
+        }
+    }
+    [self beginFileRequest:request];
+}
+- (void)beginFileRequest:(NSURLRequest *)request {
+    if(!request||self.finished||[self stopIfCancelled])return;
     self.task=[self.session dataTaskWithRequest:request];
     if([self stopIfCancelled])return;
     [self.task resume];
+}
+- (void)requestEditionDetails:(NSUInteger)stage {
+    if(self.finished||[self stopIfCancelled])return;
+    NSURL *url=[NSURL URLWithString:[NSString stringWithFormat:@"/api/v2/books/%@",self.storytellerBookUUID] relativeToURL:self.storytellerSession.origin].absoluteURL;
+    NSMutableURLRequest *request=[self requestForURL:url];
+    if(!request){[self finish:nil error:TransferError(@"The Storyteller session is no longer valid.")];return;}
+    [request setValue:@"application/json" forHTTPHeaderField:@"Accept"];
+    request.timeoutInterval=30;
+    self.detailStage=stage;self.detailURL=url;self.detailResponseSeen=NO;self.detailData=[NSMutableData data];
+    [self beginFileRequest:request];
+}
+- (void)completeEditionDetails:(NSError *)error {
+    NSUInteger stage=self.detailStage;
+    NSDictionary *detail=error||!self.detailResponseSeen?nil:RBSTReadaloudDetails(self.storytellerSession.origin,self.storytellerSession.userID,self.storytellerBookUUID,RBSTParseBoundedBookDetail(self.detailData));
+    self.detailData=nil;self.detailURL=nil;self.detailStage=0;
+    if(!detail||!self.storytellerSession.isValid){
+        [self finish:nil error:TransferError(@"Could not verify the read-aloud edition on the server. No unfinished file was added.")];return;
+    }
+    if(stage==1){
+        self.editionDetails=detail;
+        NSMutableURLRequest *request=[self requestForURL:self.URL];
+        if(!request){[self finish:nil error:TransferError(@"The Storyteller session is no longer valid.")];return;}
+        [self beginFileRequest:request];
+    }else if(![self.editionDetails isEqual:detail]||![self.verifiedEdition matchesLocalFileAndMetadata:self.editionMetadata]){
+        [self finish:nil error:TransferError(@"The read-aloud edition changed while downloading. Reopen its catalog and retry.")];
+    }else [self publishDownload];
 }
 - (void)finish:(NSDictionary *)result error:(NSError *)error {
     @synchronized(self){
@@ -144,7 +192,7 @@ static bool CommitTransfer(void *context) {return [(__bridge RBOPDSTransfer *)co
         if(!cleaned)error=TransferError(@"The transfer stopped, but temporary-file cleanup could not be confirmed. Reopen Minstrel to retry cleanup.");
         [ActivePartials removeObject:self.temporary];self.temporary=nil;
     }
-    self.task=nil;self.session=nil;self.storytellerSession=nil;
+    self.task=nil;self.session=nil;self.storytellerSession=nil;self.detailData=nil;self.detailURL=nil;self.verifiedEdition=nil;
     [ActiveTransfers removeObject:self];
     void(^completion)(NSDictionary *,NSError *)=[self.completion copy];
     self.completion=nil;self.progress=nil;self.feed=nil;
@@ -181,8 +229,10 @@ static bool CommitTransfer(void *context) {return [(__bridge RBOPDSTransfer *)co
 - (void)URLSession:(NSURLSession *)session task:(NSURLSessionTask *)task
     willPerformHTTPRedirection:(NSHTTPURLResponse *)response newRequest:(NSURLRequest *)request
     completionHandler:(void (^)(NSURLRequest *))completionHandler {
+    if(task&&self.task&&task!=self.task){completionHandler(nil);return;}
     NSURL *url=RBOPDSURL(request.URL.absoluteString,nil);
-    BOOL allowed=!self.finished&&![self cancellationRequested]&&url&&RBOPDSRedirectAllowed(self.URL.absoluteString.UTF8String,url.absoluteString.UTF8String,(unsigned)self.redirects);
+    // Bound edition requests must target exactly the documented endpoints.
+    BOOL allowed=!self.finished&&![self cancellationRequested]&&!self.storytellerBookUUID&&url&&RBOPDSRedirectAllowed(self.URL.absoluteString.UTF8String,url.absoluteString.UTF8String,(unsigned)self.redirects);
     // Build a fresh request, including only a same-origin bearer when signed in.
     // An authenticated transfer never follows an external redirect, even anonymously.
     NSMutableURLRequest *next=allowed?[self requestForURL:url]:nil;
@@ -218,7 +268,18 @@ static bool CommitTransfer(void *context) {return [(__bridge RBOPDSTransfer *)co
     NSHTTPURLResponse *http=[response isKindOfClass:[NSHTTPURLResponse class]]?(NSHTTPURLResponse *)response:nil;
     NSURL *url=RBOPDSURL(response.URL.absoluteString,nil);
     NSString *failure=nil;
-    if(self.finished||[self cancellationRequested]){completionHandler(NSURLSessionResponseCancel);[self stopIfCancelled];return;}
+    if(self.finished||[self cancellationRequested]||(task&&self.task&&task!=self.task)){completionHandler(NSURLSessionResponseCancel);[self stopIfCancelled];return;}
+    if(self.detailStage){
+        BOOL same=RBStorytellerSameOrigin(self.storytellerSession.origin,response.URL)&&[self.detailURL.absoluteString isEqual:response.URL.absoluteString];
+        BOOL forgotten=YES;
+        if(same&&http.statusCode==401)forgotten=[self.storytellerSession forgetAndInvalidate];
+        BOOL accepted=same&&http.statusCode==200&&!self.detailResponseSeen&&response.expectedContentLength<=RBSTBookDetailLimit;
+        if(!accepted){
+            completionHandler(NSURLSessionResponseCancel);
+            [self finish:nil error:TransferError(http.statusCode==401?(forgotten?@"The Storyteller session was rejected. Sign in again.":@"Session rejected. Saved-account removal failed; forget the account before signing in again."):http.statusCode==403?@"The account cannot read this publication.":@"The server did not return valid, bounded edition details.")];return;
+        }
+        self.detailResponseSeen=YES;completionHandler(NSURLSessionResponseAllow);return;
+    }
     if(!http||!url||self.receivedResponse)failure=@"The server did not return a supported HTTP response.";
     else if(self.storytellerSession&&!RBStorytellerSameOrigin(self.storytellerSession.origin,response.URL))failure=@"The response came from outside the signed-in HTTPS server.";
     else if(http.statusCode==401){
@@ -226,6 +287,10 @@ static bool CommitTransfer(void *context) {return [(__bridge RBOPDSTransfer *)co
         else failure=@"This catalog requires authentication. For Storyteller, use its Sign In action.";
     }else if(http.statusCode==403)failure=@"The account does not have permission for this catalog or publication.";
     else if(http.statusCode!=200)failure=[NSString stringWithFormat:@"The server returned HTTP %ld.",(long)http.statusCode];
+    if(!failure&&self.storytellerBookUUID){
+        self.editionMetadata=RBSTAcquisitionMetadata(self.editionDetails,http);
+        if(!self.editionMetadata)failure=@"The server file, hash or edition details do not agree. Reopen the catalog and retry.";
+    }
     uint64_t limit=self.kind==RBOPDSCatalog?RBOPDSFeedLimit:RBOPDSDownloadLimit;
     self.expected=response.expectedContentLength;
     // NSURLSession may decode a response even though identity was requested.
@@ -251,7 +316,13 @@ static bool CommitTransfer(void *context) {return [(__bridge RBOPDSTransfer *)co
     completionHandler(NSURLSessionResponseAllow);
 }
 - (void)URLSession:(NSURLSession *)session dataTask:(NSURLSessionDataTask *)task didReceiveData:(NSData *)data {
-    if(self.finished||[self stopIfCancelled])return;
+    if(self.finished||[self stopIfCancelled]||(task&&self.task&&task!=self.task))return;
+    if(self.detailStage){
+        if(!self.detailResponseSeen||!RBOPDSBytesFit(self.detailData.length,data.length,RBSTBookDetailLimit)){
+            [self finish:nil error:TransferError(@"The book details exceeded the supported size limit.")];return;
+        }
+        [self.detailData appendData:data];return;
+    }
     uint64_t limit=self.kind==RBOPDSCatalog?RBOPDSFeedLimit:RBOPDSDownloadLimit;
     if(!self.receivedResponse||!RBOPDSBytesFit(self.bytes,data.length,limit)){
         [self finish:nil error:TransferError(self.kind==RBOPDSCatalog?@"Catalog exceeded the 256 KiB limit.":@"Download exceeded the 2 GiB limit.")];return;
@@ -283,7 +354,12 @@ static bool CommitTransfer(void *context) {return [(__bridge RBOPDSTransfer *)co
         int result=RBOPDSPublishChecked(self.temporary.fileSystemRepresentation,destination.fileSystemRepresentation,CommitTransfer,(__bridge void *)self);
         if(!result){
             [ActivePartials removeObject:self.temporary];self.temporary=nil;
-            [self finish:@{@"path":destination,@"kind":@(self.kind)} error:nil];return;
+            NSMutableDictionary *saved=[@{@"path":destination,@"kind":@(self.kind)} mutableCopy];
+            if(self.storytellerBookUUID){
+                BOOL bound=RBSTSaveAcquiredBinding(self.bindingDirectory,destination.lastPathComponent,self.editionMetadata);
+                saved[@"editionVerified"]=@YES;saved[@"bindingSaved"]=@(bound);
+            }
+            [self finish:saved error:nil];return;
         }
         // ECANCELED means the helper completed rollback. Any other failure
         // must remain visible even if cancellation raced the filesystem error.
@@ -293,7 +369,8 @@ static bool CommitTransfer(void *context) {return [(__bridge RBOPDSTransfer *)co
     [self finish:nil error:TransferError(@"Could not confirm a durable save of the completed file. Check storage and retry. Existing books were kept.")];
 }
 - (void)URLSession:(NSURLSession *)session task:(NSURLSessionTask *)task didCompleteWithError:(NSError *)error {
-    if(self.finished||[self stopIfCancelled])return;
+    if(self.finished||[self stopIfCancelled]||(task&&self.task&&task!=self.task))return;
+    if(self.detailStage){[self completeEditionDetails:error];return;}
     if(error){[self finish:nil error:TransferError(@"The transfer failed. Check the connection and the catalog address. No unfinished file was added.")];return;}
     if(!self.receivedResponse||!self.bytes){[self finish:nil error:TransferError(@"The server returned an empty file.")];return;}
     if(self.expected>=0&&self.bytes!=(uint64_t)self.expected){[self finish:nil error:TransferError(@"The transfer ended before the complete file arrived.")];return;}
@@ -310,7 +387,16 @@ static bool CommitTransfer(void *context) {return [(__bridge RBOPDSTransfer *)co
         if([self stopIfCancelled])return;
         if(!valid)[self finish:nil error:failure?:TransferError(@"The completed file could not be validated.")];
         else if(self.kind==RBOPDSCatalog)[self finish:catalog error:nil];
-        else [self publishDownload];
+        else if(self.storytellerBookUUID){
+            __weak RBOPDSTransfer *weakSelf=self;
+            RBStorytellerEdition *proof=[RBStorytellerEdition verifyLocalPath:self.temporary metadata:self.editionMetadata cancelled:^BOOL{return [weakSelf cancellationRequested];}];
+            if([self stopIfCancelled])return;
+            if(!proof||![proof matchesLocalFileAndMetadata:self.editionMetadata]){
+                [self finish:nil error:TransferError(@"The downloaded EPUB did not match the server's full-file SHA-256. No unfinished file was added.")];return;
+            }
+            self.verifiedEdition=proof;
+            [self requestEditionDetails:2];
+        }else [self publishDownload];
     }
 }
 @end
@@ -469,7 +555,11 @@ static bool CommitTransfer(void *context) {return [(__bridge RBOPDSTransfer *)co
         }else{
             NSString *path=result[@"path"];
             if(owner.importCompletion)owner.importCompletion(path);
-            [owner showMessage:[NSString stringWithFormat:@"%@ is ready in %@.",path.lastPathComponent,kind==RBOPDSEPUB?@"Library":@"Audiobooks"] title:@"Download saved"];
+            NSString *message=[NSString stringWithFormat:@"%@ is ready in %@.",path.lastPathComponent,kind==RBOPDSEPUB?@"Library":@"Audiobooks"];
+            if([result[@"editionVerified"] boolValue]){
+                message=[message stringByAppendingString:[result[@"bindingSaved"] boolValue]?@" The full-file hash was verified and the edition association was saved. Synchronization still requires live revalidation.":@" The file hash matched, but its edition association could not be saved. It remains a local book."];
+            }
+            [owner showMessage:message title:@"Download saved"];
         }
     };
     NSString *message=kind==RBOPDSCatalog?@"Catalog links open when selected. Downloads require confirmation.":@"Keep this screen open while downloading. Stop removes the unfinished file.";
@@ -545,6 +635,12 @@ static BOOL BeginOfflineFixtureWindow(void) {
     @synchronized(self){self.cancellationIntent=YES;}
     return [super claimPublication];
 }
+@end
+@interface RBOPDSBoundFixtureTransfer : RBOPDSTransfer
+@property(nonatomic,strong) NSURLRequest *capturedRequest;
+@end
+@implementation RBOPDSBoundFixtureTransfer
+- (void)beginFileRequest:(NSURLRequest *)request {self.capturedRequest=request;}
 @end
 @interface RBStorytellerSession (OfflineFixture)
 - (instancetype)initWithOrigin:(NSURL *)origin token:(NSString *)token identity:(NSDictionary *)identity;
@@ -633,6 +729,60 @@ static NSDictionary *TransferFixtureChecks(void) {
     // Original, tiny ZIP fixture: real archive CRC and EPUB container/package
     // admission are exercised before the normal completed-file publication path.
     NSData *epub=[[NSData alloc] initWithBase64EncodedString:@"UEsDBBQAAAAAAAAAIShvYassFAAAABQAAAAIAAAAbWltZXR5cGVhcHBsaWNhdGlvbi9lcHViK3ppcFBLAwQUAAAACAAAACEo0NOWG38AAAC5AAAAFgAAAE1FVEEtSU5GL2NvbnRhaW5lci54bWxNjUEOAiEMRa/CjoVB9oRh4U0qU5QMtM1QEr29xpjR3V+8/17MTAqVcDeP3mgsdu4UGEYdgaDjCJoDC9LKeXYkDR8sHDeb4s6spTYcv2nKbM0J6H2xF+bNC+QNbnhmKdZ0XCs4fQouFkRazaCVyTNeZbgvenqHrE/R/+n9kU0vUEsDBBQAAAAIAAAAISgpcXF/iwAAAM0AAAAQAAAAQm9vay9wYWNrYWdlLm9wZk3PwQqDMAwG4FfpLYcxI7sMRvVdgk1tmK1BA7q3X3Gy7ZaQn+8nXml40shuz1NZO0hm+kDctq2RoLGZlxFvbXvHWSP0PrNRICOsIxWJvFrvxTg7CR0MidR4AZcWjt+12ZPlCVzmIHS1l3IHpDrJQCZzweN8qf1QVfyxq0rhj165WvCPHtkzgecP/RtQSwMEFAAAAAgAAAAhKOd/52JYAAAAcAAAABIAAABCb29rL2NoYXB0ZXIueGh0bWyzySjJzVGoyM3JK7ZVzygpKbDS1y8vL9crN9bLL0rXN7S0tNSvAKlRt7PJSE1MsbMpySzJSbVzy6woKS1KtdGHcG30IZJJ+SmVdjYFCOkCoBREUB9kih0AUEsBAhQDFAAAAAAAAAAhKG9hqywUAAAAFAAAAAgAAAAAAAAAAAAAAKSBAAAAAG1pbWV0eXBlUEsBAhQDFAAAAAgAAAAhKNDTlht/AAAAuQAAABYAAAAAAAAAAAAAAKSBOgAAAE1FVEEtSU5GL2NvbnRhaW5lci54bWxQSwECFAMUAAAACAAAACEoKXFxf4sAAADNAAAAEAAAAAAAAAAAAAAApIHtAAAAQm9vay9wYWNrYWdlLm9wZlBLAQIUAxQAAAAIAAAAISjnf+diWAAAAHAAAAASAAAAAAAAAAAAAACkgaYBAABCb29rL2NoYXB0ZXIueGh0bWxQSwUGAAAAAAQABAD4AAAALgIAAAAA" options:0];
+    // Bound readaloud acquisition fixture. Feed real delegate events from
+    // both detail requests and an independently hashed, valid EPUB.
+    NSURL *storyOrigin=RBStorytellerOrigin(@"https://story.example");
+    NSString *bookUUID=@"22222222-2222-4222-8222-222222222222";
+    NSString *userUUID=@"11111111-1111-4111-8111-111111111111";
+    NSString *formatUUID=@"33333333-3333-4333-8333-333333333333";
+    NSURL *fileURL=[NSURL URLWithString:[NSString stringWithFormat:@"/api/v2/books/%@/files?format=readaloud",bookUUID] relativeToURL:storyOrigin].absoluteURL;
+    NSURL *detailURL=[NSURL URLWithString:[NSString stringWithFormat:@"/api/v2/books/%@",bookUUID] relativeToURL:storyOrigin].absoluteURL;
+    NSString *bindingDir=[directory stringByAppendingPathComponent:@"bindings"];
+    NSString *fp=[NSString stringWithFormat:@"f:%lu:1796817600",(unsigned long)epub.length];
+    NSDictionary *detailJSON=@{@"uuid":bookUUID,@"readaloud":@{@"uuid":formatUUID,@"status":@"ALIGNED",@"missing":@NO,@"fileSize":@(epub.length),@"fingerprint":fp}};
+    RBStorytellerSession *bookAuth=[[RBStorytellerSession alloc] initWithOrigin:storyOrigin token:@"fixture-token" identity:@{@"id":userUUID,@"username":@"Fixture"}];
+    RBOPDSBoundFixtureTransfer *(^boundTransfer)(NSString *)=^RBOPDSBoundFixtureTransfer *(NSString *title){
+        RBOPDSBoundFixtureTransfer *item=[RBOPDSBoundFixtureTransfer new];item.kind=RBOPDSEPUB;item.URL=fileURL;item.directory=directory;item.title=title;item.storytellerSession=bookAuth;
+        item.storytellerBookUUID=RBSTReadaloudBookUUID(storyOrigin,fileURL);item.bindingDirectory=bindingDir;[item requestEditionDetails:1];return item;
+    };
+    void (^deliverDetail)(RBOPDSBoundFixtureTransfer *,NSDictionary *)=^(RBOPDSBoundFixtureTransfer *item,NSDictionary *json){
+        NSData *data=[NSJSONSerialization dataWithJSONObject:json options:0 error:nil];
+        NSHTTPURLResponse *http=[[NSHTTPURLResponse alloc] initWithURL:detailURL statusCode:200 HTTPVersion:@"HTTP/1.1" headerFields:@{@"Content-Type":@"application/json",@"Content-Length":[NSString stringWithFormat:@"%lu",(unsigned long)data.length]}];
+        [item URLSession:nil dataTask:nil didReceiveResponse:http completionHandler:^(NSURLSessionResponseDisposition disposition){}];
+        [item URLSession:nil dataTask:nil didReceiveData:data];[item URLSession:nil task:nil didCompleteWithError:nil];
+    };
+    NSDateFormatter *httpDate=[NSDateFormatter new];httpDate.locale=[[NSLocale alloc] initWithLocaleIdentifier:@"en_US_POSIX"];httpDate.timeZone=[NSTimeZone timeZoneForSecondsFromGMT:0];httpDate.dateFormat=@"EEE, dd MMM yyyy HH:mm:ss 'GMT'";
+    NSHTTPURLResponse *(^boundResponse)(NSString *)=^NSHTTPURLResponse *(NSString *sha){
+        return [[NSHTTPURLResponse alloc] initWithURL:fileURL statusCode:200 HTTPVersion:@"HTTP/1.1" headerFields:@{@"Content-Type":@"application/epub+zip",@"Content-Length":[NSString stringWithFormat:@"%lu",(unsigned long)epub.length],@"Last-Modified":[httpDate stringFromDate:[NSDate dateWithTimeIntervalSince1970:1796817600]],@"ETag":@"\"0123456789abcdef0123456789abcdef\"",@"X-Storyteller-Hash":sha}];
+    };
+    NSString *goodHash=@"6f522ca7db1fe07a0f4db8c51d2a0ed45301647ad37bf79dc1b9f40bd3aff75a";
+    void (^deliverFile)(RBOPDSBoundFixtureTransfer *,NSString *)=^(RBOPDSBoundFixtureTransfer *item,NSString *sha){
+        [item URLSession:nil dataTask:nil didReceiveResponse:boundResponse(sha) completionHandler:^(NSURLSessionResponseDisposition disposition){}];
+        [item URLSession:nil dataTask:nil didReceiveData:epub];[item URLSession:nil task:nil didCompleteWithError:nil];
+    };
+    RBOPDSBoundFixtureTransfer *bound=boundTransfer(@"Bound fixture");
+    checks[@"opdsBoundAcquisitionStartsWithAuthenticatedBookDetail"]=@(bound.detailStage==1&&[bound.capturedRequest.URL isEqual:detailURL]&&[[bound.capturedRequest valueForHTTPHeaderField:@"Authorization"] isEqual:@"Bearer fixture-token"]);
+    __block NSDictionary *boundSaved=nil;bound.completion=^(NSDictionary *result,NSError *error){boundSaved=error?nil:result;};
+    deliverDetail(bound,detailJSON);
+    checks[@"opdsBoundFileRequestFollowsVerifiedDetail"]=@(bound.detailStage==0&&[bound.capturedRequest.URL isEqual:fileURL]&&bound.editionDetails!=nil&&!bound.temporary);
+    deliverFile(bound,goodHash);
+    checks[@"opdsBoundFileNotPublishedBeforeSecondDetail"]=@(bound.detailStage==2&&bound.temporary&&bound.verifiedEdition&&!bound.committed&&!boundSaved&&[bound.capturedRequest.URL isEqual:detailURL]);
+    deliverDetail(bound,detailJSON);
+    NSDictionary *savedBinding=RBSTLoadAcquiredBinding(bindingDir,@"Bound fixture.epub");
+    checks[@"opdsBoundAcquisitionPublishesVerifiedFileAndBinding"]=@(bound.finished&&bound.committed&&[boundSaved[@"bindingSaved"] boolValue]&&[boundSaved[@"editionVerified"] boolValue]&&[savedBinding[@"sha256"] isEqual:goodHash]&&[[NSData dataWithContentsOfFile:boundSaved[@"path"]] isEqual:epub]);
+    RBOPDSBoundFixtureTransfer *wrongHash=boundTransfer(@"Wrong hash");
+    deliverDetail(wrongHash,detailJSON);deliverFile(wrongHash,@"0000000000000000000000000000000000000000000000000000000000000000");
+    checks[@"opdsBoundHashMismatchNeverPublishes"]=@(wrongHash.finished&&!wrongHash.committed&&!wrongHash.temporary&&![files fileExistsAtPath:[directory stringByAppendingPathComponent:@"Wrong hash.epub"]]);
+    RBOPDSBoundFixtureTransfer *changed=boundTransfer(@"Changed edition");
+    deliverDetail(changed,detailJSON);deliverFile(changed,goodHash);
+    NSMutableDictionary *changedJSON=[detailJSON mutableCopy];NSMutableDictionary *changedReadaloud=[detailJSON[@"readaloud"] mutableCopy];changedReadaloud[@"uuid"]=@"44444444-4444-4444-8444-444444444444";changedJSON[@"readaloud"]=changedReadaloud;
+    deliverDetail(changed,changedJSON);
+    checks[@"opdsBoundEditionChangeNeverPublishes"]=@(changed.finished&&!changed.committed&&!changed.temporary&&![files fileExistsAtPath:[directory stringByAppendingPathComponent:@"Changed edition.epub"]]);
+    RBOPDSBoundFixtureTransfer *cancelBound=boundTransfer(@"Cancel bound");deliverDetail(cancelBound,detailJSON);deliverFile(cancelBound,goodHash);[cancelBound cancel];
+    checks[@"opdsBoundCancelDuringSecondDetailRemovesFile"]=@(cancelBound.finished&&!cancelBound.committed&&!cancelBound.temporary&&![files fileExistsAtPath:[directory stringByAppendingPathComponent:@"Cancel bound.epub"]]);
+    RBOPDSBoundFixtureTransfer *redirectBound=boundTransfer(@"Redirect bound");__block BOOL refused=NO;
+    [redirectBound URLSession:nil task:nil willPerformHTTPRedirection:nil newRequest:[NSURLRequest requestWithURL:detailURL] completionHandler:^(NSURLRequest *request){refused=request==nil;}];
+    checks[@"opdsBoundEditionRefusesEvenSameOriginRedirect"]=@(refused&&redirectBound.finished);
     RBOPDSTransfer *successful=transfer();__block NSString *savedPath=nil;__block NSUInteger savedCallbacks=0;__block BOOL mainCallback=NO;
     successful.completion=^(NSDictionary *result,NSError *error){savedCallbacks++;savedPath=error?nil:result[@"path"];mainCallback=[NSThread isMainThread];};
     [successful URLSession:nil dataTask:nil didReceiveResponse:response([NSString stringWithFormat:@"%lu",(unsigned long)epub.length]) completionHandler:^(NSURLSessionResponseDisposition disposition){}];
