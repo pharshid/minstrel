@@ -49,6 +49,7 @@ def verify():
         ("catalog-fields", ["RBCatalogFields.c"], xml,
          [native / "tests/catalog-fields.opf"]),
         ("test-opds-core", ["RBOPDSCore.c"], xml, []),
+        ("test-storyteller-core", ["RBStorytellerCore.c"], ["-lm"], []),
         ("test-comic-policy", ["RBComicPolicy.c"], [], []),
         ("test-abz-playlist", ["RBABZPlaylist.c"], [], []),
     ]

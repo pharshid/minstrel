@@ -8,6 +8,7 @@
 #import "RBAnnotationUI.h"
 #import "RBAnnotationPresentation.h"
 #import "RBOPDSCatalog.h"
+#import "RBStorytellerPosition.h"
 #import <objc/runtime.h>
 #import <mach/mach.h>
 #import <math.h>
@@ -77,6 +78,8 @@ static void CollectLabels(UIView *root,NSMutableArray *strings) {
     self.report[@"orientationTest"]=@"Programmatic view bounds; physical rotation not exercised";
     NSDictionary *catalog=RBOPDSNativeValidation();self.report[@"opds"]=catalog?:@{};
     if(![self check:[catalog[@"ok"] boolValue] name:@"offlineOPDSFixtures"])return;
+    NSDictionary *storyteller=RBStorytellerPositionNativeValidation();self.report[@"storytellerPosition"]=storyteller;
+    if(![self check:[storyteller[@"ok"] boolValue] name:@"offlineStorytellerPositionFixtures"])return;
     self.timer=[NSTimer timerWithTimeInterval:0.15 target:self selector:@selector(tick:) userInfo:nil repeats:YES];
     [[NSRunLoop mainRunLoop] addTimer:self.timer forMode:NSRunLoopCommonModes];
     self.began=[NSProcessInfo processInfo].systemUptime;
@@ -375,6 +378,10 @@ static void CollectLabels(UIView *root,NSMutableArray *strings) {
         NSRange spoken=[chapter[@"ranges"][@"spoken"] rangeValue];
         if(![self check:spoken.length>10 name:@"bookmarkTimedFixtureRange"])return;
         NSUInteger anchor=spoken.location+10;
+        NSString *chapterPath=[r valueForKey:@"chapterPath"];
+        NSDictionary *locator=RBSTLocatorForReading(chapterPath,chapter,anchor);
+        NSDictionary *preview=RBSTResolveLocator(locator,chapterPath,chapter);
+        if(![self check:[preview[@"fragment"] isEqual:@"spoken"]&&[preview[@"textAnchor"] unsignedIntegerValue]==spoken.location&&[preview[@"cue"] isEqual:@0] name:@"storytellerActualRenderedSentenceLocator"])return;
         NSRange excerpt=[text rangeOfComposedCharacterSequencesForRange:NSMakeRange(anchor,MIN((NSUInteger)80,text.length-anchor))];
         self.bookmark=@{@"chapter":[r valueForKey:@"chapterPath"],@"textAnchor":@(anchor),@"excerpt":[text substringWithRange:excerpt]};
         RBReadingPositionCoordinator *positions=[r valueForKey:@"positionCoordinator"];
