@@ -520,7 +520,7 @@ static NSString *RBBookmarkExcerpt(NSString *text, NSUInteger anchor) {
     NSString *excerpt=bookmark[@"excerpt"];
     if(index==NSNotFound){self.status.text=@"Bookmark location unavailable";return;}
     if(index!=(NSUInteger)self.chapterIndex){
-        [self displayChapter:index anchor:anchor intent:RBChapterDisplayExplicit expectedExcerpt:excerpt completion:^{[self beginManualReading];}];
+        [self displayChapter:index anchor:anchor intent:RBChapterDisplayExplicit expectedExcerpt:excerpt completion:^{[self recordReadingPosition];}];
         return;
     }
     if(![RBBookmarkExcerpt([self.chapter[@"text"] string],anchor) isEqual:excerpt]){
@@ -528,7 +528,7 @@ static NSString *RBBookmarkExcerpt(NSString *text, NSUInteger anchor) {
     }
     [self beginManualReading];
     [self rebuildPagesAtOffset:anchor];self.preservesReflowAnchor=YES;self.reflowAnchor=anchor;
-    [self savePosition];[self controls];
+    [self recordReadingPosition];[self savePosition];[self controls];
 }
 - (void)showBookmarks:(NSString *)message {
     NSString *book=self.readingKey;
@@ -1306,12 +1306,14 @@ static NSString *RBBookmarkExcerpt(NSString *text, NSUInteger anchor) {
             if(!RBVerifyFindHit([r[@"text"] string],hit)){
                 self.busy=NO;self.status.text=@"Search location unavailable. Search again.";[self controls];return;
             }
-            [self beginManualReading];
         }
         if(excerpt&&![RBBookmarkExcerpt([r[@"text"] string],anchor) isEqual:excerpt]){
             self.busy=NO;self.status.text=error.localizedDescription?:@"Bookmark location unavailable";[self controls];return;
         }
         if(!r){self.pendingNavFragment=nil;[self failure:error.localizedDescription?:@"Could not render chapter"];[self publishMedia];return;}
+        // Commit verified navigation before narration can scroll the new text.
+        // Rejected destinations keep the existing follow mode and anchors.
+        if(hit||excerpt)[self beginManualReading];
         if(!self.testStarted)self.testReport[@"chapterRenderSeconds"]=@([NSProcessInfo processInfo].systemUptime-start);
         self.chapterIndex=index;self.chapterPath=path;self.chapter=r;self.currentID=nil;self.reader.attributedString=r[@"text"];
         for(CALayer *layer in self.highlightLayers)[layer removeFromSuperlayer];[self.highlightLayers removeAllObjects];

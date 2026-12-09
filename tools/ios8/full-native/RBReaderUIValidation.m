@@ -4,6 +4,7 @@
 #import "RBPageMap.h"
 #import "RBPlaybackSession.h"
 #import "RBReadingPositionCoordinator.h"
+#import "RBReadingStore.h"
 #import <objc/runtime.h>
 #import <mach/mach.h>
 #import <math.h>
@@ -20,6 +21,9 @@
 - (void)showReaderImage:(NSDictionary *)image;
 - (void)showReaderTable:(NSDictionary *)table;
 - (void)openPublication:(NSString *)path;
+- (void)jumpToBookmark:(NSDictionary *)bookmark;
+- (void)navigateToChapter:(NSInteger)index fragment:(NSString *)fragment;
+- (BOOL)savePosition;
 - (dispatch_queue_t)work;
 @end
 
@@ -50,6 +54,7 @@ static void CollectLabels(UIView *root,NSMutableArray *strings) {
 @property(nonatomic,strong) NSTimer *timer;
 @property(nonatomic,strong) NSMutableDictionary *report;
 @property(nonatomic,strong) NSDictionary *chapter, *options, *noteLink, *localLink;
+@property(nonatomic,strong) NSDictionary *bookmark, *bookmarkListening, *bookmarkRejectedSnapshot;
 @property(nonatomic) NSUInteger step, anchor;
 @property(nonatomic) double began;
 @property(nonatomic) CGRect originalFrame;
@@ -99,6 +104,17 @@ static void CollectLabels(UIView *root,NSMutableArray *strings) {
     RBPageMap *map=[self.reader valueForKey:@"pageMap"];
     NSUInteger page=[[self.reader valueForKey:@"pageIndex"] unsignedIntegerValue];
     return [map pageForTextOffset:offset]==page;
+}
+- (BOOL)bookmarkLocationRetained {
+    UIViewController *r=self.reader;
+    RBReadingPositionCoordinator *positions=[r valueForKey:@"positionCoordinator"];
+    RBReadingStore *store=[r valueForKey:@"readingStore"];
+    NSDictionary *saved=[store positionForBook:[r valueForKey:@"readingKey"] error:nil];
+    NSUInteger anchor=[self.bookmark[@"textAnchor"] unsignedIntegerValue];
+    return !positions.followsPlayback&&[[r valueForKey:@"chapterPath"] isEqual:self.bookmark[@"chapter"]]&&
+        [[r valueForKey:@"preservesReflowAnchor"] boolValue]&&[[r valueForKey:@"reflowAnchor"] unsignedIntegerValue]==anchor&&
+        [positions.readingPosition[@"chapter"] isEqual:self.bookmark[@"chapter"]]&&[positions.readingPosition[@"textAnchor"] unsignedIntegerValue]==anchor&&
+        [saved[@"chapter"] isEqual:self.bookmark[@"chapter"]]&&[saved[@"textAnchor"] unsignedIntegerValue]==anchor;
 }
 - (UIView *)modalView {
     UIViewController *p=self.reader.presentedViewController;
@@ -260,7 +276,8 @@ static void CollectLabels(UIView *root,NSMutableArray *strings) {
                     if(self.done)return;
                     if(![self check:[r valueForKey:@"publication"]==publication name:@"readableLimitPublicationUnchanged"])return;
                     self.report[@"readableLimitDetails"]=checks;
-                    for(NSString *name in @[@"whitespaceHeavyFootnoteRejected",@"ordinaryFootnoteTailRetained",
+                    for(NSString *name in @[@"renderedFindExactRepeatedRange",@"renderedFindRowLimit",@"renderedFindCancellation",
+                        @"whitespaceHeavyFootnoteRejected",@"ordinaryFootnoteTailRetained",
                         @"oversizedTableCellMarked",@"oversizedTableCaptionMarked",@"ordinaryTableRowRetained"])
                         if(![self check:[checks[name] boolValue] name:name])return;
                     NSString *documents=[NSSearchPathForDirectoriesInDomains(NSDocumentDirectory,NSUserDomainMask,YES) firstObject];
@@ -271,11 +288,52 @@ static void CollectLabels(UIView *root,NSMutableArray *strings) {
         });
         break;
     }
-    case 13:
+    case 13:{
         if(playback.state!=RBPlaybackPaused)return;
-        if(![self check:[[[r valueForKey:@"chapter"] objectForKey:@"cues"] count]==1 name:@"timedToTextFixtureReady"])return;
-        [playback play];[self advance];break;
+        NSDictionary *chapter=[r valueForKey:@"chapter"];
+        if(![self check:[chapter[@"cues"] count]==1 name:@"timedToTextFixtureReady"])return;
+        NSString *text=[chapter[@"text"] string];
+        NSRange spoken=[chapter[@"ranges"][@"spoken"] rangeValue];
+        if(![self check:spoken.length>10 name:@"bookmarkTimedFixtureRange"])return;
+        NSUInteger anchor=spoken.location+10;
+        NSRange excerpt=[text rangeOfComposedCharacterSequencesForRange:NSMakeRange(anchor,MIN((NSUInteger)80,text.length-anchor))];
+        self.bookmark=@{@"chapter":[r valueForKey:@"chapterPath"],@"textAnchor":@(anchor),@"excerpt":[text substringWithRange:excerpt]};
+        RBReadingPositionCoordinator *positions=[r valueForKey:@"positionCoordinator"];
+        [r savePosition];self.bookmarkListening=[positions.listeningPosition copy];
+        positions.followsPlayback=YES;
+        [r jumpToBookmark:self.bookmark];
+        if(![self check:[self bookmarkLocationRetained] name:@"sameChapterBookmarkPersistsExactAnchor"])return;
+        if(![self check:[positions.listeningPosition isEqual:self.bookmarkListening]&&playback.state==RBPlaybackPaused name:@"sameChapterBookmarkPreservesListening"])return;
+        [r navigateToChapter:1 fragment:nil];[self advance];break;
+    }
     case 14:{
+        if([[r valueForKey:@"chapterIndex"] integerValue]!=1)return;
+        RBReadingPositionCoordinator *positions=[r valueForKey:@"positionCoordinator"];
+        // Force paused follow mode without revealing the listening section.
+        // A bookmark must disable that mode before it applies cue highlighting.
+        positions.followsPlayback=YES;
+        [r jumpToBookmark:self.bookmark];[self advance];break;
+    }
+    case 15:{
+        if([[r valueForKey:@"chapterIndex"] integerValue]!=0)return;
+        RBReadingPositionCoordinator *positions=[r valueForKey:@"positionCoordinator"];
+        if(![self check:[self bookmarkLocationRetained] name:@"crossChapterBookmarkRetainsExactAnchor"])return;
+        if(![self check:[positions.listeningPosition isEqual:self.bookmarkListening]&&playback.state==RBPlaybackPaused name:@"crossChapterBookmarkPreservesListening"])return;
+        positions.followsPlayback=YES;[r savePosition];self.bookmarkRejectedSnapshot=[positions.snapshot copy];
+        [r jumpToBookmark:@{@"chapter":@"Book/notes.xhtml",@"textAnchor":@0,@"excerpt":@"This excerpt is deliberately absent from the fixture."}];
+        [self advance];break;
+    }
+    case 16:{
+        RBReadingPositionCoordinator *positions=[r valueForKey:@"positionCoordinator"];
+        BOOL unchanged=[positions.snapshot isEqual:self.bookmarkRejectedSnapshot]&&
+            [[r valueForKey:@"chapterPath"] isEqual:self.bookmark[@"chapter"]]&&
+            [[r valueForKey:@"preservesReflowAnchor"] boolValue]&&
+            [[r valueForKey:@"reflowAnchor"] unsignedIntegerValue]==[self.bookmark[@"textAnchor"] unsignedIntegerValue];
+        if(![self check:unchanged name:@"rejectedBookmarkPreservesReadingAndFollow"])return;
+        if(![self check:[positions.listeningPosition isEqual:self.bookmarkListening]&&playback.state==RBPlaybackPaused name:@"rejectedBookmarkPreservesListening"])return;
+        [playback play];[self advance];break;
+    }
+    case 17:{
         if([[r valueForKey:@"chapterIndex"] integerValue]!=1)return;
         RBReadingPositionCoordinator *positions=[r valueForKey:@"positionCoordinator"];
         BOOL ok=playback.state==RBPlaybackIdle&&[[[r valueForKey:@"chapter"] objectForKey:@"cues"] count]==0;
