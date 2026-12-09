@@ -46,3 +46,5 @@ Fresh 0.14 automated evidence and normal-launch results are in the [0.14 device 
 - [ ] Exercise full backup restoration and retain fresh manual observations with the candidate.
 
 The [0.16 position-model milestone](MILESTONE-0.16.md) adds a twelfth portable C suite and 25 native model checks plus the actual rendered-sentence assertion in the native reader UI suite. These are isolated validation-bundle results, not live position synchronization.
+
+The [0.21 live acceptance](MILESTONE-0.21.md) records the first full trusted authenticated read-aloud acquisition and position/conflict round trip on the actual iPad, with eleven passing live assertions plus independent server/database and downloaded-byte readback. This is a separate synthetic-fixture validation gate, not a release acceptance of the ordinary reader UI.

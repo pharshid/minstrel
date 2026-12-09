@@ -20,7 +20,7 @@ Review of the deployed web-v2.14.23 source identified a wire-format mismatch: th
 | Keychain fallback | 4/4; actual storage unavailable |
 | Live authorization/account verification (0.20) | Passed |
 | Live OPDS/fixture discovery (0.20) | Passed |
-| Live corrected acquisition and positions (0.21) | Pending fresh approval |
+| Live corrected acquisition and positions (0.21) | 11/11 passed |
 
 Binary source: e643885893c5c4b8c96664f1aca939cad97bc2be.
 
@@ -28,8 +28,21 @@ Normal IPA: ~/workspace/minstrel-builds/storyteller-live-v21-20261209/reader/Min
 
 Signed SHA-256: d2de67fef7edaf5d095120bf89316840d541d80a32e4219f5d785b8b869c98c6.
 
-The ordinary installed reader's schema-5 database remains byte-identical to the snapshot before the first live attempt, with SQLite integrity and all three existing position rows preserved. The isolated 0.21 bundle remains installed for a fresh device-code approval. The previous transient session was invalidated at test completion and is not recoverable from a saved credential. No user password, device code or bearer credential is recorded in repository evidence.
+The ordinary installed reader's schema-5 database remains byte-identical to the snapshot before the first live attempt, with SQLite integrity and all three existing position rows preserved. The isolated 0.21 validation bundle was removed after the successful live run. The ordinary 0.14 reader was reopened. The transient session was invalidated in memory at test completion and was not persisted; server-side credential revocation was not tested. No user password, device code or bearer credential is recorded in repository evidence.
 
-[Checkpoint evidence](tests/evidence/0.21-storyteller-pending.json).
+[Final acceptance evidence](tests/evidence/0.21-storyteller-results.json) · [Earlier pending checkpoint](tests/evidence/0.21-storyteller-pending.json).
 
-Production reader pull/publish UI remains outstanding. The live harness changes only the synthetic fixture's server position if it was initially empty, and never modifies the ordinary reader's database. The compatibility fix does not establish a successful live acquisition until a fresh authorized test completes.
+Production reader pull/publish UI remains outstanding. The live harness changes only the synthetic fixture's server position if it was initially empty, and never modifies the ordinary reader's database. The fresh authorized run completed successfully after the wire-date correction.
+
+## Live acceptance result
+
+The user approved the new device code. The physical iPad completed all eleven live assertions using normal system certificate trust and the existing Storyteller 2.14.23 account. Run ID: 1C736DEA-4842-4C02-B59F-FE49AC57AEE0.
+
+- Device authorization/account verification and protected OPDS discovery passed. Exactly one matching acquisition was found.
+- The 15,479-byte EPUB was downloaded through the real authenticated transfer, checked against the exact edition and full-file SHA-256, durably published and associated. Independent USB readback matched the server fixture byte-for-byte.
+- The native renderer resolved the expected spoken SMIL fragment in Book/reader.xhtml. The initial position GET returned no position.
+- The real POST returned HTTP 204. A GET read back the exact locator and original timestamp 1796818294391. A deliberately older proposal returned HTTP 409, and the newer position was retrieved unchanged.
+- Both preview transformations preserved the unselected independent local anchor in memory. The ordinary database was never edited by the harness.
+- Independent server SQLite readback confirmed exactly one position row, matching the accepted synthetic-book proposal, and integrity OK. That synthetic position remains on the server as the acceptance result.
+
+The installed reader remains 0.14; its schema-5 database and all three position rows were preserved byte-for-byte. The validation app and its temporary copies were removed. The current live acceptance is limited to this designated fixture. Production reader actions, local commit wiring, usable secure session persistence, broader content and extended lifecycle testing remain outstanding.

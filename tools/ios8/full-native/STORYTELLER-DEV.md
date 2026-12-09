@@ -144,3 +144,7 @@ A supported configuration-file watch rule now watches only /data/minstrel-valida
 ## Restricted iPad HTTPS transport (0.19)
 
 The iPad at 192.168.137.94 reached https://192.168.137.1:18443 through a single-source Windows hotspot relay, paced WSL loopback transport and a separate OpenSSL TLS compatibility bridge. The negotiated TLS 1.2 cipher was ECDHE-RSA-AES128-SHA256; TLS 1.1 rejected. The scoped development CA verification returned HTTP 200 on the physical iPad, while normal system trust returned -1202. A removable public-root-only profile was requested through the normal interactive install API; its installation is not confirmed. No silent install, firewall changes, global TLS policy change or main gateway modification. See the deployment gateway/ipad-access/README.md and [0.19 milestone](MILESTONE-0.19.md).
+
+## 0.21 live acceptance
+
+The [0.21 milestone](MILESTONE-0.21.md) records all eleven live assertions passing with the existing user-approved account and trusted private HTTPS endpoint. Independent server readback confirms one position row for Native Timed Plain Fixture, the accepted exact spoken-fragment locator and timestamp, and database integrity OK. The deliberately older proposal was rejected. The synthetic position was retained for evidence; no personal publication was changed. The isolated validation app was removed and the ordinary reader's database was preserved. Production pull/publish controls and secure session persistence remain outstanding.
