@@ -106,6 +106,14 @@ void RBRunLibraryValidation(UIViewController *host){
         RBCheck(checks,@"authorSort",[[RBCatalogFilterAndSort(rows,@"author",@"") firstObject][@"path"] isEqual:paths[@"a"]]);
         NSArray *search=RBCatalogFilterAndSort(rows,@"title",@"ada baker");
         RBCheck(checks,@"searchAuthor",search.count==1&&[search.firstObject[@"path"] isEqual:paths[@"a"]]);
+        RBCheck(checks,@"declaredOrganization",[a[@"tags"] isEqual:@[@"History, local"]]&&[a[@"languages"] isEqual:@[@"en",@"pt-BR"]]&&[a[@"series"] isEqual:@[@"Coastal walks"]]);
+        NSArray *organizationRows=@[a?:@{},b?:@{}];
+        NSArray *tagged=RBCatalogSearch(organizationRows,@"title",@"history, local",@"tags");
+        NSArray *language=RBCatalogSearch(organizationRows,@"title",@"pt-br",@"languages");
+        NSArray *series=RBCatalogSearch(organizationRows,@"series",@"",@"series");
+        RBCheck(checks,@"scopedOrganization",tagged.count==1&&language.count==1&&series.count==1&&[tagged.firstObject isEqual:a]&&[language.firstObject isEqual:a]&&[series.firstObject isEqual:a]);
+        RBCheck(checks,@"organizationKeepsProgressAndSelection",[tagged.firstObject[@"selected"] boolValue]&&[tagged.firstObject[@"readingProgress"] isEqual:a[@"readingProgress"]]&&[tagged.firstObject[@"listeningProgress"] isEqual:a[@"listeningProgress"]]);
+        RBCheck(checks,@"seriesSort",[[RBCatalogSearch(organizationRows,@"series",@"",nil) firstObject][@"path"] isEqual:paths[@"a"]]);
         NSMutableDictionary *stale=[posA mutableCopy];stale[@"offset"]=@1.25;
         NSMutableDictionary *staleActivities=[activities mutableCopy];
         if(keyA)staleActivities[keyA]=@{@"position":stale,@"updated":@1};
@@ -139,7 +147,7 @@ void RBRunLibraryValidation(UIViewController *host){
             list.sortMode=@"recent";
             BOOL sorted=[list.visibleRows.firstObject[@"path"] isEqual:paths[@"a"]];
             UITableViewCell *cell=sorted?[list tableView:list.tableView cellForRowAtIndexPath:[NSIndexPath indexPathForRow:0 inSection:0]]:nil;
-            cell.frame=CGRectMake(0,0,540,148);[cell setNeedsLayout];[cell layoutIfNeeded];
+            cell.frame=CGRectMake(0,0,540,list.tableView.rowHeight);[cell setNeedsLayout];[cell layoutIfNeeded];
             NSUInteger bars=0;BOOL image=NO,readingBar=NO,listeningBar=NO;
             for(UIView *v in cell.contentView.subviews){
                 if([v isKindOfClass:[UIProgressView class]]){bars++;float value=((UIProgressView *)v).progress;if(fabs(value-1)<.01)readingBar=YES;if(fabs(value-.25)<.01)listeningBar=YES;}

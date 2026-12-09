@@ -1,4 +1,5 @@
 <package xmlns="http://www.idpf.org/2007/opf" xmlns:d="http://purl.org/dc/elements/1.1/" xmlns:x="urn:other" version="3.0">
+  <x:metadata><d:subject>Ignore foreign metadata section</d:subject></x:metadata>
   <metadata>
     <d:subject>History, local</d:subject><d:language>pt-BR</d:language>
     <x:subject>Ignore</x:subject>
@@ -6,7 +7,11 @@
     <meta property="belongs-to-collection" id="u">Untyped</meta>
     <meta property="belongs-to-collection" id="v">Publisher set</meta>
     <meta property="collection-type" refines="#v">set</meta>
-    <meta property="collection-type" refines="#s">series</meta>
+    <meta property="collection-type" refines="#s"> series </meta>
+    <meta property="belongs-to-collection" id="foreign">Ignore foreign refinement</meta>
+    <x:meta property="collection-type" refines="#foreign">series</x:meta>
+    <meta x:name="calibre:series" content="Ignore foreign attribute"/>
+    <x:meta name="calibre:series" content="Ignore foreign meta"/>
     <meta name="calibre:series" content="Field guides"/>
   </metadata>
 </package>

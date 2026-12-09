@@ -1,5 +1,6 @@
 #import "RBLibraryCatalog.h"
 #import "RBCatalogFields.h"
+#import "RBPackageProperties.h"
 #import "RBLocalLibrary.h"
 #import "RBArchiveService.h"
 #import "RBNativeImage.h"
@@ -12,8 +13,8 @@
 
 static NSString *RBString(const xmlChar *s){return s?[[NSString alloc] initWithUTF8String:(const char *)s]:nil;}
 static BOOL RBIs(xmlNodePtr n,const char *name){return n&&n->type==XML_ELEMENT_NODE&&xmlStrEqual(n->name,(const xmlChar *)name);}
-static NSString *RBProp(xmlNodePtr n,const char *key){if(!n)return nil;xmlChar *raw=xmlGetProp(n,(const xmlChar *)key);NSString *value=RBString(raw);if(raw)xmlFree(raw);return value;}
-static xmlNodePtr RBChild(xmlNodePtr n,const char *name){for(xmlNodePtr c=n?n->children:NULL;c;c=c->next)if(RBIs(c,name))return c;return NULL;}
+static NSString *RBProp(xmlNodePtr n,const char *key){if(!n)return nil;xmlChar *raw=xmlGetNoNsProp(n,(const xmlChar *)key);NSString *value=RBString(raw);if(raw)xmlFree(raw);return value;}
+static xmlNodePtr RBChild(xmlNodePtr n,const char *name){for(xmlNodePtr c=n?n->children:NULL;c;c=c->next)if(RBPackageSection(c,name))return c;return NULL;}
 static NSString *RBText(xmlNodePtr n){
     if(!n)return @"";
     xmlChar *raw=xmlNodeGetContent(n);NSString *s=RBString(raw)?:@"";if(raw)xmlFree(raw);
@@ -74,30 +75,33 @@ static void RBAddField(void *context,const char *field,const xmlChar *raw){
 static NSDictionary *RBScanBook(NSDictionary *inventory,NSMutableDictionary *stats){
     NSString *path=inventory[@"path"];
     NSMutableDictionary *r=[inventory mutableCopy];
-    r[@"fieldsVersion"]=@1;r[@"author"]=@"";r[@"sections"]=@[];r[@"timedSections"]=@[];r[@"metadataOK"]=@NO;r[@"coverStatus"]=@"No cover";
+    r[@"fieldsVersion"]=@2;r[@"author"]=@"";r[@"sections"]=@[];r[@"timedSections"]=@[];r[@"metadataOK"]=@NO;r[@"coverStatus"]=@"No cover";
     RBArchiveService *archive=[RBArchiveService new];
     NSData *container=RBRead(archive,path,@"META-INF/container.xml",256*1024,stats);
     xmlDocPtr doc=RBMetadataXML(container);if(!doc)return r;
     xmlNodePtr root=xmlDocGetRootElement(doc);
-    NSString *package=RBIs(root,"container")?RBProp(RBChild(RBChild(root,"rootfiles"),"rootfile"),"full-path"):nil;
+    NSString *package=nil;
+    for(xmlNodePtr section=root?root->children:NULL;section&&!package;section=section->next)
+        for(xmlNodePtr file=section->children;file;file=file->next)
+            if(RBContainerRootfile(file)&&[RBProp(file,"media-type") isEqual:@"application/oebps-package+xml"]){NSString *candidate=RBProp(file,"full-path");if(candidate.length){package=candidate;break;}}
     xmlFreeDoc(doc);
     // rootfile paths are archive-root relative; not arbitrary local URLs.
     if(!package.length||![package isEqual:RBResolve(@"root.xml",package)])return r;
     doc=RBMetadataXML(RBRead(archive,path,package,4*1024*1024,stats));if(!doc)return r;
     root=xmlDocGetRootElement(doc);
     xmlNodePtr metadata=RBChild(root,"metadata"),manifest=RBChild(root,"manifest"),spine=RBChild(root,"spine");
-    if(!RBIs(root,"package")||!metadata||!manifest||!spine){xmlFreeDoc(doc);return r;}
+    if(!RBPackageRootIsValid(root)||!metadata||!manifest||!spine){xmlFreeDoc(doc);return r;}
     RBCatalogReadFields(metadata,RBAddField,(__bridge void *)r);
     NSString *title=nil,*coverID=nil,*coverMember=nil,*guideCover=nil,*version=RBProp(root,"version");
     NSMutableArray *authors=[NSMutableArray array];
     for(xmlNodePtr n=metadata->children;n;n=n->next){
-        if(RBIs(n,"title")&&!title.length)title=RBText(n);
-        if(RBIs(n,"creator")&&authors.count<8){NSString *author=RBText(n);if(author.length)[authors addObject:author];}
-        if(RBIs(n,"meta")&&[RBProp(n,"name") isEqual:@"cover"])coverID=RBProp(n,"content");
+        if(RBPackageDCMetadata(n,"title")&&!title.length)title=RBText(n);
+        if(RBPackageDCMetadata(n,"creator")&&authors.count<8){NSString *author=RBText(n);if(author.length)[authors addObject:author];}
+        if(RBPackageChild(n,"metadata")&&RBIs(n,"meta")&&[RBProp(n,"name") isEqual:@"cover"])coverID=RBProp(n,"content");
     }
     NSMutableDictionary *items=[NSMutableDictionary dictionary];
     for(xmlNodePtr n=manifest->children;n&&items.count<20000;n=n->next){
-        if(!RBIs(n,"item"))continue;
+        if(!RBPackageChild(n,"manifest")||!RBIs(n,"item"))continue;
         NSString *identifier=RBProp(n,"id"),*member=RBResolve(package,RBProp(n,"href"));
         if(!identifier.length||!member)continue;
         items[identifier]=@{@"member":member,@"type":RBProp(n,"media-type")?:@"",@"overlay":RBProp(n,"media-overlay")?:@""};
@@ -106,11 +110,11 @@ static NSDictionary *RBScanBook(NSDictionary *inventory,NSMutableDictionary *sta
     }
     if(!coverMember&&coverID)coverMember=items[coverID][@"member"];
     if(!coverMember)for(xmlNodePtr n=RBChild(root,"guide")?RBChild(root,"guide")->children:NULL;n;n=n->next){
-        if(RBIs(n,"reference")&&[RBProp(n,"type") isEqual:@"cover"]){guideCover=RBResolve(package,RBProp(n,"href"));break;}
+        if(RBPackageChild(n,"guide")&&RBIs(n,"reference")&&[RBProp(n,"type") isEqual:@"cover"]){guideCover=RBResolve(package,RBProp(n,"href"));break;}
     }
     NSMutableArray *sections=[NSMutableArray array],*timed=[NSMutableArray array];
     for(xmlNodePtr n=spine->children;n&&sections.count<20000;n=n->next){
-        if(!RBIs(n,"itemref"))continue;
+        if(!RBPackageChild(n,"spine")||!RBIs(n,"itemref"))continue;
         NSDictionary *item=items[RBProp(n,"idref")?:@""];
         if(![item[@"type"] isEqual:@"application/xhtml+xml"])continue;
         [sections addObject:item[@"member"]];if([item[@"overlay"] length])[timed addObject:item[@"member"]];
@@ -134,6 +138,22 @@ static NSDictionary *RBScanBook(NSDictionary *inventory,NSMutableDictionary *sta
     return r;
 }
 
+static BOOL RBStringArray(id value,NSUInteger count,NSUInteger length){
+    if(![value isKindOfClass:[NSArray class]]||[value count]>count)return NO;
+    for(id item in value)if(![item isKindOfClass:[NSString class]]||[item length]>length)return NO;
+    return YES;
+}
+static BOOL RBCachedMetadataValid(NSDictionary *record,NSString *path,NSString *identity){
+    if(![record[@"fieldsVersion"] isEqual:@2]||![record[@"identity"] isEqual:identity]||![record[@"path"] isEqual:path])return NO;
+    for(NSString *field in @[@"title",@"author",@"coverStatus",@"epubVersion"])
+        if(record[field]&&![record[field] isKindOfClass:[NSString class]])return NO;
+    if(![record[@"title"] isKindOfClass:[NSString class]]||![record[@"author"] isKindOfClass:[NSString class]]||![record[@"metadataOK"] isKindOfClass:[NSNumber class]])return NO;
+    if(!RBStringArray(record[@"sections"],20000,8192)||!RBStringArray(record[@"timedSections"],20000,8192))return NO;
+    for(NSString *field in @[@"tags",@"languages",@"series"])
+        if(record[field]&&!RBStringArray(record[field],32,1024))return NO;
+    id cover=record[@"cover"];
+    return !cover||([cover isKindOfClass:[NSData class]]&&[cover length]<=48*1024);
+}
 static NSError *RBError(sqlite3 *db,NSString *operation){
     return [NSError errorWithDomain:@"Minstrel.LibraryCatalog" code:db?sqlite3_errcode(db):1 userInfo:@{NSLocalizedDescriptionKey:[NSString stringWithFormat:@"%@: %s",operation,db?sqlite3_errmsg(db):"catalog unavailable"]}];
 }
@@ -196,7 +216,7 @@ static NSDictionary *RBLookup(sqlite3 *db,const char *sql,NSString *path,NSStrin
             [seen addObject:path];
             if(![identity isEqual:RBPublicationFileIdentity(path)])continue;
             NSDictionary *r=RBLookup(_db,"SELECT data FROM metadata WHERE path=? AND identity=?",path,identity);
-            if([r[@"fieldsVersion"] isEqual:@1]&&[r[@"identity"] isEqual:identity]&&[r[@"path"] isEqual:path]){
+            if(RBCachedMetadataValid(r,path,identity)){
                 stats[@"cacheHits"]=@([stats[@"cacheHits"] unsignedIntegerValue]+1);
             }else{
                 stats[@"metadataScans"]=@([stats[@"metadataScans"] unsignedIntegerValue]+1);

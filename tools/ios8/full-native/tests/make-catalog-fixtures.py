@@ -33,10 +33,14 @@ def book(name,title,author,version,cover,changed=False):
     overlay=' media-overlay="moa"' if timed else ''
     smil='<item id="moa" href="first.smil" media-type="application/smil+xml"/>' if timed else ''
     modified='<meta property="dcterms:modified">2026-12-08T00:00:00Z</meta>' if version==3 else ''
+    organization=('<dc:subject>History, local</dc:subject><dc:language>pt-BR</dc:language>'
+                  '<meta property="belongs-to-collection" id="series">Coastal walks</meta>'
+                  '<meta property="collection-type" refines="#series">series</meta>') if name=="a" else ''
+    foreign='<x:title>Ignore foreign title</x:title><x:creator>Ignore foreign author</x:creator><x:subject>Ignore foreign tag</x:subject>'
     with ZipFile(path,"w",compression=ZIP_DEFLATED) as z:
         z.writestr("mimetype","application/epub+zip",compress_type=ZIP_STORED)
-        z.writestr("META-INF/container.xml",'<container xmlns="urn:oasis:names:tc:opendocument:xmlns:container" version="1.0"><rootfiles><rootfile full-path="Book/package.opf" media-type="application/oebps-package+xml"/></rootfiles></container>')
-        z.writestr("Book/package.opf",f'<package xmlns="http://www.idpf.org/2007/opf" version="{version}.0" unique-identifier="uid"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:identifier id="uid">urn:catalog-test:{name}</dc:identifier><dc:title>{escape(title)}</dc:title><dc:creator>{escape(author)}</dc:creator><dc:language>en</dc:language>{modified}{cover_meta}</metadata><manifest><item id="first" href="first.xhtml" media-type="application/xhtml+xml"{overlay}/><item id="second" href="second.xhtml" media-type="application/xhtml+xml"/>{cover_item}{smil}</manifest><spine><itemref idref="first"/><itemref idref="second"/></spine></package>')
+        z.writestr("META-INF/container.xml",'<container xmlns="urn:oasis:names:tc:opendocument:xmlns:container" xmlns:x="urn:catalog-extension" version="1.0"><x:rootfiles><x:rootfile full-path="missing.opf" media-type="application/oebps-package+xml"/></x:rootfiles><rootfiles><rootfile full-path="Book/package.opf" media-type="application/oebps-package+xml"/></rootfiles></container>')
+        z.writestr("Book/package.opf",f'<package xmlns="http://www.idpf.org/2007/opf" xmlns:x="urn:catalog-extension" version="{version}.0" unique-identifier="uid"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/">{foreign}<dc:identifier id="uid">urn:catalog-test:{name}</dc:identifier><dc:title>{escape(title)}</dc:title><dc:creator>{escape(author)}</dc:creator><dc:language>en</dc:language>{modified}{cover_meta}{organization}</metadata><manifest><x:item id="foreign" href="foreign.xhtml" media-type="application/xhtml+xml"/><item id="first" href="first.xhtml" media-type="application/xhtml+xml"{overlay}/><item id="second" href="second.xhtml" media-type="application/xhtml+xml"/>{cover_item}{smil}</manifest><spine><x:itemref idref="foreign"/><itemref idref="first"/><itemref idref="second"/></spine></package>')
         for ch in ("first","second"):
             z.writestr(f"Book/{ch}.xhtml",'<html xmlns="http://www.w3.org/1999/xhtml"><head><title>Test</title></head><body><p id="one">Catalog fixture</p></body></html>')
         if timed:z.writestr("Book/first.smil",'<smil xmlns="http://www.w3.org/ns/SMIL" version="3.0"><body><seq/></body></smil>')

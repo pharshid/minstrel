@@ -137,6 +137,7 @@ static NSDictionary *RBMemory(void) {
 @property(nonatomic,strong) NSDictionary *chapter;
 @property(nonatomic,strong) RBPlaybackSession *playback;
 @property(nonatomic,strong) RBMediaControls *media;
+@property(nonatomic,weak) RBAudiobooks *audiobookBrowser;
 @property(nonatomic,copy) NSString *prefetchRequestedFor;
 @property(nonatomic,copy) NSString *prefetchReady;
 @property(nonatomic,copy) NSString *preparedChapterPath;
@@ -455,8 +456,15 @@ static double RBListeningUptime(void){return [NSProcessInfo processInfo].systemU
     [self presentViewController:nav animated:YES completion:nil];
 }
 - (void)showAudiobooks {
+    if(self.audiobookBrowser||![self.presentedViewController isKindOfClass:[UINavigationController class]])return;
     [self pauseNarration];
-    [(UINavigationController *)self.presentedViewController pushViewController:[RBAudiobooks new] animated:YES];
+    RBAudiobooks *browser=[RBAudiobooks new];self.audiobookBrowser=browser;
+    // Standalone audio is foreground-only. Do not leave EPUB lock-screen
+    // commands or metadata controlling a different, paused publication.
+    [self.media clear];
+    __weak RBReader *weakSelf=self;
+    browser.closed=^{RBReader *reader=weakSelf;reader.audiobookBrowser=nil;[reader publishMedia];};
+    [(UINavigationController *)self.presentedViewController pushViewController:browser animated:YES];
 }
 - (void)showLibrary {
     if(self.busy||self.playback.state==RBPlaybackLoading)return;
@@ -1141,6 +1149,7 @@ static NSString *RBBookmarkExcerpt(NSString *text, NSUInteger anchor) {
     [[UIApplication sharedApplication] endBackgroundTask:task];
 }
 - (void)publishMedia {
+    if(self.audiobookBrowser){[self.media clear];return;}
     if(!self.listeningChapterPath)return;
     RBPlaybackState state=self.playback.state;
     if(state==RBPlaybackIdle||state==RBPlaybackFailed){[self.media clear];return;}
@@ -2096,11 +2105,13 @@ static NSString *RBBookmarkExcerpt(NSString *text, NSUInteger anchor) {
     [self presentReaderController:[[RBPlaybackRateController alloc] initWithRate:self.playback.playbackRate changed:^(double rate){[weakSelf setPlaybackRate:rate];}]];
 }
 - (void)setPlaybackRate:(double)rate {
+    if(self.audiobookBrowser)return;
     self.playback.playbackRate=rate;
     if(![self isTestLaunch])[[NSUserDefaults standardUserDefaults] setDouble:self.playback.playbackRate forKey:@"RBPlaybackRate"];
     [self publishMedia];[self updatePlaybackControls];[self savePosition];
 }
 - (void)seekToChapterTime:(double)seconds {
+    if(self.audiobookBrowser)return;
     if(!isfinite(seconds)||self.playback.state==RBPlaybackLoading||!self.listeningCues.count)return;
     [self expireSleepAtSectionEnd:NO];RBListeningSeeked(&_listeningPolicy);
     if(self.positionCoordinator.followsPlayback){self.positionCoordinator.followsPlayback=YES;[self revealListeningPosition];}
@@ -2112,10 +2123,7 @@ static NSString *RBBookmarkExcerpt(NSString *text, NSUInteger anchor) {
     if(isfinite(seconds))[self seekToChapterTime:self.playback.chapterTime+seconds];
 }
 - (void)playNarration {
-    UIViewController *modal=self.presentedViewController;
-    if([modal isKindOfClass:[UINavigationController class]])
-        for(UIViewController *page in [(UINavigationController *)modal viewControllers])
-            if([page isKindOfClass:[RBAudiobooks class]])return;
+    if(self.audiobookBrowser)return;
     if(self.auditRunning||self.playback.state==RBPlaybackLoading)return;
     [self expireSleepAtSectionEnd:NO];
     RBPlaybackState state=self.playback.state;
@@ -2143,7 +2151,7 @@ static NSString *RBBookmarkExcerpt(NSString *text, NSUInteger anchor) {
     else if([self.chapter[@"cues"] count])[self openListeningChapter:self.chapterIndex cue:0 offset:0 autoplay:YES];
 }
 - (void)toggle {
-    if(self.auditRunning)return;
+    if(self.auditRunning||self.audiobookBrowser)return;
     if(self.playback.state==RBPlaybackPlaying||self.playback.state==RBPlaybackLoading)[self pauseNarration];else [self playNarration];
     [self savePosition];[self controls];
 }
