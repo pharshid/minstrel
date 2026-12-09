@@ -1,6 +1,6 @@
 # Minstrel Text: zero-JavaScript rendering experiment
 
-**Installed candidate: 0.14 on iPad mini 1 (iPad2,6), ARMv7, iOS 8.4.1. Automated physical-device suites passed; manual and extended acceptance remain incomplete.** The [0.19 development candidate](MILESTONE-0.19.md) retains [0.15 Storyteller device authorization](MILESTONE-0.15.md) and a verified edition/shared-sentence model. Both passed offline native regressions in separate validation bundles; neither replaced the installed 0.14 reader. See the [0.14 device report](MILESTONE-0.14-DEVICE.md), [recorded device results](tests/evidence/0.14-device-results.json), [0.14 host/build report](MILESTONE-0.14.md), [historical 0.13 device report](MILESTONE-0.13-DEVICE.md), [current roadmap](ROADMAP.md), and [verification procedure](VERIFICATION.md).
+**Installed candidate: 0.14 on iPad mini 1 (iPad2,6), ARMv7, iOS 8.4.1. Automated physical-device suites passed; manual and extended acceptance remain incomplete.** The [0.20 development candidate](MILESTONE-0.20.md) retains [0.15 Storyteller device authorization](MILESTONE-0.15.md) and a verified edition/shared-sentence model. Both passed offline native regressions in separate validation bundles; neither replaced the installed 0.14 reader. See the [0.14 device report](MILESTONE-0.14-DEVICE.md), [recorded device results](tests/evidence/0.14-device-results.json), [0.14 host/build report](MILESTONE-0.14.md), [historical 0.13 device report](MILESTONE-0.13-DEVICE.md), [current roadmap](ROADMAP.md), and [verification procedure](VERIFICATION.md).
 
 ## Supported scope
 
@@ -727,3 +727,5 @@ Metadata decoding, audio output, route changes and VoiceOver require runtime
 verification on iOS.
 
 The 0.19 candidate implements one explicit shared-sentence position transport with local/full remote edition checks, GET/POST, conflict retrieval, cancellation and uncertain-write handling. The real iPad HTTPS health diagnostic passed with the scoped development CA; normal certificate trust and the live account workflow remain gated. See [0.19 milestone](MILESTONE-0.19.md).
+
+The 0.20 checkpoint confirms real iPad normal-system-trust HTTPS and starts the isolated live device authorization and synthetic fixture test. Browser approval and final authenticated acceptance are pending.
