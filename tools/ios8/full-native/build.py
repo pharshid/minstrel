@@ -103,9 +103,9 @@ for file in (here.parent/"native").glob("RBArchiveService.*"):
     dst=src/file.name;shutil.copy2(file,dst)
     if file.suffix==".m":sources.append(dst)
 for file in sorted(here.glob("*")):
-    if file.suffix not in (".m",".h"):continue
+    if file.suffix not in (".m",".h",".c"):continue
     dst=src/file.name;shutil.copy2(file,dst)
-    if file.suffix==".m":sources.append(dst)
+    if file.suffix in (".m",".c"):sources.append(dst)
 shutil.copy2(dt/"default.css",app/"default.css")
 for name,tag,_,_ in libs:
     root=refs/(name+"-"+tag)

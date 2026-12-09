@@ -6,6 +6,24 @@ RBTextAudit.m prepares the publication from the OPF spine, restores a verified s
 
 RBLibraryController filters catalog metadata. RBSelectionController filters prebuilt rows by title and detail. Neither enumerates body occurrences. In main.m the chapter display completion checks the publication and chapter request generation, lays out the text, rebuilds pages at an anchor, and may then scroll to a narration cue. A results list alone would leave selection unreliable. The Linux checkout lacks xcodebuild for verifying rendering and reader behavior. This proposal defers the entire reader control until the following path passes native validation.
 
+## Implemented scanner slice
+
+`RBSearchBook` in `RBBookSearch.c` synchronously scans an ordered sequence of immutable chapter streams. Its caller owns publication selection, path validation, snapshot lifetime and omitted-spine accounting. The scanner accepts streams by spine index and has no path or archive extraction API. It closes each stream before delivering that chapter’s occurrences. Callbacks receive the chapter index, a borrowed normalized UTF-16 buffer and the exact non-overlapping match range in that buffer.
+
+The libxml2 push parser reads at most 16 KiB per call, rejects DTDs, disables network access and searches text under the XHTML body. Inline runs join directly. Block boundaries and Unicode whitespace collapse to spaces. Tables, media, embedded objects, form controls, scripts, styles and foreign-namespace subtrees are excluded. A zero unit separates text across an exclusion. The report counts excluded subtrees in successfully scanned chapters. CSS visibility and DTCoreText transformations are outside this source-text scan.
+
+The hard limits are the proposed chapter, raw-byte, normalized-unit, depth and row caps below. Callers may lower them. Chapter sizes come from the immutable snapshot. An oversized member is skipped before reading. A member that exceeds the remaining total byte budget stops the scan. Reads count toward the total even when parsing fails. A malformed or over-limit chapter contributes zero hits. The row cap stops work immediately on the final allowed hit. A finished scan with skipped chapters or exclusions represents partial text coverage.
+
+Matching currently trims Unicode whitespace from the query, folds ASCII case and compares remaining UTF-16 units literally. Canonical and diacritic equivalence, composed-character excerpts, ID anchors and rendered-range resolution remain open. No search control consumes these offsets.
+
+Run the portable suite from this directory:
+
+```sh
+cc -std=c99 -Wall -Wextra -Werror $(pkg-config --cflags libxml-2.0) \
+  RBBookSearch.c tests/test-book-search.c $(pkg-config --libs libxml-2.0) \
+  -o /tmp/test-book-search && /tmp/test-book-search
+```
+
 ## Proposed first release
 
 1. Add **Find in book** to the reader controls. Submit a literal query explicitly. Trim outer whitespace and accept 1–128 UTF-16 units. Search the prepared publication's chapterPaths in reading order, including untimed and supported nonlinear entries. Count omittedSpineCount separately. Return non-overlapping occurrences in chapter order with chapter title, short excerpt and occurrence emphasis. Offer Cancel while running and retain the query and rows when returning from a hit.
