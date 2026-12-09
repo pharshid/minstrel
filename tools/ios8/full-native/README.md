@@ -319,8 +319,8 @@ using separate process launches; they never overwrite ordinary
 reading positions. Ordinary launch uses no test flags.
 
 The legacy ld64 toolchain exhibited intermittent ARMv7 link crashes
-during development. The builder retains unwind metadata and can retry
-in deterministic compilation order if the default lexical order crashes.
+during development. The builder used for this milestone retained unwind metadata and retried
+in compilation order if the default lexical order crashed.
 The final executable was built, installed and tested on the iPad.
 
 Verified IPA SHA256:
@@ -548,7 +548,7 @@ The full text test requires the app to be foregrounded at initial launch.
 One attempt timed out when the app was not foregrounded; the report is
 retained separately.
 
-The existing legacy ld64 crash workaround now also permits a deterministic
+The legacy ld64 crash workaround for this milestone also permitted a deterministic
 reverse lexical object order, preserving unwind data. The final clean
 build succeeded and was tested on the iPad. No production app or original
 book was modified.
@@ -684,3 +684,17 @@ Run the portable property test from this directory:
 
     cc -std=c99 -Wall -Wextra -Werror tests/test-package-properties.c $(pkg-config --cflags --libs libxml-2.0) -o /tmp/test-package-properties
     /tmp/test-package-properties
+
+## Reproducing the ARMv7 IPA
+
+Run `python3 tools/ios8/full-native/tests/check-reproducible.py` from the repository root.
+It compiles two clean builds under different absolute paths, compares every object
+and both complete IPA archives byte for byte, and prints their SHA-256 hashes.
+It accepts the builder's dependency options, including `--refs`, `--toolchain`,
+`--sdk`, and `--signer`. Use the same dependencies, Python, and zlib for both builds.
+
+Clang runs in the staging directory with relative source and project include paths,
+so file names in assertions stay stable. The linker uses reverse lexical
+object order for every attempt, including retries after an ld64 crash. IPA entries use sorted names, the ZIP
+epoch, and fixed Unix permissions. The build writes `MinstrelText-unsigned.ipa`
+before ad-hoc signing the executable with ldid and packaging `MinstrelText.ipa`.

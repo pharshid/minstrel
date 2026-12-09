@@ -102,7 +102,7 @@ for name in ("ioapi.c","unzip.c"):
 for file in (here.parent/"native").glob("RBArchiveService.*"):
     dst=src/file.name;shutil.copy2(file,dst)
     if file.suffix==".m":sources.append(dst)
-for file in here.glob("*"):
+for file in sorted(here.glob("*")):
     if file.suffix not in (".m",".h"):continue
     dst=src/file.name;shutil.copy2(file,dst)
     if file.suffix==".m":sources.append(dst)
@@ -129,15 +129,16 @@ int minstrel_strcmp(const char *a,const char *b) {
 }
 """)
 sources.append(compat)
-cc=str(a.toolchain/"bin/clang")
-base=[cc,"-target","armv7-apple-ios8.0","-isysroot",str(a.sdk),"-O2","-fblocks","-I"+str(src),"-I"+str(inc),"-I"+str(inc/"DTCoreText"),"-I"+str(inc/"DTFoundation"),"-I"+str(a.sdk/"usr/include/libxml2"),"-Wno-deprecated-declarations","-Wno-nullability-completeness","-Wno-incompatible-pointer-types","-Wno-unguarded-availability"]
+a.sdk = a.sdk.resolve()
+cc=str(a.toolchain.resolve()/"bin/clang")
+base=[cc,"-target","armv7-apple-ios8.0","-isysroot",str(a.sdk),"-O2","-fblocks","-Isrc","-Isrc/include","-Isrc/include/DTCoreText","-Isrc/include/DTFoundation","-I"+str(a.sdk/"usr/include/libxml2"),"-Wno-deprecated-declarations","-Wno-nullability-completeness","-Wno-incompatible-pointer-types","-Wno-unguarded-availability"]
 def compile_one(item):
     i,f=item
     o=objects/(str(i)+"-"+f.stem+".o")
     command=base.copy()
     if f.suffix==".m":command+=["-fobjc-arc","-include","UIKit/UIKit.h","-include","CoreText/CoreText.h"]
     else:command+=["-fno-builtin","-Dmemcpy=minstrel_memcpy","-Dstrcmp=minstrel_strcmp"]
-    r=sp.run(command+["-c",str(f),"-o",str(o)],stdout=sp.PIPE,stderr=sp.STDOUT,text=True)
+    r=sp.run(command+["-c",str(f.relative_to(stage)),"-o",str(o.relative_to(stage))],cwd=stage,stdout=sp.PIPE,stderr=sp.STDOUT,text=True)
     (objects/(str(i)+"-"+f.stem+".log")).write_text(r.stdout)
     return o,f,r
 print("Compiling",len(sources),"native source files",flush=True)
@@ -151,29 +152,29 @@ if failed:
 link=[cc,"-target","armv7-apple-ios8.0","-isysroot",str(a.sdk),"-Wl,-no_deduplicate"]
 for framework in ("Foundation","UIKit","CoreGraphics","CoreFoundation","CoreText","ImageIO","QuartzCore","AVFoundation","MediaPlayer","AudioToolbox","CoreMedia","MobileCoreServices","SystemConfiguration","Security","CFNetwork"):
     link+=["-framework",framework]
-link += sorted(str(x[0]) for x in results)+["-lxml2","-lz","-lsqlite3","-o",str(app/"NativeText")]
-r=sp.run(link,stdout=sp.PIPE,stderr=sp.STDOUT,text=True)
-(build/"link.log").write_text(r.stdout)
-# Some legacy ld64 ARMv7 atom arrangements still crash with deduplication
-# disabled. Retry in deterministic compilation order, retaining unwind data.
-if r.returncode and "Segmentation fault" in r.stdout:
-    first_object=link.index(sorted(str(x[0]) for x in results)[0])
-    retry=link[:first_object]+[str(x[0]) for x in results]+link[first_object+len(results):]
-    r=sp.run(retry,stdout=sp.PIPE,stderr=sp.STDOUT,text=True)
-    (build/"link-retry.log").write_text(r.stdout)
-    print("Legacy ld64 retry (compilation order):",r.returncode,flush=True)
-if r.returncode and "Segmentation fault" in r.stdout:
-    first_object=link.index(sorted(str(x[0]) for x in results)[0])
-    retry=link[:first_object]+sorted((str(x[0]) for x in results),reverse=True)+link[first_object+len(results):]
-    r=sp.run(retry,stdout=sp.PIPE,stderr=sp.STDOUT,text=True)
-    (build/"link-reverse.log").write_text(r.stdout)
-    print("Legacy ld64 retry (reverse lexical order):",r.returncode,flush=True)
+# Keep the input order fixed even when legacy ld64 needs another attempt.
+link += sorted((str(x[0].relative_to(stage)) for x in results), reverse=True)
+link += ["-lxml2","-lz","-lsqlite3","-o",str((app/"NativeText").relative_to(stage))]
+for attempt in range(3):
+    r=sp.run(link,cwd=stage,stdout=sp.PIPE,stderr=sp.STDOUT,text=True)
+    (build/("link.log" if attempt == 0 else f"link-retry-{attempt}.log")).write_text(r.stdout)
+    if r.returncode == 0 or "Segmentation fault" not in r.stdout:
+        break
 if r.returncode:print(r.stdout[-10000:]);raise SystemExit("Link failed")
 info={"CFBundleExecutable":"NativeText","CFBundleIdentifier":"local.dev.minstreltext","CFBundleName":"MinstrelText","CFBundleDisplayName":"Minstrel Text","CFBundleVersion":"13","CFBundleShortVersionString":"0.13","CFBundlePackageType":"APPL","MinimumOSVersion":"8.0","UIDeviceFamily":[2],"UIFileSharingEnabled":True,"UIBackgroundModes":["audio"],"UISupportedInterfaceOrientations":["UIInterfaceOrientationPortrait","UIInterfaceOrientationPortraitUpsideDown","UIInterfaceOrientationLandscapeLeft","UIInterfaceOrientationLandscapeRight"]}
 (app/"Info.plist").write_bytes(plistlib.dumps(info))
+def write_ipa(ipa):
+    with zipfile.ZipFile(ipa, "w") as archive:
+        for path in sorted(app.rglob("*")):
+            if path.is_file():
+                entry = zipfile.ZipInfo(path.relative_to(stage).as_posix())  # ZIP epoch
+                entry.create_system = 3  # Unix file modes
+                mode = 0o100755 if path == app/"NativeText" else 0o100644
+                entry.external_attr = mode << 16
+                archive.writestr(entry, path.read_bytes(), zipfile.ZIP_DEFLATED)
+
+write_ipa(build/"MinstrelText-unsigned.ipa")
 sp.run([str(a.signer),"-S","-Hsha1",str(app/"NativeText")],check=True)
 ipa=build/"MinstrelText.ipa"
-with zipfile.ZipFile(ipa,"w",compression=zipfile.ZIP_DEFLATED) as z:
-    for f in app.rglob("*"):
-        if f.is_file():z.write(f,f.relative_to(stage))
+write_ipa(ipa)
 print("IPA:",ipa,ipa.stat().st_size,"bytes")
