@@ -389,3 +389,7 @@ All implementation links below are pinned to web-v2.14.23. General documentation
 [readium-locators]: https://readium.org/architecture/models/locators/
 [readium-html]: https://readium.org/architecture/models/locators/extensions/html.html
 [readium-formats]: https://readium.org/architecture/models/locators/best-practices/format.html
+
+## 0.18 implementation receipt
+
+The [0.18 candidate](MILESTONE-0.18.md) wires the edition model into exact authenticated read-aloud downloads and persists a bounded token-free association candidate. Local delegate tests prove pre/post metadata checks, full-file hashing, publication/cancellation and binding readback. The server now contains an ALIGNED synthetic read-aloud imported using its supported watch rule. No live authenticated download or position API call has passed yet. Revalidation of the stored association and the explicit pull/publish actions remain required.

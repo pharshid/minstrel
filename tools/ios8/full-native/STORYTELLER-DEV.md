@@ -136,3 +136,7 @@ A dedicated, loopback-only Caddy gateway now serves the existing server at https
 ## Windows access and onboarding update (0.17)
 
 Use http://127.0.0.1:18080 on Windows. The dedicated loopback-only paced forwarding service resolves the observed large-response WSL transport stalls; setup HTML and all 23 referenced static assets passed Windows-side transfer checks. One administrator account now exists after the access fix. No credentials were obtained by the assistant. The original server and HTTPS gateway stay loopback-only; no iPad trust or LAN listener changes. See the [0.17 milestone](MILESTONE-0.17.md).
+
+## Synthetic read-aloud import (0.18)
+
+A supported configuration-file watch rule now watches only /data/minstrel-validation-library in reference mode. The Native Timed Plain Fixture is registered ALIGNED, 15,479 bytes, with matching server fingerprint and original bytes. The dedicated optional compose.validation-library.yaml overlay is included by storyteller.sh; a controlled server recreation and health check passed, and the original administrator remains. The iPad's isolated Wi-Fi diagnostic returned no IPv4 address. The HTTPS gateway and browser relay remain loopback-only; connect the iPad to a reachable private Wi-Fi network before setting up restricted TLS access. See the [0.18 milestone](MILESTONE-0.18.md).
