@@ -214,9 +214,18 @@ for attempt in range(3):
     if r.returncode == 0 or "Segmentation fault" not in r.stdout:
         break
 if r.returncode:print(r.stdout[-10000:]);raise SystemExit("Link failed")
-info={"CFBundleExecutable":"NativeText","CFBundleIdentifier":"local.dev.minstreltext","CFBundleName":"MinstrelText","CFBundleDisplayName":"Minstrel Text","CFBundleVersion":"24","CFBundleShortVersionString":"0.24","CFBundlePackageType":"APPL","MinimumOSVersion":"8.0","UIDeviceFamily":[2],"UIFileSharingEnabled":True,"UIBackgroundModes":["audio"],"UISupportedInterfaceOrientations":["UIInterfaceOrientationPortrait","UIInterfaceOrientationPortraitUpsideDown","UIInterfaceOrientationLandscapeLeft","UIInterfaceOrientationLandscapeRight"]}
+info={"CFBundleExecutable":"NativeText","CFBundleIdentifier":"local.dev.minstreltext","CFBundleName":"MinstrelText","CFBundleDisplayName":"Minstrel Text","CFBundleVersion":"25","CFBundleShortVersionString":"0.25","CFBundlePackageType":"APPL","MinimumOSVersion":"8.0","UIDeviceFamily":[2],"UIFileSharingEnabled":True,"UIBackgroundModes":["audio"],"UISupportedInterfaceOrientations":["UIInterfaceOrientationPortrait","UIInterfaceOrientationPortraitUpsideDown","UIInterfaceOrientationLandscapeLeft","UIInterfaceOrientationLandscapeRight"]}
 if a.validation_bundle:
     info.update(CFBundleIdentifier="local.dev.minstreltext.validation",CFBundleName="MinstrelValidation",CFBundleDisplayName="Minstrel Checks")
+# Reuse the project's original opaque iPad artwork for Home, Spotlight and Settings.
+icon_names=("icon-small","icon-40","icon-76")
+for icon_name in icon_names:
+    for scale in ("","@2x"):
+        filename=icon_name+scale+".png"
+        shutil.copy2(repo/"graphics/icon/ios"/filename,app/filename)
+primary_icon={"CFBundleIconFiles":list(icon_names),"UIPrerenderedIcon":True}
+info["CFBundleIcons"]={"CFBundlePrimaryIcon":primary_icon}
+info["CFBundleIcons~ipad"]={"CFBundlePrimaryIcon":primary_icon}
 (app/"Info.plist").write_bytes(plistlib.dumps(info))
 def write_ipa(ipa):
     with zipfile.ZipFile(ipa, "w") as archive:

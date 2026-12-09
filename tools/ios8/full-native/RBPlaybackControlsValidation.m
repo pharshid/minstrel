@@ -1,6 +1,7 @@
 #import "RBPlaybackControlsValidation.h"
 #import "RBPlaybackControls.h"
 #import "RBReadingUI.h"
+#import "RBReaderStyle.h"
 #import <DTCoreText/DTCoreTextConstants.h>
 #import <DTCoreText/DTCoreTextLayoutFrame.h>
 #import <DTCoreText/DTCoreTextLayoutLine.h>
@@ -27,7 +28,7 @@ NSDictionary *RBValidatePlaybackControls(void) {
     update(RBPlaybackPlaying,60);
     NSArray *controls=@[view.backButton,view.playButton,view.forwardButton,view.rateButton,view.sleepButton,view.readingButton,view.listeningButton,view.followButton,view.seekSlider];
     BOOL layoutOK=YES,labelsOK=YES;NSMutableArray *layoutDetails=[NSMutableArray array];
-    for(NSNumber *width in @[@768,@1024,@320]){
+    for(NSNumber *width in @[@320,@375,@699,@700,@768,@1024]){
         view.frame=CGRectMake(0,0,width.doubleValue,[RBPlaybackControls heightForWidth:width.doubleValue]);[view setNeedsLayout];[view layoutIfNeeded];
         for(NSUInteger i=0;i<controls.count;i++){
             UIView *control=controls[i];CGRect rect=control.frame;
@@ -44,6 +45,28 @@ NSDictionary *RBValidatePlaybackControls(void) {
     }
     checks[@"portraitLandscapeCompactTargets"]=@(layoutOK);
     checks[@"allActionsHaveAccessibilityLabels"]=@(labelsOK);
+    checks[@"transportSymbolsAndSeparatePositionActions"]=@([view.backButton imageForState:UIControlStateNormal]!=nil&&[view.forwardButton imageForState:UIControlStateNormal]!=nil&&[view.playButton imageForState:UIControlStateNormal]!=nil&&[[view.readingButton titleForState:UIControlStateNormal] isEqual:@"Reading place"]&&[[view.listeningButton titleForState:UIControlStateNormal] isEqual:@"Resume audio"]&&CGRectGetMaxY(view.seekSlider.frame)<=CGRectGetMinY(view.playButton.frame));
+    checks[@"voiceOverFollowsVisualControlOrder"]=@([view.accessibilityElements isEqual:@[view.seekSlider,view.backButton,view.playButton,view.forwardButton,view.rateButton,view.sleepButton,view.readingButton,view.listeningButton,view.followButton]]);
+    BOOL followTitleVisible=YES;NSMutableArray *followTitleDetails=[NSMutableArray array];
+    for(NSString *theme in @[@"day",@"sepia",@"night"]){
+        [view applyReadingOptions:@{@"theme":theme}];
+        for(NSNumber *width in @[@320,@768,@1024]){
+            view.frame=CGRectMake(0,0,width.doubleValue,[RBPlaybackControls heightForWidth:width.doubleValue]);
+            for(NSNumber *following in @[@NO,@YES]){
+                [view updateState:RBPlaybackPlaying time:60 duration:240 rate:1.5 following:following.boolValue readingAvailable:YES listeningAvailable:YES];
+                [view setNeedsLayout];[view layoutIfNeeded];
+                UIButton *button=view.followButton;NSString *enabledTitle=button.currentTitle?:@"";
+                button.enabled=NO;[button setNeedsLayout];[button layoutIfNeeded];
+                UILabel *label=button.titleLabel;
+                NSString *expectedTitle=width.doubleValue>=700?(following.boolValue?@"Follow pages: On":@"Follow pages: Off"):(following.boolValue?@"Follow: On":@"Follow: Off");
+                BOOL visible=[enabledTitle isEqual:expectedTitle]&&[button.currentTitle isEqual:expectedTitle]&&[label.text isEqual:expectedTitle]&&label.numberOfLines==1&&!button.hidden&&button.alpha>0&&!label.hidden&&label.alpha>0&&label.bounds.size.width>0&&label.bounds.size.height>0&&CGRectContainsRect(button.bounds,label.frame)&&label.textColor&&CGColorGetAlpha(label.textColor.CGColor)>0;
+                followTitleVisible=followTitleVisible&&visible;
+                [followTitleDetails addObject:@{@"theme":theme,@"viewportWidth":width,@"following":following,@"visible":@(visible),@"buttonClass":NSStringFromClass([button class]),@"state":@(button.state),@"enabledTitle":enabledTitle,@"currentTitle":button.currentTitle?:@"",@"normalTitle":[button titleForState:UIControlStateNormal]?:@"",@"disabledTitle":[button titleForState:UIControlStateDisabled]?:@"",@"labelText":label.text?:@"",@"labelAttributedText":label.attributedText.string?:@"",@"buttonBounds":RBValidationRect(button.bounds),@"labelFrame":RBValidationRect(label.frame),@"labelBounds":RBValidationRect(label.bounds),@"buttonHidden":@(button.hidden),@"buttonAlpha":@(button.alpha),@"labelHidden":@(label.hidden),@"labelAlpha":@(label.alpha),@"labelLines":@(label.numberOfLines),@"labelColor":label.textColor.description?:@"",@"currentTitleColor":button.currentTitleColor.description?:@""}];
+            }
+        }
+    }
+    checks[@"disabledFollowKeepsVisibleTitle"]=@(followTitleVisible);
+    [view applyReadingOptions:@{}];update(RBPlaybackPlaying,60);
     __block NSUInteger playCount=0,rateCount=0,sleepCount=0,readCount=0,listenCount=0,followCount=0;
     __block BOOL followValue=NO;
     NSMutableArray *skips=[NSMutableArray array];
@@ -74,7 +97,7 @@ NSDictionary *RBValidatePlaybackControls(void) {
     checks[@"accessibilitySeekAdjustsAndClamps"]=@(increment&&decrement&&seekCount==4&&fabs(requested-240)<0.001&&view.seekSlider.accessibilityValue.length>0);
     update(RBPlaybackLoading,120);[view.seekSlider accessibilityIncrement];
     [view.playButton sendActionsForControlEvents:UIControlEventTouchUpInside];
-    checks[@"loadingAllowsPauseButNotSeekOrSkip"]=@(seekCount==4&&playCount==2&&!view.seekSlider.enabled&&!view.backButton.enabled&&!view.forwardButton.enabled&&!view.listeningButton.enabled&&view.playButton.enabled&&view.rateButton.enabled&&[[view.playButton titleForState:UIControlStateNormal] isEqual:@"Pause"]&&[view.playButton.accessibilityLabel isEqual:@"Pause pending narration"]);
+    checks[@"loadingAllowsPauseButNotSeekOrSkip"]=@(seekCount==4&&playCount==2&&!view.seekSlider.enabled&&!view.backButton.enabled&&!view.forwardButton.enabled&&!view.listeningButton.enabled&&view.playButton.enabled&&view.rateButton.enabled&&[view.playButton imageForState:UIControlStateNormal]!=nil&&[view.playButton.accessibilityValue isEqual:@"Loading"]&&[view.playButton.accessibilityLabel isEqual:@"Pause pending narration"]);
     [view updateState:RBPlaybackFailed time:0 duration:0 rate:1 following:NO readingAvailable:YES listeningAvailable:NO];
     checks[@"failedWithoutListeningPositionDisablesPlay"]=@(!view.playButton.enabled);
     BOOL savedAnchorRestores=YES;
@@ -87,12 +110,32 @@ NSDictionary *RBValidatePlaybackControls(void) {
         [view.playButton sendActionsForControlEvents:UIControlEventTouchUpInside];
         [view.listeningButton sendActionsForControlEvents:UIControlEventTouchUpInside];
         [view.seekSlider accessibilityIncrement];
-        savedAnchorRestores=savedAnchorRestores&&view.playButton.enabled&&view.listeningButton.enabled&&view.followButton.enabled&&view.rateButton.enabled&&!view.backButton.enabled&&!view.forwardButton.enabled&&!view.seekSlider.enabled&&[[view.playButton titleForState:UIControlStateNormal] isEqual:@"Play"]&&playCount==beforePlay+1&&listenCount==beforeListen+1&&seekCount==beforeSeek;
+        savedAnchorRestores=savedAnchorRestores&&view.playButton.enabled&&view.listeningButton.enabled&&view.followButton.enabled&&view.rateButton.enabled&&!view.backButton.enabled&&!view.forwardButton.enabled&&!view.seekSlider.enabled&&[view.playButton imageForState:UIControlStateNormal]!=nil&&[view.playButton.accessibilityLabel isEqual:@"Play narration"]&&playCount==beforePlay+1&&listenCount==beforeListen+1&&seekCount==beforeSeek;
     }
     checks[@"savedListeningAnchorRestoresBeforeTimelineTransport"]=@(savedAnchorRestores);
     [view updateState:RBPlaybackPaused time:0.1 duration:0.4 rate:2 following:YES readingAvailable:YES listeningAvailable:YES];
     checks[@"shortSectionKeepsExactSeekRange"]=@(fabs(view.seekSlider.maximumValue-0.4)<0.0001);
     checks[@"sourceSecondsUnaffectedByRate"]=@(fabs(view.seekSlider.value-0.1)<0.0001);
+    __block double chosenRate=1;
+    RBPlaybackRateController *rateEditor=[[RBPlaybackRateController alloc] initWithRate:1 changed:^(double value){chosenRate=value;}];
+    (void)rateEditor.view;
+    NSIndexPath *adjustmentPath=[NSIndexPath indexPathForRow:0 inSection:0];
+    UITableViewCell *adjustmentCell=[rateEditor tableView:rateEditor.tableView cellForRowAtIndexPath:adjustmentPath];
+    NSArray *adjustments=adjustmentCell.accessoryView.subviews;
+    BOOL rateTargets=adjustments.count==2;
+    for(UIView *adjustment in adjustments)rateTargets=rateTargets&&[adjustment isKindOfClass:[UIButton class]]&&adjustment.bounds.size.width>=44&&adjustment.bounds.size.height>=44&&adjustment.accessibilityLabel.length>0;
+    checks[@"speedAdjustmentsUse44PointTargets"]=@(rateTargets);
+    if(rateTargets){
+        [(UIButton *)adjustments[0] sendActionsForControlEvents:UIControlEventTouchUpInside];BOOL decreased=fabs(chosenRate-0.95)<0.001;
+        [(UIButton *)adjustments[1] sendActionsForControlEvents:UIControlEventTouchUpInside];BOOL increased=fabs(chosenRate-1)<0.001;
+        [rateEditor tableView:rateEditor.tableView didSelectRowAtIndexPath:[NSIndexPath indexPathForRow:0 inSection:1]];
+        adjustmentCell=[rateEditor tableView:rateEditor.tableView cellForRowAtIndexPath:adjustmentPath];
+        BOOL minimum=fabs(chosenRate-0.5)<0.001&&![(UIButton *)adjustmentCell.accessoryView.subviews[0] isEnabled];
+        [rateEditor tableView:rateEditor.tableView didSelectRowAtIndexPath:[NSIndexPath indexPathForRow:6 inSection:1]];
+        adjustmentCell=[rateEditor tableView:rateEditor.tableView cellForRowAtIndexPath:adjustmentPath];
+        BOOL maximum=fabs(chosenRate-2)<0.001&&![(UIButton *)adjustmentCell.accessoryView.subviews[1] isEnabled];
+        checks[@"speedAdjustmentsAndBounds"]=@(decreased&&increased&&minimum&&maximum);
+    }else checks[@"speedAdjustmentsAndBounds"]=@NO;
     NSDictionary *ranges=@{@"outer":[NSValue valueWithRange:NSMakeRange(0,100)],@"inner":[NSValue valueWithRange:NSMakeRange(20,10)],@"later":[NSValue valueWithRange:NSMakeRange(120,10)]};
     NSArray *cues=@[@{@"fragment":@"outer"},@{@"fragment":@"inner"},@{@"fragment":@"inner"},@{@"fragment":@"later"}];
     checks[@"tapMapsNarrowestTimedRange"]=@(RBNarrationCueAtTextIndex(25,cues,ranges)==1&&RBNarrationCueAtTextIndex(10,cues,ranges)==0&&RBNarrationCueAtTextIndex(125,cues,ranges)==3);
@@ -115,5 +158,5 @@ NSDictionary *RBValidatePlaybackControls(void) {
     CGPoint margin=CGPointMake(CGRectGetMinX(textView.bounds)+1,glyphPoint.y);
     checks[@"tapRejectsMarginAndOffscreen"]=@(glyphFound&&[textView narrationTextIndexAtPoint:margin]==NSNotFound&&[textView narrationTextIndexAtPoint:CGPointMake(-100,-100)]==NSNotFound);
     BOOL ok=YES;for(NSNumber *result in checks.allValues)ok=ok&&result.boolValue;
-    return @{@"ok":@(ok),@"checks":checks,@"layoutDetails":layoutDetails,@"scope":@"Native controls and programmatic accessibility actions; no physical rotation, headphone button events, VoiceOver speech or gestures"};
+    return @{@"ok":@(ok),@"checks":checks,@"layoutDetails":layoutDetails,@"followTitleDetails":followTitleDetails,@"scope":@"Native controls and programmatic accessibility actions; no physical rotation, headphone button events, VoiceOver speech or gestures"};
 }

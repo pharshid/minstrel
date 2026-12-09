@@ -8,5 +8,6 @@ typedef void (^RBLibraryLoader)(RBLibraryLoadCompletion completion);
 @property(nonatomic,readonly) NSArray *visibleRows;
 @property(nonatomic,copy) NSString *sortMode;
 @property(nonatomic,copy) void(^sortModeChanged)(NSString *mode);
+@property(nonatomic,copy) void(^sourcesRequested)(UIBarButtonItem *sender);
 - (void)refreshCatalog;
 @end

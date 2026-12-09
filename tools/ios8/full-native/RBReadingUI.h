@@ -22,6 +22,8 @@ UIColor *RBReadingForeground(NSDictionary *options);
 @property(nonatomic,copy) void (^selectionBegan)(void);
 @property(nonatomic,copy) void (^defineText)(NSString *term);
 @property(nonatomic,copy) void (^highlightText)(NSRange range,NSString *quote);
+@property(nonatomic,copy) BOOL (^canListenFromText)(NSUInteger index);
+@property(nonatomic,copy) void (^listenFromText)(NSUInteger index);
 - (BOOL)selectWordAtIndex:(NSUInteger)index;
 - (BOOL)selectWordAtPoint:(CGPoint)point;
 - (void)extendSelectionToPoint:(CGPoint)point;

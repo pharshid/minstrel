@@ -1,5 +1,6 @@
 #import "RBRenderedFind.h"
 #import "RBTextAudit.h"
+#import "RBReaderStyle.h"
 #import <CommonCrypto/CommonDigest.h>
 
 #import "RBFindLimits.h"
@@ -55,6 +56,7 @@ NSArray *RBFindMatches(NSString *text,NSString *query,NSUInteger limit,NSOperati
     dispatch_queue_t _worker;
     void (^_select)(NSDictionary *);
     UISearchBar *_bar;
+    UILabel *_empty;
     NSMutableArray *_rows;
     NSOperation *_token;
 }
@@ -67,18 +69,32 @@ NSArray *RBFindMatches(NSString *text,NSString *query,NSUInteger limit,NSOperati
     return self;
 }
 - (void)viewDidLoad {
-    [super viewDidLoad];self.title=@"Find in Book";
+    [super viewDidLoad];self.title=@"Find in Book";RBStyleTableView(self.tableView);RBStyleNavigationController(self.navigationController);
+    self.tableView.rowHeight=MAX((CGFloat)78,[UIFont preferredFontForTextStyle:UIFontTextStyleBody].lineHeight*2+[UIFont preferredFontForTextStyle:UIFontTextStyleFootnote].lineHeight+20);
+    self.tableView.keyboardDismissMode=UIScrollViewKeyboardDismissModeOnDrag;
     self.navigationItem.leftBarButtonItem=[[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemDone target:self action:@selector(done)];
-    _bar=[UISearchBar new];_bar.delegate=self;_bar.placeholder=@"Enter text and tap Search";
-    _bar.scopeButtonTitles=@[@"Current chapter",@"Book"];_bar.showsScopeBar=YES;
-    [_bar sizeToFit];self.tableView.tableHeaderView=_bar;[_bar becomeFirstResponder];
+    _bar=[UISearchBar new];_bar.delegate=self;_bar.placeholder=@"Find text";
+    _bar.searchBarStyle=UISearchBarStyleMinimal;_bar.accessibilityLabel=@"Find text in this book";
+    _bar.scopeButtonTitles=@[@"This chapter",@"Whole book"];_bar.showsScopeBar=YES;
+    [_bar sizeToFit];self.tableView.tableHeaderView=_bar;
+    _empty=[UILabel new];_empty.font=[UIFont preferredFontForTextStyle:UIFontTextStyleBody];_empty.textColor=RBReaderSecondary(nil);
+    _empty.textAlignment=NSTextAlignmentCenter;_empty.numberOfLines=0;[self emptyMessage:@"Find a word or phrase\nSearch this chapter or the whole book."];
+    [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(typeSizeChanged:) name:UIContentSizeCategoryDidChangeNotification object:nil];
 }
+- (void)dealloc {[_token cancel];[[NSNotificationCenter defaultCenter] removeObserver:self];}
+- (void)typeSizeChanged:(NSNotification *)note {
+    self.tableView.rowHeight=MAX((CGFloat)78,[UIFont preferredFontForTextStyle:UIFontTextStyleBody].lineHeight*2+[UIFont preferredFontForTextStyle:UIFontTextStyleFootnote].lineHeight+20);
+    _empty.font=[UIFont preferredFontForTextStyle:UIFontTextStyleBody];[self.tableView reloadData];
+}
+- (void)viewDidAppear:(BOOL)animated {[super viewDidAppear:animated];if(!_bar.text.length)[_bar becomeFirstResponder];}
+- (void)emptyMessage:(NSString *)message {_empty.text=message;self.tableView.backgroundView=_rows.count?nil:_empty;}
 - (void)invalidate {[self reset];[self dismissViewControllerAnimated:NO completion:nil];}
 - (void)done {[_token cancel];[self dismissViewControllerAnimated:YES completion:nil];}
 - (void)viewDidDisappear:(BOOL)animated {[super viewDidDisappear:animated];[_token cancel];}
 - (void)reset {
     [_token cancel];_token=nil;[_rows removeAllObjects];[self.tableView reloadData];
     self.navigationItem.prompt=nil;self.navigationItem.rightBarButtonItem=nil;
+    [self emptyMessage:_bar.text.length?@"Tap Search to find this text.":@"Find a word or phrase\nSearch this chapter or the whole book."];
 }
 - (void)searchBar:(UISearchBar *)bar textDidChange:(NSString *)text {[self reset];}
 - (void)searchBar:(UISearchBar *)bar selectedScopeButtonIndexDidChange:(NSInteger)scope {
@@ -86,26 +102,30 @@ NSArray *RBFindMatches(NSString *text,NSString *query,NSUInteger limit,NSOperati
 }
 - (void)stop {
     [_token cancel];self.navigationItem.rightBarButtonItem=nil;
-    self.navigationItem.prompt=@"Cancelled • partial results";
+    self.navigationItem.prompt=@"Search stopped · partial results";
+    [self emptyMessage:@"Search stopped\nTap Search to try again."];
 }
 - (void)searchBarSearchButtonClicked:(UISearchBar *)bar {
     [self reset];[bar resignFirstResponder];
     NSString *query=[bar.text stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
-    if(!query.length||query.length>128){self.navigationItem.prompt=@"Enter 1–128 characters to search";return;}
+    if(!query.length||query.length>128){self.navigationItem.prompt=@"Enter 1–128 characters to search";[self emptyMessage:self.navigationItem.prompt];return;}
     BOOL book=bar.selectedScopeButtonIndex==1;
     _next=book?0:_current;_end=book?_paths.count:_current+1;_omitted=book?_publication.omittedSpineCount:0;
     _attempted=_bytes=_skipped=0;_token=[NSOperation new];
     self.navigationItem.rightBarButtonItem=[[UIBarButtonItem alloc] initWithTitle:@"Stop" style:UIBarButtonItemStylePlain target:self action:@selector(stop)];
-    [self scanNext:query];
+    [self emptyMessage:@"Searching…"];[self scanNext:query];
 }
 - (void)scanNext:(NSString *)query {
     if(_next>=_end||_attempted>=RBFindChapterLimit||_rows.count>=RBFindRowLimit||_bytes>=RBFindTotalSourceLimit){
         BOOL partial=_next<_end||_skipped||_omitted||_rows.count>=RBFindRowLimit;
         NSUInteger uncovered=_end-_next+_skipped+_omitted;
-        NSString *coverage=partial?@"Partial coverage":@"Complete";
-        if(_rows.count>=RBFindRowLimit)coverage=@"Partial • result limit";
-        self.navigationItem.prompt=[NSString stringWithFormat:@"%@ • %lu matches • %lu sections missed",coverage,(unsigned long)_rows.count,(unsigned long)uncovered];
-        self.navigationItem.rightBarButtonItem=nil;return;
+        NSString *count=[NSString stringWithFormat:_rows.count==1?@"%lu match":@"%lu matches",(unsigned long)_rows.count];
+        if(_rows.count>=RBFindRowLimit)self.navigationItem.prompt=[count stringByAppendingString:@" · result limit reached"];
+        else if(partial)self.navigationItem.prompt=[NSString stringWithFormat:@"%@ · %lu sections not searched",count,(unsigned long)uncovered];
+        else self.navigationItem.prompt=count;
+        NSString *empty=partial?@"No matches in the sections searched.\nSome sections could not be searched.":@"No matches\nTry a different word or phrase.";
+        [self emptyMessage:empty];self.navigationItem.rightBarButtonItem=nil;
+        UIAccessibilityPostNotification(UIAccessibilityAnnouncementNotification,self.navigationItem.prompt);return;
     }
     NSUInteger index=_next++,remaining=RBFindRowLimit-_rows.count,used=_bytes;
     _attempted++;
@@ -132,7 +152,7 @@ NSArray *RBFindMatches(NSString *text,NSString *query,NSUInteger limit,NSOperati
                 NSMutableDictionary *row=[match mutableCopy];row[@"index"]=@(index);
                 [self->_rows addObject:row];
             }
-            [self.tableView reloadData];[self scanNext:query];
+            [self emptyMessage:@"Searching…"];[self.tableView reloadData];[self scanNext:query];
         });
     }});
 }
@@ -141,8 +161,15 @@ NSArray *RBFindMatches(NSString *text,NSString *query,NSUInteger limit,NSOperati
     UITableViewCell *cell=[table dequeueReusableCellWithIdentifier:@"hit"];
     if(!cell)cell=[[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:@"hit"];
     NSDictionary *hit=_rows[position.row];NSString *path=_paths[[hit[@"index"] unsignedIntegerValue]];
-    cell.textLabel.text=hit[@"excerpt"];
-    cell.detailTextLabel.text=[NSString stringWithFormat:@"%@ • character %lu",_publication.chapterTitles[path]?:path,(unsigned long)[hit[@"range"] rangeValue].location+1];
+    RBStyleCell(cell);cell.textLabel.numberOfLines=2;cell.accessoryType=UITableViewCellAccessoryDisclosureIndicator;
+    NSString *preview=[hit[@"excerpt"] stringByReplacingOccurrencesOfString:@"\n" withString:@" "];
+    NSMutableAttributedString *snippet=[[NSMutableAttributedString alloc] initWithString:preview?:@""];
+    NSString *query=[_bar.text stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+    NSRange match=query.length?[preview rangeOfString:query options:NSCaseInsensitiveSearch|NSDiacriticInsensitiveSearch]:NSMakeRange(NSNotFound,0);
+    if(match.location!=NSNotFound&&match.length)[snippet addAttributes:@{NSFontAttributeName:[UIFont boldSystemFontOfSize:cell.textLabel.font.pointSize],NSBackgroundColorAttributeName:[RBReaderAccent(nil) colorWithAlphaComponent:.12]} range:match];
+    cell.textLabel.attributedText=snippet;
+    cell.detailTextLabel.text=_publication.chapterTitles[path]?:[NSString stringWithFormat:@"Chapter %lu",(unsigned long)[hit[@"index"] unsignedIntegerValue]+1];
+    cell.accessibilityHint=@"Opens this match in the book";
     return cell;
 }
 - (void)tableView:(UITableView *)table didSelectRowAtIndexPath:(NSIndexPath *)position {

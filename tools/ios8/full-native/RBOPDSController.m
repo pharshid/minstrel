@@ -1,4 +1,6 @@
 #import "RBOPDSController.h"
+#import "RBReaderStyle.h"
+#import <math.h>
 #import "RBOPDSCatalog.h"
 #import "RBStorytellerLogin.h"
 #import "RBStorytellerAcquisition.h"
@@ -421,6 +423,9 @@ void RBSTCancelValidationTransfer(id transfer){
 @property(nonatomic,strong) NSURL *initialURL;
 @property(nonatomic,strong) RBOPDSTransfer *transfer;
 @property(nonatomic,strong) UILabel *messageLabel;
+@property(nonatomic,strong) UIView *statusFooter;
+@property(nonatomic,strong) UIProgressView *progressView;
+@property(nonatomic,strong) UIActivityIndicatorView *activity;
 @property(nonatomic,copy) void(^importCompletion)(NSString *);
 @property(nonatomic,strong) RBStorytellerSession *storytellerSession;
 @end
@@ -436,15 +441,35 @@ void RBSTCancelValidationTransfer(id transfer){
     self.initialURL=[NSURL URLWithString:@"/opds/v2" relativeToURL:session.origin].absoluteURL;
 }
 - (void)viewDidLoad {
-    [super viewDidLoad];self.title=@"Online Catalogs";self.tableView.rowHeight=76;
-    UILabel *footer=[[UILabel alloc] initWithFrame:CGRectMake(16,0,320,108)];
-    footer.autoresizingMask=UIViewAutoresizingFlexibleWidth;footer.numberOfLines=0;footer.textAlignment=NSTextAlignmentCenter;
-    footer.font=[UIFont systemFontOfSize:14];
-    footer.text=@"Browse an OPDS catalog by its HTTP or HTTPS address.\nEPUB, M4B and MP3 downloads • Up to 2 GiB\nKeep this screen open while downloading.";
-    self.messageLabel=footer;self.tableView.tableFooterView=footer;
+    [super viewDidLoad];self.title=@"Catalogs";RBStyleTableView(self.tableView);RBStyleNavigationController(self.navigationController);
+    self.tableView.rowHeight=MAX((CGFloat)76,[UIFont preferredFontForTextStyle:UIFontTextStyleBody].lineHeight*2+[UIFont preferredFontForTextStyle:UIFontTextStyleFootnote].lineHeight+20);
+    self.statusFooter=[UIView new];self.messageLabel=[UILabel new];self.messageLabel.numberOfLines=0;
+    self.messageLabel.textAlignment=NSTextAlignmentCenter;self.messageLabel.font=[UIFont preferredFontForTextStyle:UIFontTextStyleFootnote];
+    self.messageLabel.textColor=RBReaderSecondary(nil);self.messageLabel.text=@"Download books from an OPDS catalog or your Storyteller library.";
+    self.progressView=[[UIProgressView alloc] initWithProgressViewStyle:UIProgressViewStyleDefault];self.progressView.tintColor=RBReaderAccent(nil);self.progressView.hidden=YES;
+    self.progressView.accessibilityLabel=@"Download progress";self.activity=[[UIActivityIndicatorView alloc] initWithActivityIndicatorStyle:UIActivityIndicatorViewStyleGray];
+    self.activity.hidesWhenStopped=YES;
+    for(UIView *view in @[self.messageLabel,self.progressView,self.activity])[self.statusFooter addSubview:view];
+    self.tableView.tableFooterView=self.statusFooter;
     [self updateButton];
     [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(backgrounded:) name:UIApplicationDidEnterBackgroundNotification object:nil];
+    [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(typeSizeChanged:) name:UIContentSizeCategoryDidChangeNotification object:nil];
 }
+- (void)typeSizeChanged:(NSNotification *)note {
+    self.tableView.rowHeight=MAX((CGFloat)76,[UIFont preferredFontForTextStyle:UIFontTextStyleBody].lineHeight*2+[UIFont preferredFontForTextStyle:UIFontTextStyleFootnote].lineHeight+20);
+    self.messageLabel.font=[UIFont preferredFontForTextStyle:UIFontTextStyleFootnote];[self.tableView reloadData];[self.view setNeedsLayout];
+}
+- (void)viewDidLayoutSubviews {
+    [super viewDidLayoutSubviews];CGFloat width=self.tableView.bounds.size.width,textWidth=MAX(1,width-40);
+    CGFloat textHeight=ceil([self.messageLabel sizeThatFits:CGSizeMake(textWidth,CGFLOAT_MAX)].height);
+    self.messageLabel.frame=CGRectMake(20,16,textWidth,textHeight);
+    self.progressView.frame=CGRectMake(20,textHeight+28,textWidth,2);self.activity.center=CGPointMake(width/2,textHeight+44);
+    CGFloat height=textHeight+(self.transfer?64:32);
+    if(fabs(self.statusFooter.bounds.size.width-width)>.5||fabs(self.statusFooter.bounds.size.height-height)>.5){
+        self.statusFooter.frame=CGRectMake(0,0,width,height);self.tableView.tableFooterView=self.statusFooter;
+    }
+}
+- (void)setFooterMessage:(NSString *)message {self.messageLabel.text=message;[self.view setNeedsLayout];}
 - (void)viewDidAppear:(BOOL)animated {
     [super viewDidAppear:animated];
     if(self.storytellerSession&&!self.storytellerSession.isValid)[self clearStorytellerCatalog];
@@ -459,8 +484,8 @@ void RBSTCancelValidationTransfer(id transfer){
 - (void)dealloc {[[NSNotificationCenter defaultCenter] removeObserver:self];[self.transfer cancel];}
 - (void)backgrounded:(NSNotification *)note {[self.transfer cancel];}
 - (void)clearStorytellerCatalog {
-    self.storytellerSession=nil;self.catalog=nil;self.initialURL=nil;self.title=@"Online Catalogs";
-    self.navigationItem.prompt=nil;self.messageLabel.text=@"Open an anonymous catalog or sign in to a Storyteller server.";
+    self.storytellerSession=nil;self.catalog=nil;self.initialURL=nil;self.title=@"Catalogs";
+    self.navigationItem.prompt=nil;[self setFooterMessage:@"Download books from an OPDS catalog or your Storyteller library."];
     [self.tableView reloadData];[self updateButton];
 }
 - (void)signOutStoryteller {
@@ -484,15 +509,30 @@ void RBSTCancelValidationTransfer(id transfer){
         self.navigationItem.rightBarButtonItems=@[[[UIBarButtonItem alloc] initWithTitle:@"Stop" style:UIBarButtonItemStylePlain target:self action:@selector(stop)]];
     }else if(self.storytellerSession){
         self.navigationItem.rightBarButtonItems=@[[[UIBarButtonItem alloc] initWithTitle:@"Sign Out" style:UIBarButtonItemStylePlain target:self action:@selector(signOutStoryteller)]];
-    }else{
-        self.navigationItem.rightBarButtonItems=@[
-            [[UIBarButtonItem alloc] initWithTitle:@"URL" style:UIBarButtonItemStylePlain target:self action:@selector(enterURL)],
-            [[UIBarButtonItem alloc] initWithTitle:@"Storyteller" style:UIBarButtonItemStylePlain target:self action:@selector(enterStoryteller)]];
-    }
+    }else if(self.catalog){
+        UIBarButtonItem *add=[[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemAdd target:self action:@selector(addSource:)];
+        add.accessibilityLabel=@"Open another catalog";self.navigationItem.rightBarButtonItems=@[add];
+    }else self.navigationItem.rightBarButtonItems=nil;
+    if(self.transfer)[self.activity startAnimating];else{[self.activity stopAnimating];self.progressView.hidden=YES;}
+    [self.view setNeedsLayout];
+}
+- (void)addSource:(UIBarButtonItem *)sender {
+    if(self.presentedViewController||self.transfer)return;
+    UIAlertController *menu=[UIAlertController alertControllerWithTitle:@"Add source" message:nil preferredStyle:UIAlertControllerStyleActionSheet];
+    __weak UIAlertController *weakMenu=menu;
+    void (^open)(BOOL)=^(BOOL storyteller){
+        void (^next)(void)=^{if(storyteller)[self enterStoryteller];else [self enterURL];};
+        UIAlertController *presented=weakMenu;
+        if(presented.presentingViewController)[presented dismissViewControllerAnimated:YES completion:next];else next();
+    };
+    [menu addAction:[UIAlertAction actionWithTitle:@"OPDS catalog" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action){open(NO);}]];
+    [menu addAction:[UIAlertAction actionWithTitle:@"Storyteller" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action){open(YES);}]];
+    [menu addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:nil]];
+    menu.popoverPresentationController.barButtonItem=sender;[self presentViewController:menu animated:YES completion:nil];
 }
 - (void)enterStoryteller {
     if(self.transfer||self.storytellerSession||self.navigationController.viewControllers.count>=12)return;
-    UIAlertController *alert=[UIAlertController alertControllerWithTitle:@"Storyteller Sign In" message:@"Enter the server's HTTPS origin. Resume a remembered account or approve a new device code in your browser. Minstrel never asks for your password." preferredStyle:UIAlertControllerStyleAlert];
+    UIAlertController *alert=[UIAlertController alertControllerWithTitle:@"Storyteller Sign In" message:@"Enter your server’s HTTPS address. You’ll approve this iPad in your browser." preferredStyle:UIAlertControllerStyleAlert];
     [alert addTextFieldWithConfigurationHandler:^(UITextField *field){
         field.placeholder=@"https://storyteller.example";field.keyboardType=UIKeyboardTypeURL;
         field.autocapitalizationType=UITextAutocapitalizationTypeNone;field.autocorrectionType=UITextAutocorrectionTypeNo;
@@ -529,12 +569,12 @@ void RBSTCancelValidationTransfer(id transfer){
 - (void)stop {
     if(!self.transfer)return;
     self.navigationItem.prompt=@"Stopping transfer…";
-    self.messageLabel.text=@"Cancellation was requested. Waiting for the current file operation and cleanup to finish.";
+    [self setFooterMessage:@"Stopping the transfer and removing the unfinished download…"];
     [self.transfer cancel];
 }
 - (void)enterURL {
     if(self.transfer||self.storytellerSession)return;
-    UIAlertController *alert=[UIAlertController alertControllerWithTitle:@"Open OPDS Catalog" message:@"Enter an anonymous HTTP or HTTPS catalog address. Storyteller sign-in is a separate action; DRM downloads are not supported." preferredStyle:UIAlertControllerStyleAlert];
+    UIAlertController *alert=[UIAlertController alertControllerWithTitle:@"Open OPDS Catalog" message:@"Paste the OPDS address provided by your library or book service." preferredStyle:UIAlertControllerStyleAlert];
     [alert addTextFieldWithConfigurationHandler:^(UITextField *field){
         field.placeholder=@"https://example.org/catalog";field.keyboardType=UIKeyboardTypeURL;
         field.autocapitalizationType=UITextAutocapitalizationTypeNone;field.autocorrectionType=UITextAutocorrectionTypeNo;
@@ -549,7 +589,7 @@ void RBSTCancelValidationTransfer(id transfer){
     [self presentViewController:alert animated:YES completion:nil];
 }
 - (void)showMessage:(NSString *)message title:(NSString *)title {
-    self.navigationItem.prompt=title;self.messageLabel.text=message;
+    self.navigationItem.prompt=title;[self setFooterMessage:message];
     if(!self.view.window||self.presentedViewController||self.isMovingFromParentViewController||
        self.isBeingDismissed||self.navigationController.isBeingDismissed||
        [UIApplication sharedApplication].applicationState!=UIApplicationStateActive)return;
@@ -569,6 +609,7 @@ void RBSTCancelValidationTransfer(id transfer){
     transfer.progress=^(uint64_t bytes,int64_t expected){
         RBOPDSController *owner=weakSelf;
         if(owner.transfer!=weakTransfer)return;
+        owner.progressView.hidden=expected<=0;owner.progressView.progress=expected>0?MIN(1,(double)bytes/(double)expected):0;
         if(expected==-2)owner.navigationItem.prompt=kind==RBOPDSCatalog?@"Reading catalog…":@"Checking completed file…";
         else owner.navigationItem.prompt=[NSString stringWithFormat:@"%@ %@%@",kind==RBOPDSCatalog?@"Loading":@"Downloading",
             [NSByteCountFormatter stringFromByteCount:(long long)bytes countStyle:NSByteCountFormatterCountStyleFile],
@@ -584,37 +625,43 @@ void RBSTCancelValidationTransfer(id transfer){
         if(kind==RBOPDSCatalog){
             owner.catalog=result;owner.title=result[@"title"];
             NSUInteger count=[result[@"rows"] count];
-            owner.navigationItem.prompt=[result[@"partial"] boolValue]?@"Some catalog entries exceed supported limits":count?nil:@"No supported downloads or catalog links";
-            [owner.tableView reloadData];
+            owner.navigationItem.prompt=[result[@"partial"] boolValue]?@"Some items could not be shown":nil;
+            [owner setFooterMessage:count?nil:@"No downloadable books or catalogs are available here."];
+            [owner updateButton];[owner.tableView reloadData];
         }else{
             NSString *path=result[@"path"];
             if(owner.importCompletion)owner.importCompletion(path);
             NSString *message=[NSString stringWithFormat:@"%@ is ready in %@.",path.lastPathComponent,kind==RBOPDSEPUB?@"Library":@"Audiobooks"];
             if([result[@"editionVerified"] boolValue]){
-                message=[message stringByAppendingString:[result[@"bindingSaved"] boolValue]?@" The full-file hash was verified and the edition association was saved. Synchronization still requires live revalidation.":@" The file hash matched, but its edition association could not be saved. It remains a local book."];
+                message=[message stringByAppendingString:[result[@"bindingSaved"] boolValue]?@" Progress sync is available in the reader.":@" Progress sync could not be linked. You can still read the downloaded book."];
             }
             [owner showMessage:message title:@"Download saved"];
         }
     };
-    NSString *message=kind==RBOPDSCatalog?@"Catalog links open when selected. Downloads require confirmation.":@"Keep this screen open while downloading. Stop removes the unfinished file.";
-    self.messageLabel.text=self.storytellerSession?[NSString stringWithFormat:@"Storyteller: %@ at %@.\n%@",self.storytellerSession.username,self.storytellerSession.origin.host,message]:message;
+    NSString *message=kind==RBOPDSCatalog?@"Loading books and catalogs…":@"Keep this screen open until the download finishes.";
+    [self setFooterMessage:message];self.progressView.progress=0;self.progressView.hidden=YES;
     self.transfer=transfer;self.navigationItem.prompt=kind==RBOPDSCatalog?@"Loading catalog…":@"Starting download…";
     [self updateButton];[self.tableView reloadData];[transfer start];
 }
 - (void)loadCatalog:(NSURL *)url {[self beginURL:url kind:RBOPDSCatalog title:nil];}
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
-    return self.catalog?[self.catalog[@"rows"] count]:1;
+    return self.catalog?[self.catalog[@"rows"] count]:(self.storytellerSession?1:2);
 }
 - (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath {
     UITableViewCell *cell=[tableView dequeueReusableCellWithIdentifier:@"opds"];
     if(!cell)cell=[[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:@"opds"];
-    cell.textLabel.numberOfLines=2;cell.detailTextLabel.numberOfLines=1;
-    if(!self.catalog){cell.textLabel.text=self.storytellerSession?@"Open signed-in Storyteller catalog":@"Enter catalog URL";cell.detailTextLabel.text=self.storytellerSession?@"Retry this account's catalog":@"Browse an OPDS 1.2 or OPDS 2.0 catalog";cell.accessoryType=UITableViewCellAccessoryDisclosureIndicator;}
+    RBStyleCell(cell);cell.textLabel.numberOfLines=2;cell.detailTextLabel.numberOfLines=1;cell.imageView.image=nil;
+    if(!self.catalog){
+        cell.textLabel.text=self.storytellerSession?@"Open Storyteller library":indexPath.row==0?@"Open catalog":@"Connect Storyteller";
+        cell.detailTextLabel.text=self.storytellerSession?@"Try loading your library again":indexPath.row==0?@"Books from an OPDS address":@"Your Storyteller library";
+        cell.imageView.image=RBReaderIcon(@"library",24);cell.accessoryType=UITableViewCellAccessoryDisclosureIndicator;
+    }
     else{
         NSDictionary *row=self.catalog[@"rows"][indexPath.row];RBOPDSKind kind=[row[@"kind"] unsignedIntegerValue];
         cell.textLabel.text=row[@"title"];
         cell.detailTextLabel.text=[NSString stringWithFormat:@"%@ • %@",kind==RBOPDSCatalog?@"Open catalog":[NSString stringWithFormat:@"Download %@",RBOPDSFormatName(kind)],[row[@"URL"] host]];
         cell.accessoryType=kind==RBOPDSCatalog?UITableViewCellAccessoryDisclosureIndicator:UITableViewCellAccessoryNone;
+        cell.imageView.image=RBReaderIcon(kind==RBOPDSCatalog?@"library":@"download",24);
     }
     cell.userInteractionEnabled=!self.transfer;cell.textLabel.enabled=!self.transfer;cell.detailTextLabel.enabled=!self.transfer;
     return cell;
@@ -624,7 +671,7 @@ void RBSTCancelValidationTransfer(id transfer){
     if(self.transfer)return;
     if(!self.catalog){
         if(self.storytellerSession)[self loadCatalog:[NSURL URLWithString:@"/opds/v2" relativeToURL:self.storytellerSession.origin].absoluteURL];
-        else [self enterURL];return;
+        else if(indexPath.row==0)[self enterURL];else [self enterStoryteller];return;
     }
     NSDictionary *row=self.catalog[@"rows"][indexPath.row];RBOPDSKind kind=[row[@"kind"] unsignedIntegerValue];
     if(self.storytellerSession&&![self.storytellerSession authorizationForURL:row[@"URL"]]){
@@ -635,7 +682,7 @@ void RBSTCancelValidationTransfer(id transfer){
         RBOPDSController *next=[[RBOPDSController alloc] initWithImportCompletion:self.importCompletion];next.initialURL=row[@"URL"];next.storytellerSession=self.storytellerSession;next.storytellerSessionChanged=self.storytellerSessionChanged;
         [self.navigationController pushViewController:next animated:YES];return;
     }
-    NSString *message=[NSString stringWithFormat:@"Download this %@ from %@ to App Documents?",RBOPDSFormatName(kind),[row[@"URL"] host]];
+    NSString *message=[NSString stringWithFormat:@"Save this %@ from %@ for offline use?",RBOPDSFormatName(kind),[row[@"URL"] host]];
     UIAlertController *alert=[UIAlertController alertControllerWithTitle:row[@"title"] message:message preferredStyle:UIAlertControllerStyleAlert];
     [alert addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:nil]];
     [alert addAction:[UIAlertAction actionWithTitle:@"Download" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action){[self beginURL:row[@"URL"] kind:kind title:row[@"title"]];}]];

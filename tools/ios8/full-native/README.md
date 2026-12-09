@@ -1,16 +1,29 @@
-# Minstrel Text: zero-JavaScript rendering experiment
+# Minstrel Text: native iOS 8 reader
 
-**Installed candidate: 0.14 on iPad mini 1 (iPad2,6), ARMv7, iOS 8.4.1. Automated physical-device suites passed; manual and extended acceptance remain incomplete.** The [0.22 development candidate](MILESTONE-0.22.md) adds reader-facing Storyteller Sync controls and passed the expanded 77/77 isolated physical-device UI suite, including 20 new synchronization assertions. It did not replace the installed 0.14 reader. See the [0.14 device report](MILESTONE-0.14-DEVICE.md), [recorded device results](tests/evidence/0.14-device-results.json), [0.14 host/build report](MILESTONE-0.14.md), [historical 0.13 device report](MILESTONE-0.13-DEVICE.md), [current roadmap](ROADMAP.md), and [verification procedure](VERIFICATION.md).
+**Installed development version: 0.25, build 25, with revised reader controls, direct text selection and read-along captions for synchronized EPUB narration.** It runs on the target iPad mini 1 (iPad2,6), ARMv7 and iOS 8.4.1. The ordinary Minstrel Text app was upgraded in place from 0.14. Its schema-5 reading database remained byte-identical through installation; two normal launches retained all saved position fields and rows apart from the expected update timestamp. Fresh isolated checks passed 97 reader assertions and 14 additional device runs, including both audio backends' same-process background/foreground checks. The [0.25 milestone](MILESTONE-0.25.md), [sanitized release evidence](tests/evidence/0.25-device-results.json), [current roadmap](ROADMAP.md), and [verification procedure](VERIFICATION.md) distinguish these results from remaining manual and extended acceptance. Earlier results remain available in the [0.14 device report](MILESTONE-0.14-DEVICE.md) and [historical baseline evidence](tests/evidence/0.14-device-results.json).
 
 ## Supported scope
 
-Minstrel Text is an experimental native reader for local reflowable EPUBs, CBZ comics, standalone audio and ABZ audiobook archives. It renders XHTML spine sections with native text selection and supports timed SMIL passages alongside untimed sections. The 0.14 candidate also includes an explicit-URL OPDS catalog browser and local acquisition workflow. Device validation to date covers the Frank Muller Moby-Dick read-along and earlier generated fixtures; compatibility with other publications depends on their markup, layout and media overlays.
+Minstrel Text is an experimental native reader for local reflowable EPUBs, CBZ comics, standalone audio and ABZ audiobook archives. It renders XHTML spine sections with native text selection and supports timed SMIL passages alongside untimed sections. An explicit-URL OPDS catalog browser supports local acquisition. Device validation covers the Frank Muller Moby-Dick read-along and generated fixtures; compatibility with other publications depends on their markup, layout and media overlays.
 
-Both EPUB audio backends support 0.5–2× pitch-preserving playback, tap-to-play, seeking, and independent reading and listening positions. The local library provides cached covers, metadata, sorting and progress. Readers can set per-book appearance, display controls, a sleep timer and optional resume rewind. The persistent position key tolerates mount-device changes for the same local file. Replacing or copying a file can change its identity.
+Both EPUB audio backends support 0.5–2× pitch-preserving playback, explicit passage playback, seeking, −15/+30-second skips, and independent reading and listening positions. An ordinary text tap does not seek or start narration. The local library provides cached covers, metadata, sorting and separate reading/listening progress. Readers can set per-book appearance, display controls, a sleep timer and optional resume rewind. The persistent position key tolerates mount-device changes for the same local file. Replacing or copying a file can change its identity.
 
-The 0.14 candidate adds [rendered-text search](FULL-TEXT-SEARCH.md), [verified bookmark navigation](BOOKMARKS.md), [persistent highlights, notes, export and dictionary lookup](ANNOTATIONS.md), [local MP3/M4B playback](AUDIOBOOKS.md), [ABZ audiobook archives](ABZ.md), [CBZ reading](COMICS.md), [native OPDS browsing and downloads](NATIVE-OPDS.md), and catalog filtering by declared series, subject and language. The current 0.14 native automated results cover reader UI, offline OPDS, archive validation and catalog workflows; actual live acquisition, real standalone audio codecs and manual physical interactions still require acceptance.
+The 0.14 milestone introduced [rendered-text search](FULL-TEXT-SEARCH.md), [verified bookmark navigation](BOOKMARKS.md), [persistent highlights, notes, export and dictionary lookup](ANNOTATIONS.md), [local MP3/M4B playback](AUDIOBOOKS.md), [ABZ audiobook archives](ABZ.md), [CBZ reading](COMICS.md), [native OPDS browsing and downloads](NATIVE-OPDS.md), and catalog filtering by declared series, subject and language. Its native automated results cover reader UI, offline OPDS, archive validation and catalog workflows. Later Storyteller acceptance is recorded below; real standalone audio codecs and manual physical interactions still require current-candidate acceptance.
 
-Use **Contents** for Find in Book, Bookmarks, and Notes & Highlights. Select text for Highlight and Define. **Library → More** opens Audiobooks, Comics (CBZ), or Online catalogs. Returning to Library refreshes its local EPUB inventory.
+### Everyday controls in 0.25
+
+Long press a word on the rendered page, then drag the in-page selection handles to adjust the selection. The selection menu offers **Copy**, **Define** and **Highlight**. When the selected passage has synchronized narration, **Listen from here** explicitly moves playback to that passage. An ordinary text tap only clears an existing selection; it does not seek, start audio or open a selection popup.
+
+| Control | Purpose |
+|---|---|
+| **Library → Sources** | Open Audiobooks, Comics (CBZ), or Online catalogs. Returning to Library refreshes its local EPUB inventory. |
+| **Contents** | Browse the publication's chapters and section links. Reader utilities are in Reading tools. |
+| **More / Reading tools** | Open Search this book, Bookmarks, Notes & highlights, Select text, Links & media, Full screen and Reading help; Storyteller sync appears for an associated edition. |
+| **Aa / Reading appearance** | Adjust this book's typography, theme and display options. |
+| **Playback controls** | Play/pause, skip back 15 or forward 30 seconds, seek and adjust speed. Reading place, Resume audio and Follow pages keep their distinct reading/listening purposes. |
+| **Read-along captions** | Show only the current verified narrated fragment, with native selectable text and scrolling for a long passage. |
+
+Captions use the verified logical text associated with the current prerecorded EPUB Media Overlay fragment. They replace the ordinary page and its narration highlight while enabled; toggling the presentation does not seek, start audio or overwrite the independent reading position. Pause narration before selecting a caption so the next passage does not replace the selection. Loading and unavailable text have explicit states. This mode does not generate a transcript for standalone audio, invent word timing, or add text-to-speech. The [UI/UX research and design record](UI-UX-OVERHAUL-RESEARCH.md) distinguishes this behavior from Thorium's separate TTS overlay.
 
 [Storyteller 2.14.23 is deployed on dev](STORYTELLER-DEV.md), with healthy startup and persistent database state verified through a controlled restart. One administrator account is now registered; Windows access uses port 18080. The 0.15 candidate implements browser-approved, HTTPS-only Storyteller sign-in and same-origin authenticated OPDS acquisition. The 0.18 candidate adds full-file verified acquisition and private edition association records; one synthetic read-aloud is registered on the server. The 0.21 isolated device run passed real-account authorization, verified acquisition and shared-sentence position round-trip/conflict acceptance. The 0.22 reader synchronization controls passed isolated native UI checks; live use through those controls and usable Keychain sessions remain pending; the [pinned integration assessment](STORYTELLER-INTEGRATION.md) records its API, edition verification, sentence precision and single shared-position model.
 
@@ -43,7 +56,7 @@ No bundled JavaScript or HTML app interface. Binary inspection found no
 WebKit, JavaScriptCore, UIWebView, WKWebView or Cordova dependency/symbol.
 The retained original reader and previous native WebKit build are unaffected.
 
-## Architecture
+## Historical 0.1 architecture
 
 - RBTextAudit: fixture-scoped EPUB package/spine and SMIL parsing using
   libxml2, archive-relative path resolution, XHTML conversion, cue matching
@@ -63,7 +76,7 @@ The retained original reader and previous native WebKit build are unaffected.
 - UIKit chrome provides chapter switching and play/pause. The full audit
   is opt-in via --verify-native-text, not an ordinary startup requirement.
 
-## Evidence from the physical iPad
+## Historical 0.1 physical-device evidence
 
 Test launch argument: --verify-native-text.
 Reports are written to the app Documents directory:
@@ -713,10 +726,11 @@ forms use the same bounded PNG/JPEG data-URI decoder.
 
 ### Standalone audiobooks
 
-Open Library → More → Audiobooks to browse up to 500 top-level local MP3, M4B and ABZ files
+Open Library → Sources → Audiobooks to browse up to 500 top-level local MP3, M4B and ABZ files
 in Downloads and app Documents. An [ABZ archive](ABZ.md) opens a playlist or numerically ordered track list and prepares only the selected audio member. Selecting a standalone file or archive track reads its embedded title,
-artist, duration and up to 2,000 AVFoundation chapter markers. Files without
-markers support 15-second skips. Playback starts explicitly and pauses when
+artist, duration and up to 2,000 AVFoundation chapter markers. The player provides
+back 15 seconds and forward 30 seconds whether or not markers are available.
+Playback starts explicitly and pauses when
 leaving the player, losing foreground activity, on interruption or on output
 device removal. Resume positions are checkpointed every five seconds and on
 pause or seek, separately from EPUB state. Speed uses the reader's 0.5–2×
@@ -726,12 +740,14 @@ Host boundary test: compile and run tests/test-audiobook-time.c with a C compile
 Metadata decoding, audio output, route changes and VoiceOver require runtime
 verification on iOS.
 
-The 0.19 candidate implements one explicit shared-sentence position transport with local/full remote edition checks, GET/POST, conflict retrieval, cancellation and uncertain-write handling. The real iPad HTTPS health diagnostic passed with the scoped development CA; normal certificate trust and the live account workflow remain gated. See [0.19 milestone](MILESTONE-0.19.md).
+The 0.19 candidate implements one explicit shared-sentence position transport with local/full remote edition checks, GET/POST, conflict retrieval, cancellation and uncertain-write handling. The real iPad HTTPS health diagnostic passed with the scoped development CA; normal certificate trust and the live account workflow were still gated at that checkpoint. See [0.19 milestone](MILESTONE-0.19.md).
 
 Historical 0.20 checkpoint: real iPad normal-system-trust HTTPS and isolated live authorization started; at that checkpoint final authenticated acceptance was pending.
 
 The [0.21 final acceptance](MILESTONE-0.21.md) corrects the stable server's ISO-8601 Last-Modified compatibility and records 11/11 live iPad assertions: device authorization, authenticated OPDS, verified EPUB acquisition, native sentence resolution, position publish/readback, older-conflict rejection and independent-anchor preview preservation. The validation app was removed and the ordinary 0.14 database preserved. Reader action/commit wiring was outstanding at the 0.21 checkpoint and subsequently implemented and tested with synthetic remote responses in 0.22.
 
-The [0.23 live reader candidate](MILESTONE-0.23.md) compiles the end-to-end reader acceptance harness and passes all existing host and isolated physical-device suites. Live authenticated UI acceptance is still pending; the ordinary 0.14 reader and its database remain preserved.
+The [0.23 live reader candidate](MILESTONE-0.23.md) compiles the end-to-end reader acceptance harness and passes all existing host and isolated physical-device suites. Live authenticated UI acceptance is still pending; the ordinary 0.14 reader and its database were preserved at that checkpoint.
 
-The [0.24 selection milestone](MILESTONE-0.24.md) corrects the symbolicated iOS 8 touch crash and provides inline selection, Copy, Define and Highlight on the native rendered page. The first isolated build passed 85/85 physical-device reader assertions; the final debug-navigation build passed host/reproducibility checks but awaits repeat on-device testing after USB pairing recovery.
+The [0.24 selection milestone](MILESTONE-0.24.md) corrects the symbolicated iOS 8 touch crash and provides inline selection, Copy, Define and Highlight on the native rendered page. The first isolated build passed 85/85 physical-device reader assertions; the final debug-navigation build passed host/reproducibility checks but awaited repeat on-device testing after USB pairing recovery at that checkpoint.
+
+The [0.25 UI/UX milestone](MILESTONE-0.25.md) separates Contents from Reading tools, keeps playback explicit, groups transport controls, adds verified prerecorded read-along captions, and revises library, note and standalone-player layouts. Its new native component gates cover 26 caption checks and 11 secondary-UI checks; the complete candidate suite and ordinary deployment require their own fresh evidence. The target remains legacy iOS/ARMv7 with development signing. Encrypted/DRM publications, broad EPUB visual conformance, standalone-audio background/lock-screen integration, current-candidate extended playback and full accessibility acceptance remain outside the established parity claim.

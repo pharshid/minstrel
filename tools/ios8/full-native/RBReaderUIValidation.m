@@ -15,6 +15,9 @@
 #import "RBStorytellerReader.h"
 #import "RBLocalLibrary.h"
 #import "RBPlaybackControlsValidation.h"
+#import "RBCaptionsValidation.h"
+#import "RBCaptionsView.h"
+#import "RBSecondaryUIValidation.h"
 #import <DTCoreText/DTCoreTextLayoutFrame.h>
 #import <DTCoreText/DTCoreTextLayoutLine.h>
 #import <objc/runtime.h>
@@ -28,11 +31,16 @@
 - (void)applyTypographyOptions:(NSDictionary *)options;
 - (void)showTypography;
 - (void)showContents;
+- (void)showMore;
+- (void)setCaptionsEnabled:(BOOL)enabled;
+- (void)updateCaptions;
+- (void)tapPassage:(UITapGestureRecognizer *)gesture;
 - (void)showStorytellerSync;
 - (void)replaceStorytellerSession:(RBStorytellerSession *)account;
 - (void)playNarration;
 - (void)pauseNarration;
 - (void)showSelectableText;
+- (void)nextPage;
 - (void)selectPassage:(UILongPressGestureRecognizer *)gesture;
 - (void)showPageResources;
 - (void)openReaderLink:(NSDictionary *)link;
@@ -51,6 +59,12 @@
 - (dispatch_queue_t)work;
 @end
 
+@interface RBTapFixtureGesture : UITapGestureRecognizer
+@end
+@implementation RBTapFixtureGesture
+- (UIGestureRecognizerState)state {return UIGestureRecognizerStateEnded;}
+@end
+
 // Drive the same production gesture target without synthesizing system touch
 // events. Physical interaction remains a separate manual gate.
 @interface RBSelectionFixtureGesture : UILongPressGestureRecognizer
@@ -64,6 +78,7 @@
 @interface RBAccessibleTextView (RBSelectionFixtureActions)
 - (void)rbDefine:(id)sender;
 - (void)rbHighlight:(id)sender;
+- (void)rbListen:(id)sender;
 @end
 static BOOL RBVisibleGlyphPoint(RBAccessibleTextView *view,NSUInteger index,CGPoint *point){
     for(DTCoreTextLayoutLine *line in view.attributedTextContentView.layoutFrame.lines){
@@ -139,6 +154,8 @@ static BOOL RBSelectStorytellerContentsEntry(UIViewController *reader) {
 @property(nonatomic) CGRect originalFrame;
 @property(nonatomic) BOOL done;
 @property(nonatomic) BOOL readableLimitCheckStarted;
+@property(nonatomic,copy) NSString *captionExpected;
+@property(nonatomic,copy) NSDictionary *captionCrossSnapshot;
 @end
 @implementation RBReaderUIValidation
 - (void)start:(UIViewController *)reader {
@@ -156,6 +173,10 @@ static BOOL RBSelectStorytellerContentsEntry(UIViewController *reader) {
     if(![self check:[acquisition[@"ok"] boolValue] name:@"offlineStorytellerAcquisitionFixtures"])return;
     NSDictionary *sync=RBStorytellerSyncNativeValidation();self.report[@"storytellerSync"]=sync;
     if(![self check:[sync[@"ok"] boolValue] name:@"offlineStorytellerSyncFixtures"])return;
+    NSDictionary *captions=RBValidateCaptionsView();self.report[@"captionsView"]=captions;
+    if(![self check:[captions[@"ok"] boolValue] name:@"nativeCaptionsViewFixtures"])return;
+    NSDictionary *secondary=RBValidateSecondaryUI();self.report[@"secondaryUI"]=secondary;
+    if(![self check:[secondary[@"ok"] boolValue] name:@"nativeSecondaryUIFixtures"])return;
     self.timer=[NSTimer timerWithTimeInterval:0.15 target:self selector:@selector(tick:) userInfo:nil repeats:YES];
     [[NSRunLoop mainRunLoop] addTimer:self.timer forMode:NSRunLoopCommonModes];
     self.began=[NSProcessInfo processInfo].systemUptime;
@@ -190,12 +211,41 @@ static BOOL RBSelectStorytellerContentsEntry(UIViewController *reader) {
     if(!value)[self finish:NO error:name];
     return value;
 }
-- (void)capture:(NSString *)name {
-    UIWindow *window=self.reader.view.window;if(!window)return;
+- (BOOL)verifyReaderChrome {
+    UIViewController *r=self.reader;CGRect original=r.view.frame;
+    NSMutableArray *details=[NSMutableArray array];BOOL ok=YES;
+    for(NSValue *size in @[[NSValue valueWithCGSize:CGSizeMake(320,568)],[NSValue valueWithCGSize:CGSizeMake(768,1024)],[NSValue valueWithCGSize:CGSizeMake(1024,768)]]){
+        CGSize viewport=size.CGSizeValue;r.view.frame=CGRectMake(0,0,viewport.width,viewport.height);[r viewDidLayoutSubviews];
+        NSMutableArray *frames=[NSMutableArray array];
+        for(NSString *key in @[@"libraryButton",@"contentsButton",@"typographyButton",@"moreButton",@"captionsButton"]){
+            UIButton *button=[r valueForKey:key];if(button.hidden)continue;
+            CGRect frame=button.frame;ok=ok&&frame.size.width>=44&&frame.size.height>=44&&CGRectContainsRect(r.view.bounds,frame)&&button.accessibilityLabel.length>0;
+            for(NSValue *prior in frames)ok=ok&&!CGRectIntersectsRect(prior.CGRectValue,frame);
+            [frames addObject:[NSValue valueWithCGRect:frame]];
+        }
+        UIView *text=[r valueForKey:@"reader"],*transport=[r valueForKey:@"playbackControls"];
+        CGFloat overhead=56+44+(transport.hidden?0:transport.bounds.size.height);
+        ok=ok&&fabs(text.bounds.size.height-(viewport.height-overhead))<1;
+        ok=ok&&[[r valueForKey:@"textButton"] isHidden]&&[[r valueForKey:@"resourcesButton"] isHidden]&&[[r valueForKey:@"previousButton"] isHidden]&&[[r valueForKey:@"nextButton"] isHidden];
+        [details addObject:@{@"width":@(viewport.width),@"height":@(viewport.height),@"readingHeight":@(text.bounds.size.height),@"chromeHeight":@(overhead)}];
+    }
+    r.view.frame=original;[r viewDidLayoutSubviews];
+    self.report[[[r valueForKey:@"publication"] timedChapterCount]?@"timedReaderLayout":@"textReaderLayout"]=details;
+    return [self check:ok name:([[r valueForKey:@"publication"] timedChapterCount]?@"timedReaderCompactChromeAnd44PointTargets":@"textReaderCompactChromeAnd44PointTargets")];
+}
+- (BOOL)capture:(NSString *)name {
+    UIWindow *window=self.reader.view.window;if(!window)return NO;
     UIGraphicsBeginImageContextWithOptions(window.bounds.size,YES,1);
     [window drawViewHierarchyInRect:window.bounds afterScreenUpdates:YES];UIImage *image=UIGraphicsGetImageFromCurrentImageContext();UIGraphicsEndImageContext();
     NSString *folder=[[self path] stringByDeletingLastPathComponent];
     [UIImagePNGRepresentation(image) writeToFile:[folder stringByAppendingPathComponent:[NSString stringWithFormat:@"native-reader-ui-%@.png",name]] atomically:YES];
+    self.report[@"snapshotScope"]=@"In-app snapshots omit CoreText tiled glyph layers on iOS 8; visual acceptance uses the system screenshot service.";
+    NSString *flag=[@"--observe-reader-ui=" stringByAppendingString:name];
+    if([[NSBundle mainBundle].bundleIdentifier isEqual:@"local.dev.minstreltext.validation"]&&[[NSProcessInfo processInfo].arguments containsObject:flag]){
+        [self.timer invalidate];self.timer=nil;self.report[@"observationOnly"]=@YES;self.report[@"preview"]=name;
+        [self.report writeToFile:[folder stringByAppendingPathComponent:@"native-reader-ui-preview.plist"] atomically:YES];return YES;
+    }
+    return NO;
 }
 - (void)advance {self.step++;self.began=[NSProcessInfo processInfo].systemUptime;self.report[@"step"]=@(self.step);[self.report writeToFile:[[self path] stringByReplacingOccurrencesOfString:@"-result.plist" withString:@"-progress.plist"] atomically:YES];}
 - (void)dismiss {
@@ -276,7 +326,8 @@ static BOOL RBSelectStorytellerContentsEntry(UIViewController *reader) {
     switch(self.step){
     case 0:{
         if([NSProcessInfo processInfo].systemUptime-self.began<0.8)return;
-        [self capture:@"page"];
+        if(![self verifyReaderChrome])return;
+        if([self capture:@"page"])return;
         self.chapter=[r valueForKey:@"chapter"];self.options=[[r valueForKey:@"typographyOptions"] copy];
         NSArray *images=self.chapter[@"images"],*tables=self.chapter[@"tables"],*links=self.chapter[@"links"];
         BOOL imageMetadata=images.count==2;
@@ -343,9 +394,10 @@ static BOOL RBSelectStorytellerContentsEntry(UIViewController *reader) {
             [text canPerformAction:@selector(copy:) withSender:nil]&&[text canPerformAction:@selector(rbDefine:) withSender:nil]&&
             [text canPerformAction:@selector(rbHighlight:) withSender:nil] name:@"nativeTextSelectionRange"])return;
         if(![self check:[text valueForKey:@"selectionLayer"]&&[text valueForKey:@"leadingHandle"]&&[text valueForKey:@"trailingHandle"]&&text.isFirstResponder name:@"inlineSelectionHandlesAndEditingMenu"])return;
-        [self capture:@"selection"];[text clearSelection];
+        if([self capture:@"selection"])return;[text clearSelection];
         NSDictionary *controls=RBValidatePlaybackControls();
         self.report[@"nativeTapGeometry"]=controls[@"checks"];
+        if(controls[@"followTitleDetails"])self.report[@"followTitleDetails"]=controls[@"followTitleDetails"];
         if(![self check:[controls[@"ok"] boolValue] name:@"safeGlyphHitTestingRegression"])return;
         CGPoint first=CGPointZero,last=CGPointZero;NSUInteger firstIndex=NSNotFound,lastIndex=NSNotFound;
         NSRange scope=text.selectionScope;
@@ -404,7 +456,7 @@ static BOOL RBSelectStorytellerContentsEntry(UIViewController *reader) {
         if(!text)return;
         if(![self check:[text.text rangeOfString:@"without losing the reading position"].location!=NSNotFound name:@"nativeFootnoteText"])return;
         if(![self check:[r visibleTextAnchor]==self.anchor name:@"footnoteKeepsReadingPosition"])return;
-        [self capture:@"footnote"];[self dismiss];break;
+        if([self capture:@"footnote"])return;[self dismiss];break;
     }
     case 5:
         [r showReaderImage:self.chapter[@"images"][1]];[self advance];break;
@@ -415,7 +467,7 @@ static BOOL RBSelectStorytellerContentsEntry(UIViewController *reader) {
         self.report[@"imagePixels"]=@[@(image.image.size.width),@(image.image.size.height)];
         BOOL pixels=fabs(image.image.size.width/image.image.size.height-2.5)<0.02&&ImageColorMatches(image.image,110.0/600,0.5,239,143,36)&&ImageColorMatches(image.image,320.0/600,0.5,36,111,179)&&ImageColorMatches(image.image,10.0/600,10.0/240,255,255,255);
         if(![self check:pixels name:@"SVGGeometryAndColorPixels"])return;
-        [self capture:@"image"];[self dismiss];break;
+        if([self capture:@"image"])return;[self dismiss];break;
     }
     case 7:
         [r showReaderTable:self.chapter[@"tables"][0]];[self advance];break;
@@ -424,7 +476,7 @@ static BOOL RBSelectStorytellerContentsEntry(UIViewController *reader) {
         NSMutableArray *labels=[NSMutableArray array];CollectLabels([self modalView],labels);
         NSString *text=[labels componentsJoinedByString:@" "];
         if(![self check:[text rangeOfString:@"Shorter"].location!=NSNotFound&&[text rangeOfString:@"Spacing"].location!=NSNotFound name:@"nativeTableContent"])return;
-        [self capture:@"table"];[self dismiss];break;
+        if([self capture:@"table"])return;[self dismiss];break;
     }
     case 9:
         [r showTypography];[self advance];break;
@@ -433,7 +485,7 @@ static BOOL RBSelectStorytellerContentsEntry(UIViewController *reader) {
         UIView *view=[self modalView];
         BOOL controls=FindView(view,[UISlider class])||FindView(view,[UIStepper class])||FindView(view,[UITableView class]);
         if(![self check:controls name:@"typographyControlsAvailable"])return;
-        [self capture:@"appearance"];[self dismiss];break;
+        if([self capture:@"appearance"])return;[self dismiss];break;
     }
     case 11:
         [r openReaderLink:self.localLink];[self advance];break;
@@ -508,6 +560,19 @@ static BOOL RBSelectStorytellerContentsEntry(UIViewController *reader) {
         if(playback.state!=RBPlaybackPaused)return;
         NSDictionary *chapter=[r valueForKey:@"chapter"];
         if(![self check:[chapter[@"cues"] count]==1 name:@"timedToTextFixtureReady"])return;
+        if(![self verifyReaderChrome])return;
+        RBReadingPositionCoordinator *captionPositions=[r valueForKey:@"positionCoordinator"];
+        NSDictionary *captionBefore=[captionPositions.snapshot copy];double captionTime=playback.chapterTime;
+        NSUInteger readingAnchor=[r visibleTextAnchor];NSString *readingChapter=[r valueForKey:@"chapterPath"];
+        [r tapPassage:[RBTapFixtureGesture new]];
+        if(![self check:playback.state==RBPlaybackPaused&&fabs(playback.chapterTime-captionTime)<.05&&[captionPositions.snapshot isEqual:captionBefore]&&!r.presentedViewController name:@"ordinaryTapDoesNotSeekPlayOrOpenPopup"])return;
+        [r setCaptionsEnabled:YES];[r.view layoutIfNeeded];[r updateCaptions];
+        RBCaptionsView *captions=[r valueForKey:@"captionsView"];self.captionExpected=chapter[@"logicalTextByFragment"][@"spoken"];
+        if(![self check:self.captionExpected.length&&[captions.captionText isEqual:self.captionExpected]&&!captions.hidden&&[[r valueForKey:@"reader"] isHidden]&&[[r valueForKey:@"highlightLayers"] count]==0 name:@"captionsShowVerifiedNarrationWithoutPageHighlight"])return;
+        if(![self check:[captionPositions.snapshot isEqual:captionBefore]&&playback.state==RBPlaybackPaused&&fabs(playback.chapterTime-captionTime)<.05&&[r visibleTextAnchor]==readingAnchor name:@"captionsToggleDoesNotSeekPlayOrWritePositions"])return;
+        if([self capture:@"captions"])return;
+        [r setCaptionsEnabled:NO];[r.view layoutIfNeeded];
+        if(![self check:captions.hidden&&![[r valueForKey:@"reader"] isHidden]&&[[r valueForKey:@"chapterPath"] isEqual:readingChapter]&&[r visibleTextAnchor]==readingAnchor&&[captionPositions.snapshot isEqual:captionBefore] name:@"captionsExitRestoresUnchangedBookPage"])return;
         NSString *text=[chapter[@"text"] string];
         NSRange spoken=[chapter[@"ranges"][@"spoken"] rangeValue];
         if(![self check:spoken.length>10 name:@"bookmarkTimedFixtureRange"])return;
@@ -516,6 +581,19 @@ static BOOL RBSelectStorytellerContentsEntry(UIViewController *reader) {
         NSDictionary *locator=RBSTLocatorForReading(chapterPath,chapter,anchor);
         NSDictionary *preview=RBSTResolveLocator(locator,chapterPath,chapter);
         if(![self check:[preview[@"fragment"] isEqual:@"spoken"]&&[preview[@"textAnchor"] unsignedIntegerValue]==spoken.location&&[preview[@"cue"] isEqual:@0] name:@"storytellerActualRenderedSentenceLocator"])return;
+        RBAccessibleTextView *selectableView=[r valueForKey:@"reader"];
+        // The bookmark anchor above deliberately permits any text offset;
+        // direct word selection requires a non-whitespace glyph. Offset 10
+        // in this fixture is the space after "short", not a selectable word.
+        NSRange listenWord=[text rangeOfString:@"timed" options:0 range:spoken];
+        BOOL selected=listenWord.location!=NSNotFound&&[selectableView selectWordAtIndex:listenWord.location]&&[selectableView.selectedText isEqual:@"timed"];
+        if(![self check:selected name:@"explicitListenHasVerifiedSelectedWord"])return;
+        NSUInteger selectedStart=selectableView.selectedRange.location;
+        __block NSUInteger listened=NSNotFound;void(^listenAction)(NSUInteger)=selectableView.listenFromText;
+        selectableView.listenFromText=^(NSUInteger index){listened=index;};
+        BOOL offered=[selectableView canPerformAction:@selector(rbListen:) withSender:nil];[selectableView rbListen:nil];selectableView.listenFromText=listenAction;
+        if(![self check:offered&&listened==selectedStart&&!selectableView.selectedRange.length&&playback.state==RBPlaybackPaused&&!r.presentedViewController name:@"explicitListenMenuDispatchesSelectedVerifiedPassage"])return;
+
         NSRange excerpt=[text rangeOfComposedCharacterSequencesForRange:NSMakeRange(anchor,MIN((NSUInteger)80,text.length-anchor))];
         self.bookmark=@{@"chapter":[r valueForKey:@"chapterPath"],@"textAnchor":@(anchor),@"excerpt":[text substringWithRange:excerpt]};
         RBReadingPositionCoordinator *positions=[r valueForKey:@"positionCoordinator"];
@@ -527,11 +605,21 @@ static BOOL RBSelectStorytellerContentsEntry(UIViewController *reader) {
         [r jumpToBookmark:self.bookmark];
         if(![self check:[self bookmarkLocationRetained] name:@"sameChapterBookmarkPersistsExactAnchor"])return;
         if(![self check:[positions.listeningPosition isEqual:self.bookmarkListening]&&playback.state==RBPlaybackPaused name:@"sameChapterBookmarkPreservesListening"])return;
-        [r navigateToChapter:1 fragment:nil];[self advance];break;
+        [r nextPage];[self advance];break;
     }
     case 14:{
         if([[r valueForKey:@"chapterIndex"] integerValue]!=1)return;
+        if(![self check:[[r valueForKey:@"previousPageButton"] isEnabled] name:@"pageArrowsNavigateAcrossSectionBoundaries"])return;
         RBReadingPositionCoordinator *positions=[r valueForKey:@"positionCoordinator"];
+        if(!self.captionCrossSnapshot){
+            self.captionCrossSnapshot=[positions.snapshot copy];
+            [r setValue:nil forKey:@"captionsChapterPath"];[r setValue:nil forKey:@"captionsTexts"];
+            [r setCaptionsEnabled:YES];return;
+        }
+        RBCaptionsView *captions=[r valueForKey:@"captionsView"];
+        if(captions.displayingMessage)return;
+        if(![self check:[captions.captionText isEqual:self.captionExpected]&&[[r valueForKey:@"chapterIndex"] integerValue]==1&&[positions.snapshot isEqual:self.captionCrossSnapshot]&&playback.state==RBPlaybackPaused name:@"captionsRenderListeningChapterWithoutReplacingReadingChapter"])return;
+        [r setCaptionsEnabled:NO];self.captionCrossSnapshot=nil;
         // Force paused follow mode without revealing the listening section.
         // A bookmark must disable that mode before it applies cue highlighting.
         positions.followsPlayback=YES;
@@ -589,7 +677,7 @@ static BOOL RBSelectStorytellerContentsEntry(UIViewController *reader) {
                 self.syncPreparing=NO;
                 if(![self check:result!=nil name:@"syncReaderVerifiedSyntheticRemoteSentence"])return;
                 self.syncResult=result;
-                [r showContents];[self advance];
+                [r showMore];[self advance];
             });
         }});
         break;
@@ -599,8 +687,8 @@ static BOOL RBSelectStorytellerContentsEntry(UIViewController *reader) {
         if(!nav||nav.isBeingPresented)return;
         NSArray *entries=[nav.topViewController valueForKey:@"filtered"];
         BOOL visible=NO;for(NSDictionary *entry in entries)if([entry[@"storyteller"] boolValue])visible=YES;
-        if(![self check:visible name:@"syncReaderContentsExposesBoundEdition"])return;
-        if(![self check:RBSelectStorytellerContentsEntry(r) name:@"syncReaderContentsSelectionOpensController"])return;
+        if(![self check:visible name:@"syncReaderMoreExposesBoundEdition"])return;
+        if(![self check:RBSelectStorytellerContentsEntry(r) name:@"syncReaderMoreSelectionOpensController"])return;
         [self advance];break;
     }
     case 19:{
@@ -615,12 +703,12 @@ static BOOL RBSelectStorytellerContentsEntry(UIViewController *reader) {
         self.syncAccount=[[RBStorytellerSession alloc] initWithOrigin:origin token:@"offline-reader-fixture-token"
             identity:@{@"id":self.syncBinding[@"userID"],@"username":@"Fixture"}];
         if(![self check:self.syncAccount.isValid name:@"syncReaderSyntheticAccountFixture"])return;
-        [r replaceStorytellerSession:self.syncAccount];[r showContents];[self advance];break;
+        [r replaceStorytellerSession:self.syncAccount];[r showMore];[self advance];break;
     }
     case 21:{
         UINavigationController *nav=[r.presentedViewController isKindOfClass:[UINavigationController class]]?(UINavigationController *)r.presentedViewController:nil;
         if(!nav||nav.isBeingPresented)return;
-        if(![self check:RBSelectStorytellerContentsEntry(r) name:@"syncReaderAuthenticatedContentsSelection"])return;
+        if(![self check:RBSelectStorytellerContentsEntry(r) name:@"syncReaderAuthenticatedMoreSelection"])return;
         [self advance];break;
     }
     case 22:{

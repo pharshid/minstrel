@@ -1,0 +1,839 @@
+{
+  "schemaVersion": 1,
+  "release": {
+    "version": "0.25",
+    "build": 25,
+    "baseCommit": "11132e4",
+    "sourceCommit": null,
+    "sourceCommitStatus": "See SOURCE-COMMIT.txt and release-manifest.json in the accompanying export for the integrated revision; this in-tree record omits a self-referential commit hash."
+  },
+  "device": {
+    "model": "iPad2,6",
+    "modelName": "iPad mini 1",
+    "operatingSystem": "iOS",
+    "operatingSystemVersion": "8.4.1"
+  },
+  "scope": "Sanitized final accepted automated native receipts, ordinary-app deployment and selected visual receipts. Full manual acceptance remains incomplete.",
+  "timestampBasis": "UTC, as exported from native property-list NSDate receipts.",
+  "build": {
+    "nativeSourceCount": 157,
+    "hostRegression": {
+      "ok": true,
+      "nativeCSuites": {
+        "passed": 12,
+        "total": 12
+      },
+      "offlineOPDSPythonTests": {
+        "passed": 2,
+        "total": 2
+      },
+      "logSha256": "3fdb6d88ea35457821e1e1b5308813bb25fcc743a63ddb272fdf30ba2331f6f3"
+    },
+    "reproducibility": {
+      "ok": true,
+      "bundle": "local.dev.minstreltext",
+      "objectsCompared": 157,
+      "objectsByteIdentical": true,
+      "signedIPAByteIdentical": true,
+      "unsignedIPAByteIdentical": true,
+      "independentStagingPaths": 2,
+      "logSha256": "3fdb6d88ea35457821e1e1b5308813bb25fcc743a63ddb272fdf30ba2331f6f3"
+    },
+    "ordinaryValidationExecutableIdentical": true,
+    "packagingOnlyExecutableUnchanged": true,
+    "artifactManifestSha256": "2c3c98e72968386b6a97ea365468923ee1e9c9eb7d81846968d5c75cdb75f424",
+    "artifacts": {
+      "reader-signed": {
+        "bytes": 1210604,
+        "sha256": "d29870650628c6dc16440c7c0150fd93c4edbb995f5022ea1b0016404b6316e1",
+        "bundle": "local.dev.minstreltext",
+        "version": "0.25",
+        "build": "25",
+        "executableSha256": "dc2f0b1ee4635babc01fe3a221363ddfa1901d63517698582e07df755a22823e",
+        "bundledIcons": [
+          "icon-small.png",
+          "icon-small@2x.png",
+          "icon-40.png",
+          "icon-40@2x.png",
+          "icon-76.png",
+          "icon-76@2x.png"
+        ],
+        "file": "MinstrelText.ipa"
+      },
+      "reader-unsigned": {
+        "bytes": 1196503,
+        "sha256": "2d0243fe4f5dd6ef43951aaea966ab4c4c75f6a0288339bda210289430e0def3",
+        "bundle": "local.dev.minstreltext",
+        "version": "0.25",
+        "build": "25",
+        "executableSha256": "de6adbf2e431118d3e4cbd3ba216f190d59dabc0ba6ebeba7e360a28a0047598",
+        "bundledIcons": [
+          "icon-small.png",
+          "icon-small@2x.png",
+          "icon-40.png",
+          "icon-40@2x.png",
+          "icon-76.png",
+          "icon-76@2x.png"
+        ],
+        "file": "MinstrelText-unsigned.ipa"
+      },
+      "validation-signed": {
+        "bytes": 1210618,
+        "sha256": "2ed96b686fae4ad02655b0f0a4b6c757a1dd48c2d436fe3a6cb0d09428059a8c",
+        "bundle": "local.dev.minstreltext.validation",
+        "version": "0.25",
+        "build": "25",
+        "executableSha256": "dc2f0b1ee4635babc01fe3a221363ddfa1901d63517698582e07df755a22823e",
+        "bundledIcons": [
+          "icon-small.png",
+          "icon-small@2x.png",
+          "icon-40.png",
+          "icon-40@2x.png",
+          "icon-76.png",
+          "icon-76@2x.png"
+        ],
+        "file": "MinstrelText.ipa"
+      },
+      "validation-unsigned": {
+        "bytes": 1196517,
+        "sha256": "6838e315c516d35019a5ab00fe2d60ac67317dab3cdb5a63f9f80e19f5f3601a",
+        "bundle": "local.dev.minstreltext.validation",
+        "version": "0.25",
+        "build": "25",
+        "executableSha256": "de6adbf2e431118d3e4cbd3ba216f190d59dabc0ba6ebeba7e360a28a0047598",
+        "bundledIcons": [
+          "icon-small.png",
+          "icon-small@2x.png",
+          "icon-40.png",
+          "icon-40@2x.png",
+          "icon-76.png",
+          "icon-76@2x.png"
+        ],
+        "file": "MinstrelText-unsigned.ipa"
+      }
+    }
+  },
+  "readerUI": {
+    "runID": "4AC94D84-7C5C-4E42-90EA-0D6212DF5DBD",
+    "ok": true,
+    "startedAt": "2026-12-09 19:58:52",
+    "finishedAt": "2026-12-09 19:59:34",
+    "sourceReceiptSha256": "f808d7d4eafbf55fb2d79bbf63d80aacc64e5f83dd0c422e227e51f4bfdeae50",
+    "checkCounts": {
+      "total": 97,
+      "passed": 97
+    },
+    "countScope": "Top-level JSON boolean assertions, excluding aggregate ok.",
+    "selectedChecks": {
+      "ordinaryTapDoesNotSeekPlayOrOpenPopup": true,
+      "inlineLongPressSelectsOnRenderedPage": true,
+      "inlineSelectionHandlesAndEditingMenu": true,
+      "explicitListenMenuDispatchesSelectedVerifiedPassage": true,
+      "captionsToggleDoesNotSeekPlayOrWritePositions": true,
+      "captionsShowVerifiedNarrationWithoutPageHighlight": true,
+      "captionsRenderListeningChapterWithoutReplacingReadingChapter": true,
+      "captionsExitRestoresUnchangedBookPage": true,
+      "textReaderCompactChromeAnd44PointTargets": true,
+      "timedReaderCompactChromeAnd44PointTargets": true
+    },
+    "components": {
+      "captionsView": {
+        "ok": true,
+        "parentRunID": "4AC94D84-7C5C-4E42-90EA-0D6212DF5DBD",
+        "sourceField": "captionsView",
+        "checkCounts": {
+          "total": 26,
+          "passed": 26
+        },
+        "selectedChecks": {
+          "exactUnicodeCaption": true,
+          "nativeSelectionWithoutEditing": true,
+          "sameCuePreservesSelection": true,
+          "longFragmentRetainedAndScrollable": true,
+          "fontReductionKeepsScrollableContentVisible": true
+        }
+      },
+      "playbackControls": {
+        "ok": true,
+        "parentRunID": "4AC94D84-7C5C-4E42-90EA-0D6212DF5DBD",
+        "sourceField": "nativeTapGeometry",
+        "checkCounts": {
+          "total": 26,
+          "passed": 26
+        },
+        "selectedChecks": {
+          "disabledFollowKeepsVisibleTitle": true,
+          "portraitLandscapeCompactTargets": true,
+          "transportSymbolsAndSeparatePositionActions": true,
+          "voiceOverFollowsVisualControlOrder": true,
+          "scrubCommitsOnceInSourceSeconds": true
+        }
+      },
+      "secondaryUI": {
+        "ok": true,
+        "parentRunID": "4AC94D84-7C5C-4E42-90EA-0D6212DF5DBD",
+        "sourceField": "secondaryUI",
+        "checkCounts": {
+          "total": 11,
+          "passed": 11
+        },
+        "selectedChecks": {
+          "librarySearchTextFieldAndScopesNeverOverlap": true,
+          "libraryRowsFitAndKeepTwoAccessiblePositions": true,
+          "librarySourcesUsesVisibleAnchorWithoutSelectingABook": true,
+          "noteLargeTypeLayoutKeepsEditorAndStatusAboveKeyboard": true,
+          "noteCancelProtectsChangedDraftWithoutSaving": true
+        }
+      }
+    },
+    "metrics": {
+      "peakResidentBytes": 36671488,
+      "portraitPageCount": 23,
+      "landscapePageCount": 42
+    }
+  },
+  "additionalGateSummary": {
+    "total": 14,
+    "passed": 14,
+    "allPassed": true,
+    "summaryReceiptSha256": "e3a34adb55d17e0e80ae80cbec596da84280192d95c4b844e6b76d5846d05640"
+  },
+  "suites": [
+    {
+      "id": "appearance",
+      "runID": "63F45F2A-7C9D-49E3-B777-A25D3C6529FD",
+      "ok": true,
+      "startedAt": "2026-12-09 20:01:25",
+      "finishedAt": "2026-12-09 20:01:47",
+      "sourceReceiptSha256": "55e42d5b2c12dfef5dbfd7e54a27d9e4c11e5fc139c9ad96c4d34593dfc1b91c",
+      "checkCounts": {
+        "total": 29,
+        "passed": 29
+      },
+      "countScope": "All entries in the native report checks dictionary.",
+      "selectedChecks": {
+        "appearanceDoesNotChangeStoredPositions": true,
+        "appearanceWhileNarrationContinues": true,
+        "fullscreenExitRestoresLayout": true,
+        "marginReflowPreservesTextAnchor": true,
+        "readingAppearance44PointAdjusters": true
+      },
+      "metrics": {
+        "peakResidentBytes": 30539776,
+        "normalHeight": 924.0,
+        "fullscreenHeight": 980.0,
+        "originalTextWidth": 696.0,
+        "newTextWidth": 608.0
+      }
+    },
+    {
+      "id": "catalog",
+      "runID": "9B258B11-2812-47F8-A7B6-870FFC5A19AE",
+      "ok": true,
+      "startedAt": "2026-12-09 20:01:51",
+      "finishedAt": "2026-12-09 20:01:52",
+      "sourceReceiptSha256": "ac0dbda24b9eec18737bf121802f2b6ed5adfa443f01dd03f9d5f438cede97a4",
+      "checkCounts": {
+        "total": 40,
+        "passed": 40
+      },
+      "countScope": "All entries in the native report checks dictionary.",
+      "selectedChecks": {
+        "nativeCellCoverAndProgress": true,
+        "independentProgress": true,
+        "organizationKeepsProgressAndSelection": true,
+        "unchangedNoArchiveReads": true,
+        "oldPositionNotAppliedToReplacement": true
+      },
+      "metrics": {
+        "coverBytes": 18248
+      }
+    },
+    {
+      "id": "comics",
+      "runID": "Minstrel.ComicValidation.2556E62C-F703-48BE-A7C9-7C890634A698",
+      "ok": true,
+      "startedAt": "2026-12-09 20:01:58",
+      "finishedAt": "2026-12-09 20:02:00",
+      "sourceReceiptSha256": "8d78bc076cb5931176543c0183d136c0fdbfe6a99a2048703439e975cf00b8fc",
+      "checkCounts": {
+        "total": 21,
+        "passed": 21
+      },
+      "countScope": "All entries in the native report checks dictionary.",
+      "selectedChecks": {
+        "numericOrderAndMetadataFilter": true,
+        "zoomConfigured": true,
+        "badPageKeepsCurrentImage": true,
+        "rapidNavigationKeepsNewest": true,
+        "dismissalDiscardsPendingPage": true
+      }
+    },
+    {
+      "id": "abz",
+      "runID": "D1B3FACE-63E1-4347-9316-C489A0951119",
+      "ok": true,
+      "finishedAt": "2026-12-09 20:02:02",
+      "sourceReceiptSha256": "8164e8fb765826d294245d81fcf2dcc7582a25ec8991679079ae8f1b6a9f4c48",
+      "checkCounts": {
+        "total": 13,
+        "passed": 13
+      },
+      "countScope": "All entries in the native report checks dictionary.",
+      "selectedChecks": {
+        "selectedAudioReadableWithoutAutoplay": true,
+        "liveTrackLeaseProtected": true,
+        "resumeIdentitySurvivesFreshExtraction": true,
+        "sourceChangeInvalidatesPreparedPlayback": true,
+        "canceledLoadDoesNotMaterializeAudio": true
+      }
+    },
+    {
+      "id": "p0-engine",
+      "runID": "166241DE-ED7C-4320-B41F-029643536216",
+      "ok": true,
+      "startedAt": "2026-12-09 20:02:18",
+      "finishedAt": "2026-12-09 20:03:03",
+      "sourceReceiptSha256": "b5508f8529ffb665065931e05601a340db5bc77f750d920edc68baad50452a9c",
+      "backend": "AVAudioEngine",
+      "checkCounts": {
+        "total": 35,
+        "passed": 35
+      },
+      "countScope": "All entries in the native report checks dictionary.",
+      "selectedChecks": {
+        "resumeReadingDoesNotPauseOrSeekAudio": true,
+        "seekPreservesIndependentReading": true,
+        "reopenRestoresIndependentReading": true,
+        "reopenRestoresIndependentPausedAudio": true,
+        "readyAudioThenAutomaticForegroundFollow": true,
+        "legacyPausedReadingSurvivesForegroundAndCue": true
+      },
+      "metrics": {
+        "peakResidentBytes": 33566720,
+        "playbackRate": 1
+      },
+      "physicalEventsTested": {
+        "physicalRotationTested": false,
+        "headphoneButtonsTested": false,
+        "voiceOverGesturesTested": false,
+        "touchDeliveryTested": false
+      }
+    },
+    {
+      "id": "listening-engine",
+      "runID": "30A7E941-3EBF-4530-A9A0-C46E7A0692F6",
+      "ok": true,
+      "startedAt": "2026-12-09 20:08:33",
+      "finishedAt": "2026-12-09 20:09:35",
+      "sourceReceiptSha256": "bda1797e3ebcad63f11a5815fd90024f6fad2f84bda85e08b88b993451bd82eb",
+      "backend": "AVAudioEngine",
+      "checkCounts": {
+        "total": 17,
+        "passed": 17
+      },
+      "countScope": "All entries in the native report checks dictionary.",
+      "selectedChecks": {
+        "timedPauseAtDoubleSpeed": true,
+        "automaticRewindResumesCorrectly": true,
+        "manualSeekCancelsRewind": true,
+        "sectionTimerPreventsHandoff": true,
+        "realBackgroundTimerPausedBeforeReturn": true
+      },
+      "sameProcessAfterForegroundReturn": true,
+      "backgroundObserved": true,
+      "metrics": {
+        "backgroundSeconds": 10.389678001403809,
+        "backgroundSourceAdvance": 3.1579138321995472,
+        "countdownWallSeconds": 2.299414708333643,
+        "countdownSourceSeconds": 4.504671201814059,
+        "observedRewindSourceSeconds": 10.0
+      }
+    },
+    {
+      "id": "transitions-engine",
+      "runID": "265FDA3E-22F5-454D-8695-7A5EFDA811B1",
+      "ok": true,
+      "startedAt": "2026-12-09 20:09:40",
+      "finishedAt": "2026-12-09 20:10:26",
+      "sourceReceiptSha256": "8d656a64d58e657aa016e524801ac1529561f66cb40e3e17945f781c0ff28365",
+      "backend": "AVAudioEngine",
+      "resourceBoundaryCounts": {
+        "total": 5,
+        "passed": 5
+      },
+      "countScope": "Reported resource boundary cases; no canonical total assertion count is supplied.",
+      "selectedChecks": {
+        "initialPlayback": true,
+        "chapterHandoff": true,
+        "resourceHandoff": true,
+        "pauseStable": true,
+        "resumeAdvanced": true,
+        "chapterPreparedDecoder": true,
+        "chapterPreparedText": true
+      },
+      "preparedBoundaryMode": false,
+      "metrics": {
+        "chapterHandoffSeconds": 0.09491133333176549,
+        "preparedResourceBoundaryCount": 5,
+        "minimumResourceHandoffSeconds": 0.0,
+        "maximumResourceHandoffSeconds": 0.0,
+        "peakResidentBytes": 32555008
+      },
+      "diagnosticCounters": {
+        "fallbackCount": 0,
+        "underrunCount": 0
+      }
+    },
+    {
+      "id": "prepared-engine",
+      "runID": "6B13ECE0-0057-405E-A621-5D9653BB8FCA",
+      "ok": true,
+      "startedAt": "2026-12-09 20:10:31",
+      "finishedAt": "2026-12-09 20:11:17",
+      "sourceReceiptSha256": "65b599eb1d14b542070f98e2b754ca21ddb28357c8def3bd29358edc6515132a",
+      "backend": "AVAudioEngine",
+      "resourceBoundaryCounts": {
+        "total": 5,
+        "passed": 5
+      },
+      "countScope": "Reported resource boundary cases; no canonical total assertion count is supplied.",
+      "selectedChecks": {
+        "initialPlayback": true,
+        "chapterHandoff": true,
+        "resourceHandoff": true,
+        "pauseStable": true,
+        "resumeAdvanced": true,
+        "chapterPreparedDecoder": true,
+        "chapterPreparedText": true
+      },
+      "preparedBoundaryMode": true,
+      "metrics": {
+        "chapterHandoffSeconds": 0.09495954166777665,
+        "preparedResourceBoundaryCount": 5,
+        "minimumResourceHandoffSeconds": 0.0,
+        "maximumResourceHandoffSeconds": 0.0,
+        "peakResidentBytes": 33566720
+      },
+      "diagnosticCounters": {
+        "fallbackCount": 0,
+        "underrunCount": 0
+      }
+    },
+    {
+      "id": "lifecycle-engine",
+      "runID": "1AB56703-B3F6-42A5-8172-41E346472973",
+      "ok": true,
+      "startedAt": "2026-12-09 20:11:27",
+      "finishedAt": "2026-12-09 20:12:38",
+      "sourceReceiptSha256": "01d9322dcd6f0044c121bcb0045fd26a2d72e1312fbe33c85512e35340daa516",
+      "backend": "AVAudioEngine",
+      "countScope": "The native lifecycle report has aggregate ok and individual outcomes, without a canonical total assertion count.",
+      "selectedChecks": {
+        "backgroundObserved": true,
+        "chapterHandoff": true,
+        "directPlay": true,
+        "directPause": true,
+        "directResume": true,
+        "nowPlayingMetadata": true,
+        "pauseClockStable": true,
+        "remoteHandlersRegistered": true,
+        "skipBackward": true,
+        "skipForward": true,
+        "syntheticInterruptionPauses": true,
+        "syntheticInterruptionResumes": true,
+        "manualPauseSuppressesInterruptionResume": true,
+        "syntheticRouteChangePauses": true,
+        "preparedDecoder": true
+      },
+      "selectedCheckCounts": {
+        "total": 15,
+        "passed": 15
+      },
+      "sameProcessAfterForegroundReturn": true,
+      "foregroundFollow": {
+        "ok": true,
+        "pageContainsCue": true,
+        "originalAudioOK": true,
+        "runIDMatchesLifecycle": true,
+        "applicationState": 0
+      },
+      "metrics": {
+        "requiredBackgroundSeconds": 60.0,
+        "backgroundSeconds": 60.06810254166703,
+        "audioAdvanceSeconds": 59.88199546485248,
+        "expectedAudioAdvanceSeconds": 60.06810254166703,
+        "clockErrorSeconds": -0.18610707681455096,
+        "handoffSeconds": 0.11583837500074878,
+        "playbackRate": 1.0,
+        "peakResidentBytes": 29917184
+      },
+      "diagnosticCounters": {
+        "fallbackCount": 0,
+        "underrunCount": 0
+      }
+    },
+    {
+      "id": "p0-player",
+      "runID": "A0B01A6D-CB00-42A2-984E-92932A931659",
+      "ok": true,
+      "startedAt": "2026-12-09 20:12:54",
+      "finishedAt": "2026-12-09 20:13:49",
+      "sourceReceiptSha256": "e564dc647720b2bfab8fca6e8914d880c9feb1779845279375d3266f22100531",
+      "backend": "AVAudioPlayer",
+      "checkCounts": {
+        "total": 35,
+        "passed": 35
+      },
+      "countScope": "All entries in the native report checks dictionary.",
+      "selectedChecks": {
+        "resumeReadingDoesNotPauseOrSeekAudio": true,
+        "seekPreservesIndependentReading": true,
+        "reopenRestoresIndependentReading": true,
+        "reopenRestoresIndependentPausedAudio": true,
+        "readyAudioThenAutomaticForegroundFollow": true,
+        "legacyPausedReadingSurvivesForegroundAndCue": true
+      },
+      "metrics": {
+        "peakResidentBytes": 41402368,
+        "playbackRate": 1
+      },
+      "physicalEventsTested": {
+        "physicalRotationTested": false,
+        "headphoneButtonsTested": false,
+        "voiceOverGesturesTested": false,
+        "touchDeliveryTested": false
+      }
+    },
+    {
+      "id": "listening-player",
+      "runID": "8A21F049-90A1-4CE9-8302-A52192090C3E",
+      "ok": true,
+      "startedAt": "2026-12-09 20:13:57",
+      "finishedAt": "2026-12-09 20:14:38",
+      "sourceReceiptSha256": "3b8cb444736bacad17d77ab94b40fb62c0d7f6aa1876a93f57f96959763db2e6",
+      "backend": "AVAudioPlayer",
+      "checkCounts": {
+        "total": 17,
+        "passed": 17
+      },
+      "countScope": "All entries in the native report checks dictionary.",
+      "selectedChecks": {
+        "timedPauseAtDoubleSpeed": true,
+        "automaticRewindResumesCorrectly": true,
+        "manualSeekCancelsRewind": true,
+        "sectionTimerPreventsHandoff": true,
+        "realBackgroundTimerPausedBeforeReturn": true
+      },
+      "sameProcessAfterForegroundReturn": true,
+      "backgroundObserved": true,
+      "metrics": {
+        "backgroundSeconds": 13.899837970733643,
+        "backgroundSourceAdvance": 3.2470521541950124,
+        "countdownWallSeconds": 2.256999708333751,
+        "countdownSourceSeconds": 4.3639909297052135,
+        "observedRewindSourceSeconds": 9.645963718820862
+      }
+    },
+    {
+      "id": "transitions-player",
+      "runID": "4B5B7A3C-DCDC-48AE-9C02-A47E4217AE08",
+      "ok": true,
+      "startedAt": "2026-12-09 20:14:43",
+      "finishedAt": "2026-12-09 20:15:26",
+      "sourceReceiptSha256": "ca7b7baa9656a85d76791ee8f0a0e4ded0973e1b38a9749745298546fa893fd1",
+      "backend": "AVAudioPlayer",
+      "resourceBoundaryCounts": {
+        "total": 5,
+        "passed": 5
+      },
+      "countScope": "Reported resource boundary cases; no canonical total assertion count is supplied.",
+      "selectedChecks": {
+        "initialPlayback": true,
+        "chapterHandoff": true,
+        "resourceHandoff": true,
+        "pauseStable": true,
+        "resumeAdvanced": true,
+        "chapterPreparedDecoder": true,
+        "chapterPreparedText": true
+      },
+      "preparedBoundaryMode": false,
+      "metrics": {
+        "chapterHandoffSeconds": 0.039556874999107094,
+        "preparedResourceBoundaryCount": 2,
+        "minimumResourceHandoffSeconds": 0.08951675000025716,
+        "maximumResourceHandoffSeconds": 1.1307940833339671,
+        "peakResidentBytes": 30908416
+      },
+      "diagnosticCounters": {
+        "fallbackCount": 0,
+        "underrunCount": 0
+      }
+    },
+    {
+      "id": "prepared-player",
+      "runID": "E48DF719-F4B2-493D-B0AA-350EB24CCA69",
+      "ok": true,
+      "startedAt": "2026-12-09 20:15:29",
+      "finishedAt": "2026-12-09 20:16:15",
+      "sourceReceiptSha256": "c749c7ab2765f5708c3f51ccdbb4b8751ce72ca8396743bdaf6e7ee3d00383ab",
+      "backend": "AVAudioPlayer",
+      "resourceBoundaryCounts": {
+        "total": 5,
+        "passed": 5
+      },
+      "countScope": "Reported resource boundary cases; no canonical total assertion count is supplied.",
+      "selectedChecks": {
+        "initialPlayback": true,
+        "chapterHandoff": true,
+        "resourceHandoff": true,
+        "pauseStable": true,
+        "resumeAdvanced": true,
+        "chapterPreparedDecoder": true,
+        "chapterPreparedText": true
+      },
+      "preparedBoundaryMode": true,
+      "metrics": {
+        "chapterHandoffSeconds": 0.04080291666650737,
+        "preparedResourceBoundaryCount": 5,
+        "minimumResourceHandoffSeconds": 0.03838425000139978,
+        "maximumResourceHandoffSeconds": 0.11419358333296259,
+        "peakResidentBytes": 30846976
+      },
+      "diagnosticCounters": {
+        "fallbackCount": 0,
+        "underrunCount": 0
+      }
+    },
+    {
+      "id": "lifecycle-player",
+      "runID": "64232F03-00F1-4ED4-9527-B1ED7E3207C8",
+      "ok": true,
+      "startedAt": "2026-12-09 20:16:25",
+      "finishedAt": "2026-12-09 20:17:34",
+      "sourceReceiptSha256": "71adb42d7ed9ee03375602b8c65ec4b7372ddd3283fd3f8550ae8a8540fd98af",
+      "backend": "AVAudioPlayer",
+      "countScope": "The native lifecycle report has aggregate ok and individual outcomes, without a canonical total assertion count.",
+      "selectedChecks": {
+        "backgroundObserved": true,
+        "chapterHandoff": true,
+        "directPlay": true,
+        "directPause": true,
+        "directResume": true,
+        "nowPlayingMetadata": true,
+        "pauseClockStable": true,
+        "remoteHandlersRegistered": true,
+        "skipBackward": true,
+        "skipForward": true,
+        "syntheticInterruptionPauses": true,
+        "syntheticInterruptionResumes": true,
+        "manualPauseSuppressesInterruptionResume": true,
+        "syntheticRouteChangePauses": true,
+        "preparedDecoder": true
+      },
+      "selectedCheckCounts": {
+        "total": 15,
+        "passed": 15
+      },
+      "sameProcessAfterForegroundReturn": true,
+      "foregroundFollow": {
+        "ok": true,
+        "pageContainsCue": true,
+        "originalAudioOK": true,
+        "runIDMatchesLifecycle": true,
+        "applicationState": 0
+      },
+      "metrics": {
+        "requiredBackgroundSeconds": 60.0,
+        "backgroundSeconds": 60.00272008333195,
+        "audioAdvanceSeconds": 59.87040816326498,
+        "expectedAudioAdvanceSeconds": 60.00272008333195,
+        "clockErrorSeconds": -0.13231192006696801,
+        "handoffSeconds": 0.06311754166745231,
+        "playbackRate": 1.0,
+        "peakResidentBytes": 25853952
+      },
+      "diagnosticCounters": {
+        "fallbackCount": 0,
+        "underrunCount": 0
+      }
+    }
+  ],
+  "deployment": {
+    "status": "installed-and-two-ordinary-launches-verified",
+    "ordinaryInstalled": true,
+    "bundle": "local.dev.minstreltext",
+    "version": "0.25",
+    "build": 25,
+    "releaseArtifact": "reader-signed",
+    "databasePreservation": {
+      "afterInstall": {
+        "integrity": "ok",
+        "schema": 5,
+        "bytes": 40960,
+        "databaseBytesUnchanged": true,
+        "allStoredRowsExceptUpdateTimePreserved": true,
+        "tableRowCounts": {
+          "reading_position": 3,
+          "bookmark": 0,
+          "annotation": 0,
+          "sqlite_sequence": 0
+        },
+        "tableRowsPreserved": {
+          "reading_position": true,
+          "bookmark": true,
+          "annotation": true,
+          "sqlite_sequence": true
+        },
+        "sourceReceiptSha256": "3feb0c243f4e3f7d1089d02e87068d9b639116ab91fa4386fe547d4ccc33a9f4"
+      },
+      "afterFirstLaunch": {
+        "integrity": "ok",
+        "schema": 5,
+        "bytes": 40960,
+        "databaseBytesUnchanged": false,
+        "allStoredRowsExceptUpdateTimePreserved": true,
+        "tableRowCounts": {
+          "reading_position": 3,
+          "bookmark": 0,
+          "annotation": 0,
+          "sqlite_sequence": 0
+        },
+        "tableRowsPreserved": {
+          "reading_position": true,
+          "bookmark": true,
+          "annotation": true,
+          "sqlite_sequence": true
+        },
+        "sourceReceiptSha256": "c50f8a80a8d9acaa12ffa10fb88cffe6fa60872feb8224bbb9cc61c3cb803fec"
+      },
+      "afterSecondLaunch": {
+        "integrity": "ok",
+        "schema": 5,
+        "bytes": 40960,
+        "databaseBytesUnchanged": false,
+        "allStoredRowsExceptUpdateTimePreserved": true,
+        "tableRowCounts": {
+          "reading_position": 3,
+          "bookmark": 0,
+          "annotation": 0,
+          "sqlite_sequence": 0
+        },
+        "tableRowsPreserved": {
+          "reading_position": true,
+          "bookmark": true,
+          "annotation": true,
+          "sqlite_sequence": true
+        },
+        "sourceReceiptSha256": "3bab1c918dcf7ba0676f1bd1a9ea50e1c374e0600933403691d539170d53cd1b"
+      }
+    },
+    "ordinaryStartups": [
+      {
+        "runID": "5715FAEE-0BED-445B-AFB4-416268522792",
+        "startedAt": "2026-12-09 20:19:57",
+        "readySeconds": 3.151228374999846,
+        "backend": "AVAudioEngine",
+        "pageCount": 6,
+        "audioCacheHit": true,
+        "memory": {
+          "peakResidentBytes": 21282816,
+          "residentBytes": 18853888
+        },
+        "sourceReceiptSha256": "2f0c8c4cd63d93793a6548f25f7d896100f9d4785cc88c63b5b0b440197a652e"
+      },
+      {
+        "runID": "FA59D045-D36C-4D13-A8AD-8E944D985F88",
+        "startedAt": "2026-12-09 20:20:31",
+        "readySeconds": 2.6080051666667714,
+        "backend": "AVAudioEngine",
+        "pageCount": 6,
+        "audioCacheHit": true,
+        "memory": {
+          "peakResidentBytes": 21327872,
+          "residentBytes": 18886656
+        },
+        "sourceReceiptSha256": "a2e5a487ac0a318b94419c69cfba253871b8ba9a9c10aa696d94ccd28ec10e1a"
+      }
+    ],
+    "preferencesBackup": {
+      "backedUp": false,
+      "errorType": "PyMobileDevice3Exception",
+      "limitation": "Documents-only container access did not export preferences; no full preferences backup is claimed."
+    },
+    "cleanup": {
+      "ordinaryVersion": "0.25",
+      "ordinaryBuild": "25",
+      "validationAppRemoved": true,
+      "sourceReceiptSha256": "c0b6c375c1d50fa77df6c6c8ad0f1504d567807dfcdf1d4f95cd7cc61c2a8afe"
+    }
+  },
+  "visualEvidence": {
+    "status": "receipts-recorded",
+    "finalReaderScreenshots": [
+      {
+        "bytes": 184239,
+        "sha256": "4aa22a080c1a97dd60671c80c5ecf40caff6982313e18a98b555232d22d1b26a",
+        "file": "system-selection-final.png",
+        "mode": "selection",
+        "runID": "A27DA611-C7B8-4245-9CDF-BE4F666770A5",
+        "observationOnly": true,
+        "packageStage": "Final branded validation package."
+      },
+      {
+        "bytes": 42149,
+        "sha256": "df11a3e480144963d08cc8a3b0150002d4be441b3564600d327e315e56b280ce",
+        "file": "system-captions-final.png",
+        "mode": "captions",
+        "runID": "055499D9-AB76-4F9C-99A9-458874B52884",
+        "observationOnly": true,
+        "packageStage": "Final branded validation package."
+      }
+    ],
+    "libraryScreenshot": {
+      "file": "system-library.png",
+      "bytes": 65113,
+      "sha256": "cb0845a810174f793a8710c3d430d1d61f8af41360502de79bf93d05cde31250",
+      "packageStage": "Before icon-only repackaging.",
+      "acceptedBecauseExecutableUnchanged": true
+    },
+    "ordinaryLaunchScreenshots": [
+      {
+        "phase": "afterFirstLaunch",
+        "bytes": 192160,
+        "sha256": "967358622b62ded0ae57cb8b30deb01602cd57003c51cf218cf2a0b626fde591",
+        "file": "ordinary-first-launch.png"
+      },
+      {
+        "phase": "afterSecondLaunch",
+        "bytes": 192160,
+        "sha256": "967358622b62ded0ae57cb8b30deb01602cd57003c51cf218cf2a0b626fde591",
+        "file": "ordinary-second-launch.png"
+      }
+    ],
+    "installedIcon": {
+      "bytes": 4383,
+      "sha256": "4388ce80e62d38833a2e9d0914cdaafce05199099c64abeda09d4f488a4e7611",
+      "file": "ordinary-installed-icon.png",
+      "size": [
+        78,
+        78
+      ],
+      "source": "SpringBoardServices.getIconPNGData",
+      "visuallyInspected": true,
+      "visualInspectionBasis": "Integration owner confirmed the original Minstrel M icon."
+    },
+    "homeScreenScreenshotIncluded": false
+  },
+  "limitations": [
+    "Native UI and P0 checks invoke controls and action methods programmatically. Physical touch delivery, rotation, selection gestures and VoiceOver speech/gestures are not established by these assertions.",
+    "Lifecycle background/foreground transitions are actual app switches with the same process retained. Remote-command checks invoke handlers directly; interruption and route-change checks use synthetic notifications. Actual accessory controls, route removal and competing audio interruptions remain separate manual checks.",
+    "The lifecycle runs cover at least 60 seconds of background playback, not prolonged endurance or measured audible/gapless output. Reported handoff timing is not an acoustic gap measurement.",
+    "CBZ tests include programmatic presented-controller navigation and zoom. ABZ tests cover archive/extraction/lease behavior and selected fixture decoding, not complete real MP3/M4B/ABZ playback and physical interaction acceptance.",
+    "Reader Storyteller and OPDS fixtures are offline/synthetic. They do not establish current real-account authentication, live catalog acquisition or production synchronization acceptance.",
+    "In-app snapshots can omit CoreText tiled glyphs on iOS 8. Recorded reader images are system screenshots; the icon receipt comes from SpringBoardServices. Screenshot observation runs are separate from the complete reader assertion run.",
+    "Ordinary data preservation covers the reported database tables and stored fields except their update timestamps. Exported preferences backup was unavailable. This is not a full backup/restore or physical reboot-persistence acceptance claim.",
+    "Ordinary startup times are two individual observations, not a controlled performance benchmark.",
+    "Only final accepted gate receipts are counted. Integer 0/1 Objective-C assertion values are normalized only in explicitly identified assertion fields. Transition and lifecycle reports do not expose a canonical total assertion count; their counts are scoped accordingly."
+  ]
+}

@@ -1,4 +1,5 @@
 #import "RBStorytellerLogin.h"
+#import "RBReaderStyle.h"
 #import "RBOPDSCatalog.h"
 #import <math.h>
 #import <Security/Security.h>
@@ -317,8 +318,9 @@ static OSStatus ForgetRemembered(NSURL *origin,NSString *expectedToken,NSString 
     return self;
 }
 - (void)viewDidLoad {
-    [super viewDidLoad];self.title=@"Storyteller Sign In";self.tableView.rowHeight=82;
+    [super viewDidLoad];self.title=@"Storyteller Sign In";RBStyleTableView(self.tableView);RBStyleNavigationController(self.navigationController);
     self.status=@"Preparing device authorization…";
+    [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(typeSizeChanged:) name:UIContentSizeCategoryDidChangeNotification object:nil];
 }
 - (void)viewDidAppear:(BOOL)animated {
     [super viewDidAppear:animated];
@@ -331,7 +333,8 @@ static OSStatus ForgetRemembered(NSURL *origin,NSString *expectedToken,NSString 
         [self.approvedSession invalidate];self.approvedSession=nil;self.completion=nil;
     }
 }
-- (void)dealloc {[self.request cancel];[self.approvedSession invalidate];}
+- (void)dealloc {[[NSNotificationCenter defaultCenter] removeObserver:self];[self.request cancel];[self.approvedSession invalidate];}
+- (void)typeSizeChanged:(NSNotification *)note {[self.tableView reloadData];}
 - (void)setMessage:(NSString *)message {self.status=message;[self.tableView reloadData];}
 - (void)requestPath:(NSString *)path method:(NSString *)method body:(NSDictionary *)body token:(NSString *)token completion:(void (^)(NSInteger,NSDictionary *,NSError *))completion {
     if(self.request||self.closed)return;
@@ -394,7 +397,7 @@ static OSStatus ForgetRemembered(NSURL *origin,NSString *expectedToken,NSString 
         owner.authorization=auth;owner.interval=[auth[@"interval"] doubleValue];
         double now=[NSProcessInfo processInfo].systemUptime;
         owner.deadline=now+[auth[@"expires"] doubleValue];owner.nextPoll=now+owner.interval;
-        [owner setMessage:@"Open the approval page on a browser, sign in to your account, and enter the displayed code. Then return and check approval."];
+        [owner setMessage:@"1. Open the approval page in your browser.\n2. Enter this code and approve the iPad.\n3. Return here and choose Check approval."];
     }];
 }
 - (void)checkApproval {
@@ -448,15 +451,15 @@ static OSStatus ForgetRemembered(NSURL *origin,NSString *expectedToken,NSString 
         @{@"title":@"Sign-in status",@"detail":self.status?:@"",@"action":@0}]];
     if(self.approvedSession.isValid){
         [rows addObject:@{@"title":@"Continue to catalog",@"detail":self.approvedSession.username,@"action":@4}];
-        if(!self.keychainUnavailable)[rows addObject:@{@"title":@"Remember on this iPad and continue",@"detail":@"Use the device-only Keychain. No password is stored.",@"action":@5}];
+        if(!self.keychainUnavailable)[rows addObject:@{@"title":@"Remember this iPad and continue",@"detail":@"Keep this account for future visits",@"action":@5}];
     }else if(self.rememberedAccount){
         [rows addObject:@{@"title":@"Resume remembered account",@"detail":self.rememberedAccount[@"username"],@"action":@6}];
-        [rows addObject:@{@"title":@"Forget remembered account",@"detail":@"Remove the saved token for this server",@"action":@7}];
+        [rows addObject:@{@"title":@"Forget remembered account",@"detail":@"Remove this server’s saved sign-in",@"action":@7}];
     }else if(self.authorization){
         [rows addObject:@{@"title":@"Approval code",@"detail":self.authorization[@"userCode"],@"action":@0}];
         [rows addObject:@{@"title":@"Open approval page",@"detail":[self.authorization[@"verification"] absoluteString],@"action":@1}];
         [rows addObject:@{@"title":@"Check approval",@"detail":@"After approving in your browser",@"action":@2}];
-        [rows addObject:@{@"title":@"Request new code",@"detail":@"Abandon the previous device code",@"action":@3}];
+        [rows addObject:@{@"title":@"Request new code",@"detail":@"Replace the code shown above",@"action":@3}];
     }else if(!self.request){
         if(self.keychainUnavailable)[rows addObject:@{@"title":@"Forget remembered account",@"detail":@"Retry removal for this server",@"action":@7}];
         [rows addObject:@{@"title":@"Request new code",@"detail":@"Retry device authorization",@"action":@3}];
@@ -464,13 +467,27 @@ static OSStatus ForgetRemembered(NSURL *origin,NSString *expectedToken,NSString 
     return rows;
 }
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {return self.rows.count;}
-- (CGFloat)tableView:(UITableView *)tableView heightForRowAtIndexPath:(NSIndexPath *)indexPath {return indexPath.row==1?150:82;}
+- (CGFloat)tableView:(UITableView *)tableView heightForRowAtIndexPath:(NSIndexPath *)indexPath {
+    NSDictionary *row=self.rows[indexPath.row];CGFloat width=MAX((CGFloat)160,tableView.bounds.size.width-64);
+    UIFont *title=[UIFont preferredFontForTextStyle:UIFontTextStyleBody];
+    UIFont *detail=[row[@"title"] isEqual:@"Approval code"]?([UIFont fontWithName:@"Menlo-Regular" size:30]?:[UIFont boldSystemFontOfSize:30]):[UIFont preferredFontForTextStyle:UIFontTextStyleFootnote];
+    CGFloat titleHeight=MIN(title.lineHeight*2,[row[@"title"] boundingRectWithSize:CGSizeMake(width,CGFLOAT_MAX) options:NSStringDrawingUsesLineFragmentOrigin attributes:@{NSFontAttributeName:title} context:nil].size.height);
+    CGFloat detailHeight=[row[@"detail"] boundingRectWithSize:CGSizeMake(width,CGFLOAT_MAX) options:NSStringDrawingUsesLineFragmentOrigin attributes:@{NSFontAttributeName:detail} context:nil].size.height;
+    return MAX((CGFloat)64,ceil(titleHeight+detailHeight+24));
+}
 - (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath {
     UITableViewCell *cell=[[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:nil];
-    NSDictionary *row=self.rows[indexPath.row];BOOL actionable=[row[@"action"] intValue]!=0&&!self.request;
-    cell.textLabel.text=row[@"title"];cell.detailTextLabel.text=row[@"detail"];cell.detailTextLabel.numberOfLines=0;cell.textLabel.numberOfLines=2;
+    NSDictionary *row=self.rows[indexPath.row];NSInteger action=[row[@"action"] integerValue];BOOL actionable=action!=0&&!self.request;
+    RBStyleCell(cell);cell.textLabel.text=row[@"title"];cell.detailTextLabel.text=row[@"detail"];cell.detailTextLabel.numberOfLines=0;cell.textLabel.numberOfLines=2;
+    if([row[@"title"] isEqual:@"Approval code"]){
+        cell.detailTextLabel.font=[UIFont fontWithName:@"Menlo-Regular" size:30]?:[UIFont boldSystemFontOfSize:30];
+        cell.detailTextLabel.textColor=[UIColor darkTextColor];cell.detailTextLabel.lineBreakMode=NSLineBreakByCharWrapping;
+    }
+    cell.textLabel.textColor=actionable?(action==7?[UIColor colorWithRed:.72 green:.16 blue:.15 alpha:1]:RBReaderAccent(nil)):[UIColor darkTextColor];
     cell.selectionStyle=actionable?UITableViewCellSelectionStyleDefault:UITableViewCellSelectionStyleNone;
-    cell.accessoryType=actionable?UITableViewCellAccessoryDisclosureIndicator:UITableViewCellAccessoryNone;
+    cell.accessoryType=actionable&&(action==1||action==4||action==5)?UITableViewCellAccessoryDisclosureIndicator:UITableViewCellAccessoryNone;
+    cell.isAccessibilityElement=YES;cell.accessibilityLabel=[NSString stringWithFormat:@"%@. %@",row[@"title"],row[@"detail"]];
+    cell.accessibilityTraits=action?(UIAccessibilityTraitButton|(self.request?UIAccessibilityTraitNotEnabled:0)):UIAccessibilityTraitStaticText;
     return cell;
 }
 - (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {

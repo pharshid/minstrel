@@ -1,73 +1,82 @@
 #import "RBLibraryController.h"
 #import "RBLibraryCatalog.h"
+#import "RBReaderStyle.h"
+#import <math.h>
 
+static CGFloat RBLibraryRowHeight(void) {
+    return MAX((CGFloat)140,ceil([UIFont preferredFontForTextStyle:UIFontTextStyleHeadline].lineHeight*2)+
+        ceil([UIFont preferredFontForTextStyle:UIFontTextStyleSubheadline].lineHeight)+
+        ceil([UIFont preferredFontForTextStyle:UIFontTextStyleFootnote].lineHeight)*3+32);
+}
 @interface RBLibraryCell : UITableViewCell
 @property(nonatomic,strong) UIImageView *coverView;
-@property(nonatomic,strong) UILabel *coverPlaceholder;
-@property(nonatomic,strong) UILabel *bookTitle;
-@property(nonatomic,strong) UILabel *author;
-@property(nonatomic,strong) UILabel *metadataLabel;
-@property(nonatomic,strong) UILabel *readingLabel;
-@property(nonatomic,strong) UILabel *listeningLabel;
-@property(nonatomic,strong) UIProgressView *readingBar;
-@property(nonatomic,strong) UIProgressView *listeningBar;
+@property(nonatomic,strong) UILabel *coverPlaceholder,*bookTitle,*author,*metadataLabel,*readingLabel,*listeningLabel;
+@property(nonatomic,strong) UIProgressView *readingBar,*listeningBar;
 - (void)showBook:(NSDictionary *)book;
 @end
 @implementation RBLibraryCell
-- (UILabel *)label:(CGFloat)size weight:(BOOL)bold {
-    UILabel *label=[UILabel new];label.font=bold?[UIFont boldSystemFontOfSize:size]:[UIFont systemFontOfSize:size];
+- (UILabel *)label:(NSString *)style {
+    UILabel *label=[UILabel new];label.font=[UIFont preferredFontForTextStyle:style];
     label.textColor=[UIColor darkTextColor];label.backgroundColor=[UIColor clearColor];
     label.isAccessibilityElement=NO;[self.contentView addSubview:label];return label;
 }
 - (instancetype)initWithStyle:(UITableViewCellStyle)style reuseIdentifier:(NSString *)identifier {
     if((self=[super initWithStyle:style reuseIdentifier:identifier])){
-        self.coverView=[UIImageView new];self.coverView.contentMode=UIViewContentModeScaleAspectFit;self.coverView.backgroundColor=[UIColor colorWithWhite:.94 alpha:1];
+        self.coverView=[UIImageView new];self.coverView.contentMode=UIViewContentModeScaleAspectFit;
+        self.coverView.backgroundColor=[UIColor colorWithWhite:.94 alpha:1];
+        self.coverView.layer.cornerRadius=3;self.coverView.clipsToBounds=YES;
         self.coverView.isAccessibilityElement=NO;[self.contentView addSubview:self.coverView];
-        self.coverPlaceholder=[self label:12 weight:NO];self.coverPlaceholder.numberOfLines=0;self.coverPlaceholder.textAlignment=NSTextAlignmentCenter;
-        self.coverPlaceholder.textColor=[UIColor colorWithWhite:.35 alpha:1];
-        self.bookTitle=[self label:18 weight:YES];self.bookTitle.numberOfLines=2;
-        self.author=[self label:14 weight:NO];self.author.textColor=[UIColor darkGrayColor];
-        self.metadataLabel=[self label:12 weight:NO];
-        self.readingLabel=[self label:12 weight:NO];self.listeningLabel=[self label:12 weight:NO];
+        self.coverPlaceholder=[self label:UIFontTextStyleHeadline];self.coverPlaceholder.textAlignment=NSTextAlignmentCenter;
+        self.coverPlaceholder.font=[UIFont fontWithName:@"Georgia" size:30]?:[UIFont systemFontOfSize:30];
+        self.coverPlaceholder.textColor=RBReaderSecondary(nil);
+        self.bookTitle=[self label:UIFontTextStyleHeadline];self.bookTitle.numberOfLines=2;
+        self.author=[self label:UIFontTextStyleSubheadline];self.author.textColor=RBReaderSecondary(nil);
+        self.metadataLabel=[self label:UIFontTextStyleFootnote];self.metadataLabel.textColor=RBReaderSecondary(nil);
+        self.readingLabel=[self label:UIFontTextStyleFootnote];self.listeningLabel=[self label:UIFontTextStyleFootnote];
+        self.readingLabel.textColor=RBReaderSecondary(nil);self.listeningLabel.textColor=RBReaderSecondary(nil);
         self.readingBar=[[UIProgressView alloc] initWithProgressViewStyle:UIProgressViewStyleDefault];
         self.listeningBar=[[UIProgressView alloc] initWithProgressViewStyle:UIProgressViewStyleDefault];
-        self.readingBar.progressTintColor=[UIColor colorWithRed:.20 green:.39 blue:.70 alpha:1];
-        self.listeningBar.progressTintColor=[UIColor colorWithRed:.10 green:.48 blue:.38 alpha:1];
-        for(UIProgressView *bar in @[self.readingBar,self.listeningBar]){bar.isAccessibilityElement=NO;[self.contentView addSubview:bar];}
+        self.readingBar.progressTintColor=RBReaderAccent(nil);
+        self.listeningBar.progressTintColor=[UIColor colorWithRed:.16 green:.43 blue:.36 alpha:1];
+        for(UIProgressView *bar in @[self.readingBar,self.listeningBar]){
+            bar.isAccessibilityElement=NO;bar.trackTintColor=[UIColor colorWithWhite:.91 alpha:1];[self.contentView addSubview:bar];
+        }
         self.isAccessibilityElement=YES;
     }return self;
 }
 - (void)layoutSubviews {
     [super layoutSubviews];
-    CGFloat width=self.contentView.bounds.size.width;
-    CGFloat coverWidth=82,left=106,right=MAX(0,width-left-12);
-    self.coverView.frame=CGRectMake(12,12,coverWidth,123);
-    self.coverPlaceholder.frame=CGRectInset(self.coverView.frame,5,4);
-    self.bookTitle.frame=CGRectMake(left,8,right,43);
-    self.author.frame=CGRectMake(left,53,right,20);
-    self.metadataLabel.frame=CGRectMake(left,74,right,17);
-    self.readingLabel.frame=CGRectMake(left,95,right,17);
-    self.readingBar.frame=CGRectMake(left,115,right,2);
-    self.listeningLabel.frame=CGRectMake(left,124,right,17);
-    self.listeningBar.frame=CGRectMake(left,144,right,2);
+    CGFloat width=self.contentView.bounds.size.width,coverWidth=width>=500?76:56,left=coverWidth+32,right=MAX(0,width-left-16);
+    self.coverView.frame=CGRectMake(16,12,coverWidth,coverWidth*1.5);
+    self.coverPlaceholder.frame=self.coverView.frame;
+    CGFloat y=10,titleHeight=ceil(self.bookTitle.font.lineHeight*2),foot=ceil(self.readingLabel.font.lineHeight);
+    self.bookTitle.frame=CGRectMake(left,y,right,titleHeight);y+=titleHeight+2;
+    self.author.frame=CGRectMake(left,y,right,ceil(self.author.font.lineHeight));y=CGRectGetMaxY(self.author.frame)+1;
+    self.metadataLabel.frame=CGRectMake(left,y,right,ceil(self.metadataLabel.font.lineHeight));y=CGRectGetMaxY(self.metadataLabel.frame)+3;
+    self.readingLabel.frame=CGRectMake(left,y,right,foot);y+=foot+1;
+    self.readingBar.frame=CGRectMake(left,y,right,2);y+=5;
+    self.listeningLabel.frame=CGRectMake(left,y,right,foot);y+=foot+1;
+    self.listeningBar.frame=CGRectMake(left,y,right,2);
 }
 - (void)showBook:(NSDictionary *)book {
     NSData *thumbnail=book[@"cover"];
     self.coverView.image=thumbnail.length?[UIImage imageWithData:thumbnail]:nil;
     self.coverPlaceholder.hidden=self.coverView.image!=nil;
-    self.coverPlaceholder.text=book[@"coverStatus"]?:@"No cover";
-    self.bookTitle.text=book[@"title"];self.author.text=[book[@"author"] length]?book[@"author"]:@"Unknown author";
+    NSString *title=book[@"title"]?:@"Untitled book";
+    self.coverPlaceholder.text=title.length?[[title substringWithRange:[title rangeOfComposedCharacterSequenceAtIndex:0]] uppercaseString]:@"";
+    self.bookTitle.text=title;self.author.text=[book[@"author"] length]?book[@"author"]:@"Unknown author";
     NSMutableArray *details=[NSMutableArray array];
-    for(NSString *field in @[@"series",@"languages",@"tags"]){
+    for(NSString *field in @[@"series",@"languages",@"tags"])
         if([book[field] count])[details addObject:[book[field] componentsJoinedByString:@", "]];
-    }
-    self.metadataLabel.text=[details componentsJoinedByString:@" • "];
-    self.readingLabel.text=book[@"readingText"];self.listeningLabel.text=book[@"listeningText"];
+    self.metadataLabel.text=[details componentsJoinedByString:@" · "];
+    self.readingLabel.text=book[@"readingText"];
+    self.listeningLabel.text=[book[@"listeningText"] stringByReplacingOccurrencesOfString:@"Timed section" withString:@"Section"];
     self.readingBar.progress=[book[@"readingProgress"] floatValue];self.listeningBar.progress=[book[@"listeningProgress"] floatValue];
-    self.accessoryType=[book[@"selected"] boolValue]?UITableViewCellAccessoryCheckmark:UITableViewCellAccessoryNone;
+    self.listeningBar.hidden=![book[@"timedSections"] count]&&![book[@"listeningProgress"] floatValue];
+    self.accessoryType=[book[@"selected"] boolValue]?UITableViewCellAccessoryCheckmark:UITableViewCellAccessoryDisclosureIndicator;
     self.accessibilityTraits=UIAccessibilityTraitButton|([book[@"selected"] boolValue]?UIAccessibilityTraitSelected:0);
-    self.accessibilityLabel=[NSString stringWithFormat:@"%@, %@. %@. %@. %@.",self.bookTitle.text,self.author.text,self.metadataLabel.text,self.readingLabel.text,self.listeningLabel.text];
-    self.accessibilityHint=@"Opens the saved book";
+    self.accessibilityLabel=[NSString stringWithFormat:@"%@, %@. %@. %@. %@.",self.bookTitle.text,self.author.text,self.metadataLabel.text,self.readingLabel.text?:@"",self.listeningLabel.text?:@""];
+    self.accessibilityHint=@"Opens the book at its saved reading position";
     [self setNeedsLayout];
 }
 @end
@@ -78,9 +87,11 @@
 @property(nonatomic,strong) NSArray *records;
 @property(nonatomic,readwrite) NSArray *visibleRows;
 @property(nonatomic,strong) UISearchBar *search;
-@property(nonatomic,strong) UISegmentedControl *sortControl;
+@property(nonatomic,strong) UISegmentedControl *sortControl,*scopeControl;
+@property(nonatomic) BOOL searchEditing;
 @property(nonatomic,strong) UILabel *status;
-@property(nonatomic,strong) UIView *headerView;
+@property(nonatomic,strong) UIView *headerView,*footerView;
+@property(nonatomic,strong) UIBarButtonItem *refreshItem,*sourcesItem;
 @property(nonatomic) BOOL loading,refreshAgain,appeared;
 @property(nonatomic,strong) NSDictionary *statistics;
 @property(nonatomic,strong) NSError *loadError;
@@ -93,69 +104,104 @@
     }return self;
 }
 - (void)viewDidLoad {
-    [super viewDidLoad];
+    [super viewDidLoad];RBStyleTableView(self.tableView);RBStyleNavigationController(self.navigationController);
+    self.tableView.keyboardDismissMode=UIScrollViewKeyboardDismissModeOnDrag;
     self.navigationItem.leftBarButtonItem=[[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemDone target:self action:@selector(close)];
-    self.navigationItem.rightBarButtonItem=[[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemRefresh target:self action:@selector(refreshCatalog)];
-    self.navigationItem.rightBarButtonItem.accessibilityLabel=@"Refresh library";
-    self.tableView.rowHeight=162;
-    self.headerView=[[UIView alloc] initWithFrame:CGRectMake(0,0,self.tableView.bounds.size.width,158)];
-    self.headerView.backgroundColor=[UIColor whiteColor];
-    self.search=[[UISearchBar alloc] initWithFrame:CGRectZero];self.search.placeholder=@"Search library";self.search.delegate=self;
-    self.search.scopeButtonTitles=@[@"All",@"Tag",@"Language",@"Series"];
-    self.search.showsScopeBar=YES;
-    self.search.accessibilityLabel=@"Search local library";
+    self.refreshItem=[[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemRefresh target:self action:@selector(refreshCatalog)];
+    self.refreshItem.accessibilityLabel=@"Refresh library";
+    self.sourcesItem=[[UIBarButtonItem alloc] initWithTitle:@"Sources" style:UIBarButtonItemStylePlain target:self action:@selector(openSources:)];
+    self.sourcesItem.accessibilityHint=@"Audiobooks, comics and online catalogs";
+    self.navigationItem.rightBarButtonItems=@[self.sourcesItem,self.refreshItem];
+    self.tableView.rowHeight=RBLibraryRowHeight();
+    self.headerView=[[UIView alloc] initWithFrame:CGRectMake(0,0,self.tableView.bounds.size.width,104)];
+    self.headerView.backgroundColor=self.tableView.backgroundColor;
+    self.search=[UISearchBar new];self.search.placeholder=@"Title, author, series or tag";self.search.delegate=self;
+    self.search.searchBarStyle=UISearchBarStyleMinimal;
+    // iOS 8 can draw its internal scope row over the search field even when hidden.
+    // Keep the search bar plain and give scopes their own full-size row.
+    self.search.accessibilityLabel=@"Search library";self.search.accessibilityIdentifier=@"library-search";
+    self.scopeControl=[[UISegmentedControl alloc] initWithItems:@[@"All",@"Tag",@"Language",@"Series"]];
+    self.scopeControl.selectedSegmentIndex=0;self.scopeControl.hidden=YES;
+    self.scopeControl.accessibilityLabel=@"Search in";self.scopeControl.accessibilityIdentifier=@"library-search-scopes";
+    self.scopeControl.tintColor=RBReaderAccent(nil);
+    [self.scopeControl addTarget:self action:@selector(scopeChanged:) forControlEvents:UIControlEventValueChanged];
     self.sortControl=[[UISegmentedControl alloc] initWithItems:@[@"Recent",@"Title",@"Author",@"Series"]];
-    self.sortControl.accessibilityLabel=@"Sort library";
+    self.sortControl.accessibilityLabel=@"Sort library";self.sortControl.accessibilityIdentifier=@"library-sort";self.sortControl.tintColor=RBReaderAccent(nil);
     [self.sortControl addTarget:self action:@selector(sortChanged:) forControlEvents:UIControlEventValueChanged];
-    self.status=[UILabel new];self.status.font=[UIFont systemFontOfSize:12];self.status.textColor=[UIColor darkGrayColor];self.status.numberOfLines=2;
-    self.status.textAlignment=NSTextAlignmentCenter;
-    for(UIView *v in @[self.search,self.sortControl,self.status])[self.headerView addSubview:v];
+    self.status=[UILabel new];self.status.font=[UIFont preferredFontForTextStyle:UIFontTextStyleFootnote];
+    self.status.textColor=RBReaderSecondary(nil);self.status.numberOfLines=0;self.status.textAlignment=NSTextAlignmentCenter;
+    self.footerView=[UIView new];[self.footerView addSubview:self.status];self.tableView.tableFooterView=self.footerView;
+    for(UIView *v in @[self.search,self.scopeControl,self.sortControl])[self.headerView addSubview:v];
     self.tableView.tableHeaderView=self.headerView;
     self.refreshControl=[UIRefreshControl new];[self.refreshControl addTarget:self action:@selector(refreshCatalog) forControlEvents:UIControlEventValueChanged];
+    [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(typeSizeChanged:) name:UIContentSizeCategoryDidChangeNotification object:nil];
     [self updateSortControl];[self refreshCatalog];
 }
+- (void)dealloc {[[NSNotificationCenter defaultCenter] removeObserver:self];}
+- (void)typeSizeChanged:(NSNotification *)note {
+    self.tableView.rowHeight=RBLibraryRowHeight();self.status.font=[UIFont preferredFontForTextStyle:UIFontTextStyleFootnote];
+    [self.tableView reloadData];[self.view setNeedsLayout];
+}
 - (void)viewWillAppear:(BOOL)animated {
-    [super viewWillAppear:animated];
-    if(self.appeared)[self refreshCatalog];
-    self.appeared=YES;
+    [super viewWillAppear:animated];if(self.appeared)[self refreshCatalog];self.appeared=YES;
 }
 - (void)viewDidLayoutSubviews {
     [super viewDidLayoutSubviews];CGFloat w=self.tableView.bounds.size.width;
-    self.search.frame=CGRectMake(0,0,w,84);self.sortControl.frame=CGRectMake(12,89,MAX(0,w-24),30);
-    self.status.frame=CGRectMake(8,121,MAX(0,w-16),35);
+    CGFloat scopeHeight=self.scopeControl.hidden?0:52,headerHeight=104+scopeHeight;
+    self.search.frame=CGRectMake(0,0,w,48);
+    self.scopeControl.frame=CGRectMake(16,52,MAX(0,w-32),44);
+    self.sortControl.frame=CGRectMake(16,52+scopeHeight,MAX(0,w-32),44);
+    if(fabs(self.headerView.frame.size.height-headerHeight)>.5||fabs(self.headerView.frame.size.width-w)>.5){
+        self.headerView.frame=CGRectMake(0,0,w,headerHeight);self.tableView.tableHeaderView=self.headerView;
+    }
+    CGFloat textWidth=MAX(1,w-40),height=ceil([self.status sizeThatFits:CGSizeMake(textWidth,CGFLOAT_MAX)].height);
+    self.status.frame=CGRectMake(20,14,textWidth,height);CGFloat footerHeight=height+28;
+    if(fabs(self.footerView.frame.size.height-footerHeight)>.5||fabs(self.footerView.frame.size.width-w)>.5){
+        self.footerView.frame=CGRectMake(0,0,w,footerHeight);self.tableView.tableFooterView=self.footerView;
+    }
 }
 - (void)close {[self dismissViewControllerAnimated:YES completion:nil];}
+- (void)openSources:(UIBarButtonItem *)sender {if(self.sourcesRequested)self.sourcesRequested(sender);}
 - (void)updateSortControl {self.sortControl.selectedSegmentIndex=[self.sortMode isEqual:@"title"]?1:[self.sortMode isEqual:@"author"]?2:[self.sortMode isEqual:@"series"]?3:0;}
 - (void)setSortMode:(NSString *)mode {
     _sortMode=[@[@"recent",@"title",@"author",@"series"] containsObject:mode?:@""]?[mode copy]:@"recent";
     [self updateSortControl];[self updateRows];
 }
 - (void)sortChanged:(UISegmentedControl *)sender {self.sortMode=@[@"recent",@"title",@"author",@"series"][MAX(0,MIN(3,sender.selectedSegmentIndex))];if(self.sortModeChanged)self.sortModeChanged(self.sortMode);}
+- (void)updateSearchScopeVisibility {
+    self.scopeControl.hidden=!self.searchEditing&&self.search.text.length==0&&self.scopeControl.selectedSegmentIndex==0;
+    [self.view setNeedsLayout];
+}
+- (void)scopeChanged:(UISegmentedControl *)sender {[self searchBar:self.search selectedScopeButtonIndexDidChange:sender.selectedSegmentIndex];}
+- (void)searchBarTextDidBeginEditing:(UISearchBar *)bar {self.searchEditing=YES;[self updateSearchScopeVisibility];}
+- (void)searchBarTextDidEndEditing:(UISearchBar *)bar {self.searchEditing=NO;[self updateSearchScopeVisibility];}
 - (void)searchBar:(UISearchBar *)bar textDidChange:(NSString *)text {[self updateRows];}
-- (void)searchBar:(UISearchBar *)bar selectedScopeButtonIndexDidChange:(NSInteger)index {[self updateRows];}
+- (void)searchBar:(UISearchBar *)bar selectedScopeButtonIndexDidChange:(NSInteger)index {
+    self.scopeControl.selectedSegmentIndex=MAX(0,MIN(3,index));[self updateRows];
+}
 - (void)searchBarSearchButtonClicked:(UISearchBar *)bar {[bar resignFirstResponder];}
 - (void)updateRows {
-    NSArray *fields=@[@"",@"tags",@"languages",@"series"];
-    NSInteger index=self.search.selectedScopeButtonIndex;
-    self.visibleRows=RBCatalogSearch(self.records?:@[],self.sortMode,self.search.text, index>=0 && index<(NSInteger)fields.count?fields[index]:nil);
-    if(self.loading)self.status.text=@"Scanning changed books…";
-    else if(self.loadError)self.status.text=[NSString stringWithFormat:@"Library unavailable: %@",self.loadError.localizedDescription];
-    else if(!self.records.count)self.status.text=@"No local EPUBs in Downloads or Documents.";
-    else self.status.text=[NSString stringWithFormat:@"%lu of %lu books • Saved positions\nReading: section position; listening: source time when known",(unsigned long)self.visibleRows.count,(unsigned long)self.records.count];
-    [self.tableView reloadData];
+    [self updateSearchScopeVisibility];
+    NSArray *fields=@[@"",@"tags",@"languages",@"series"];NSInteger index=self.scopeControl.selectedSegmentIndex;
+    self.visibleRows=RBCatalogSearch(self.records?:@[],self.sortMode,self.search.text,index>=0&&index<(NSInteger)fields.count?fields[index]:nil);
+    if(self.loading)self.status.text=@"Updating library…";
+    else if(self.loadError)self.status.text=[NSString stringWithFormat:@"Could not refresh the library. %@\nPull down to try again.",self.loadError.localizedDescription];
+    else if(!self.records.count)self.status.text=@"No books yet\nAdd an EPUB from Sources, or copy it to Minstrel’s Documents.";
+    else if(!self.visibleRows.count)self.status.text=@"No matching books\nTry a different search or choose All.";
+    else if(self.visibleRows.count==self.records.count)self.status.text=[NSString stringWithFormat:@"%lu books",(unsigned long)self.records.count];
+    else self.status.text=[NSString stringWithFormat:@"%lu of %lu books",(unsigned long)self.visibleRows.count,(unsigned long)self.records.count];
+    [self.tableView reloadData];[self.view setNeedsLayout];
 }
 - (void)refreshCatalog {
     if(!self.loader)return;
     if(self.loading){self.refreshAgain=YES;return;}
-    self.loading=YES;self.loadError=nil;[self updateRows];
-    self.navigationItem.rightBarButtonItem.enabled=NO;
+    self.loading=YES;self.loadError=nil;[self updateRows];self.refreshItem.enabled=NO;
     __weak RBLibraryController *weakSelf=self;
     self.loader(^(NSArray *rows,NSDictionary *statistics,NSError *error){
         RBLibraryController *controller=weakSelf;if(!controller)return;
         controller.loading=NO;controller.loadError=error;controller.statistics=statistics;
         if(rows)controller.records=rows;
-        [controller.refreshControl endRefreshing];controller.navigationItem.rightBarButtonItem.enabled=YES;
-        [controller updateRows];
+        [controller.refreshControl endRefreshing];controller.refreshItem.enabled=YES;[controller updateRows];
         if(controller.refreshAgain){controller.refreshAgain=NO;[controller refreshCatalog];}
     });
 }
@@ -163,6 +209,8 @@
 - (UITableViewCell *)tableView:(UITableView *)table cellForRowAtIndexPath:(NSIndexPath *)indexPath {
     RBLibraryCell *cell=[table dequeueReusableCellWithIdentifier:@"book"];
     if(!cell)cell=[[RBLibraryCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:@"book"];
+    cell.bookTitle.font=[UIFont preferredFontForTextStyle:UIFontTextStyleHeadline];cell.author.font=[UIFont preferredFontForTextStyle:UIFontTextStyleSubheadline];
+    for(UILabel *label in @[cell.metadataLabel,cell.readingLabel,cell.listeningLabel])label.font=[UIFont preferredFontForTextStyle:UIFontTextStyleFootnote];
     [cell showBook:self.visibleRows[indexPath.row]];return cell;
 }
 - (void)tableView:(UITableView *)table didSelectRowAtIndexPath:(NSIndexPath *)indexPath {

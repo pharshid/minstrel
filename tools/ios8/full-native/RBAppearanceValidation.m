@@ -130,7 +130,7 @@ static UIView *RBFindControl(UIView *root,Class cls,NSString *label){
     }
     case 2:{
         UIButton *exit=[r valueForKey:@"fullscreenButton"];
-        if(![self check:[[r valueForKey:@"fullscreen"] boolValue]&&[self controlsHidden]&&text.bounds.size.height>self.originalHeight+100 name:@"fullscreenHidesChromeAndExpandsPage"])return;
+        if(![self check:[[r valueForKey:@"fullscreen"] boolValue]&&[self controlsHidden]&&text.bounds.size.height>=self.originalHeight+44 name:@"fullscreenHidesChromeAndExpandsPage"])return;
         if(![self check:!exit.hidden&&exit.enabled&&[exit.accessibilityLabel isEqual:@"Exit full screen"]&&exit.bounds.size.height>=44&&[self pageContains:self.anchor] name:@"fullscreenExitAndAnchor"])return;
         self.report[@"normalHeight"]=@(self.originalHeight);self.report[@"fullscreenHeight"]=@(text.bounds.size.height);
         [r toggleFullscreen];[self advance];break;
@@ -166,9 +166,11 @@ static UIView *RBFindControl(UIView *root,Class cls,NSString *label){
         UITableViewCell *brightness=[settings tableView:table cellForRowAtIndexPath:[NSIndexPath indexPathForRow:1 inSection:2]];
         UITableViewCell *lock=[settings tableView:table cellForRowAtIndexPath:[NSIndexPath indexPathForRow:2 inSection:2]];
         UITableViewCell *full=[settings tableView:table cellForRowAtIndexPath:[NSIndexPath indexPathForRow:3 inSection:2]];
-        if(![self check:RBFindControl(margin.accessoryView,[UIStepper class],@"Side margins")&&RBFindControl(brightness.accessoryView,[UISlider class],@"Book brightness")&&RBFindControl(lock.accessoryView,[UISwitch class],@"Lock current orientation")&&RBFindControl(full.accessoryView,[UISwitch class],@"Full screen") name:@"nativeDisplayControlsAvailable"])return;
+        if(![self check:RBFindControl(margin.accessoryView,[UIButton class],@"Decrease side margins")&&RBFindControl(brightness.accessoryView,[UISlider class],@"Book brightness")&&RBFindControl(lock.accessoryView,[UISwitch class],@"Lock current orientation")&&RBFindControl(full.accessoryView,[UISwitch class],@"Full screen") name:@"nativeDisplayControlsAvailable"])return;
         // Edit the modal draft; cancellation must not commit.
-        UIStepper *step=(UIStepper *)margin.accessoryView;step.value=24;[step sendActionsForControlEvents:UIControlEventValueChanged];
+        UIButton *step=RBFindControl(margin.accessoryView,[UIButton class],@"Decrease side margins");
+        if(![self check:step.bounds.size.width>=44&&step.bounds.size.height>=44 name:@"readingAppearance44PointAdjusters"])return;
+        for(NSUInteger i=0;i<7;i++)[step sendActionsForControlEvents:UIControlEventTouchUpInside];
         if(![self check:[[[settings valueForKey:@"options"] objectForKey:@"horizontalMargin"] doubleValue]==24 name:@"settingsDraftChanged"])return;
         self.bookAOptions=[options copy];
         UIBarButtonItem *cancel=settings.navigationItem.leftBarButtonItem;

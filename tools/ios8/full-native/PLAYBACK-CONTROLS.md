@@ -1,14 +1,19 @@
 # Native playback controls
 
+This guide describes the 0.25 controls. Earlier milestone records retain the
+labels and interaction behavior of the builds they tested.
+
 The playback strip exposes Play/Pause, skip back 15 seconds, skip forward
-30 seconds, playback speed, Resume reading, Resume listening, Follow, and a
+30 seconds, playback speed, Reading place, Resume audio, Follow pages, and a
 section-position slider. All times use seconds on the original narration
 timeline. Changing speed does not change the slider's duration or the meaning
 of a skip interval.
 
 On iPad widths, the strip uses two 44-point rows. At widths below 700 points,
-it uses three rows and shortens the visible resume labels to Read and Listen;
-their accessibility labels remain Resume reading and Resume listening.
+it uses three rows and shortens the visible position labels to Read and Listen.
+Their accessibility labels are Return to reading position and Resume listening.
+Follow pages: On/Off becomes Follow: On/Off in the compact layout; its
+accessibility label remains Follow pages with narration.
 Controls remain native UIKit views. The speed panel offers seven common
 speeds plus a stepper from 0.5× to 2× in 0.05× increments.
 
@@ -21,30 +26,39 @@ loading. The slider always describes the listening section, which may differ
 from the section currently displayed for reading.
 
 Pause remains available while narration is loading so the host can cancel
-pending autoplay during extraction or fallback. Skip, seek and Resume listening
+pending autoplay during extraction or fallback. Skip, seek and Resume audio
 remain unavailable until loading ends; playback speed remains adjustable.
 
-Resume reading returns to the manual reading anchor and stops following
-narration. Resume listening returns to the listening position and enables
-follow. Follow controls whether narration moves the displayed text. The
-reader host owns these positions and decides whether a listening session
-needs to be restored; the controls view does not own a second audio player.
+Reading place returns to the manual reading anchor and stops following
+narration without pausing or seeking active audio. Resume audio returns to
+the listening position, starts narration and enables following. Follow pages
+controls whether narration moves the ordinary book pages; changing it does
+not start or pause audio. Read-along captions disable this control while
+retaining its underlying setting. The reader host owns these positions and
+decides whether a listening session needs to be restored; the controls view
+does not own a second audio player.
 
-## Tap a narrated passage
+## Listen from a selected passage
+
+An ordinary page tap does not seek, start narration or open a duplicate text
+popup. It clears an existing selection when appropriate. Long press a word,
+then drag the selection handles to choose text. The selection menu offers
+Listen from here when the selected location maps to verified narrated text.
 
 Text hit testing uses Core Text glyph frames and source string indices. It
-does not choose the nearest paragraph from a margin tap. A mapped passage
-starts at the beginning of its SMIL cue; this is not word-level alignment
-within a cue. If timed ranges overlap, the narrowest containing range wins.
-If several cues reference the same range, a tap starts the first such cue.
-Untimed text, whitespace, image attachment characters, links and offscreen
-points do not become narration targets.
+does not choose the nearest paragraph from a margin touch. The explicit
+Listen from here action starts at the beginning of the mapped SMIL cue; this
+is not word-level alignment within a cue. If timed ranges overlap, the
+narrowest containing range wins. If several cues reference the same range,
+the action starts the first such cue. Untimed text, whitespace, image
+attachment characters, links and offscreen points do not become narration
+targets.
 
-The host gives native link buttons and the existing long-press selection and
-page-swipe recognizers priority over a single tap. It also checks the active
-page range so that text hidden by the page mask cannot receive narration
-taps. Narrated accessibility paragraphs can expose a Play narration from
-here custom action without making VoiceOver focus itself start playback.
+Native link buttons, long-press selection and page swipes retain their own
+behavior, and control touches are excluded from page gestures. Selection is
+bounded to the active page. Narrated accessibility paragraphs can expose a
+Play narration from here custom action without making VoiceOver focus itself
+start playback.
 
 ## Automated checks
 
@@ -56,6 +70,12 @@ behavior, accessibility adjustment methods, short-section bounds and cue
 mapping. An independent native text-view fixture checks actual glyph hit
 testing, a glyph's trailing edge, link rejection, whitespace, margins and
 offscreen points.
+
+Historical P0 diagnostic names such as `tap-text-starts-narration`,
+`tapStartsSelectedCue` and `tapEnablesFollowWithoutOverwritingReading` are
+retained in the reports. Those checks invoke `playFromTextIndex:` explicitly;
+they do not deliver an ordinary tap or establish its current behavior. Use
+the 0.25 physical interaction checks below for that acceptance.
 
 These are programmatic view and action checks. Their result must be kept
 separate from physical rotation, actual accessory events, and real VoiceOver
@@ -72,16 +92,16 @@ accessory or VoiceOver gesture check.
 | Check | Action | Required observation |
 | --- | --- | --- |
 | Physical rotation while paused | Rotate portrait → landscape → portrait with a visible anchor in the middle of a chapter. Repeat with large text. | The same semantic text remains on the page; controls remain reachable and unobscured. |
-| Physical rotation while playing | Repeat rotation at 0.5×, 1× and 2× with Follow on, then with Follow off. | Narration continues; the listening clock remains monotonic; Follow off preserves the manual reading view. |
+| Physical rotation while playing | Repeat rotation at 0.5×, 1× and 2× with Follow pages on, then with Follow pages off. | Narration continues; the listening clock remains monotonic; Follow pages off preserves the manual reading view. |
 | Rotation during interaction | Begin a seek drag or open the speed panel, then rotate. | No accidental seek, duplicate playback command, orphaned panel or misplaced touch target. |
 | Headphone play/pause | Use the accessory's actual button with the app foregrounded, backgrounded and screen locked. | One press produces one expected transition; returning to the app shows the correct state and clock. |
 | Headphone skip | Exercise each actual accessory gesture and identify the received command type. | Supported skip gestures move the requested source interval; unsupported track commands are not reported as passing skip tests. |
 | Route removal | Disconnect wired headphones or the active Bluetooth route during narration. | Playback pauses, the source position is retained, and explicit Play resumes from that position. |
-| VoiceOver transport | Navigate by swiping to every control; activate Play/Pause, both skips, speed, resume actions and Follow. | Spoken names, values and states are meaningful; each action occurs once and focus remains usable. |
+| VoiceOver transport | Navigate by swiping to every control; activate Play/Pause, both skips, speed, Reading place, Resume audio and Follow pages. | Spoken names, values and states are meaningful; each action occurs once and focus remains usable. |
 | VoiceOver seek | Focus the slider and swipe up/down; test both ends and a short section. | The spoken source time changes by 15 seconds or clamps at an endpoint, and the listening position matches it. |
 | VoiceOver passage action | Focus a narrated paragraph and choose Play narration from here in Actions. Repeat on an untimed paragraph and a link. | Narrated text starts the associated cue; untimed text has no false narration action; links retain their navigation behavior. |
-| VoiceOver reading modes | Read elsewhere while audio continues; use Resume reading, Resume listening and Follow. | Both anchors remain distinct and each command restores the position its label describes. |
-| Selection and gestures | Single tap a narrated glyph, tap a link, swipe pages, and long-press text. | Tap-to-play does not intercept link activation, page turns or native text selection. |
+| VoiceOver reading modes | Read elsewhere while audio continues; use Reading place, Resume audio and Follow pages. | Both anchors remain distinct and each command restores the position its label describes. |
+| Selection and gestures | Single tap a narrated glyph, tap a link, swipe pages, long press text, drag the handles and choose Listen from here on a timed passage. | Ordinary taps do not seek, start narration or open a duplicate popup. Explicit Listen from here starts the selected cue; links, page turns and native text selection remain usable. |
 
 The current remote-command layer registers play, pause, toggle, skip forward
 and skip backward. Track-navigation and continuous-seek commands are separate

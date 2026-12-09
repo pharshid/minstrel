@@ -3,7 +3,9 @@
 #import "RBAudioSessionCoordinator.h"
 #import "RBPlaybackControls.h"
 #import "RBABZController.h"
+#import "RBReaderStyle.h"
 #import <sys/stat.h>
+#import <math.h>
 
 static NSString *FileKey(NSString *path) {
     struct stat s;
@@ -17,6 +19,19 @@ static NSString *Title(NSArray *items,NSString *key) {
     }
     return nil;
 }
+@interface RBAudioPositionSlider : UISlider
+@property(nonatomic) NSTimeInterval duration;
+@end
+@implementation RBAudioPositionSlider
+- (void)moveBy:(double)seconds {
+    if(!self.enabled||!isfinite(self.duration)||self.duration<=0)return;
+    self.value=MAX(self.minimumValue,MIN(self.maximumValue,self.value+seconds/self.duration));
+    [self sendActionsForControlEvents:UIControlEventValueChanged];
+}
+- (void)accessibilityIncrement {[self moveBy:15];}
+- (void)accessibilityDecrement {[self moveBy:-15];}
+@end
+
 @interface RBAudiobooks () <AVAudioPlayerDelegate>
 @property(nonatomic,copy) NSString *path,*key,*author,*resumeKey,*loadedIdentity;
 @property(nonatomic,copy) BOOL (^validateSource)(void);
@@ -25,8 +40,11 @@ static NSString *Title(NSArray *items,NSString *key) {
 @property(nonatomic,strong) NSArray *rows;
 @property(nonatomic,strong) AVAudioPlayer *player;
 @property(nonatomic,strong) NSTimer *timer;
-@property(nonatomic,strong) UISlider *position;
-@property(nonatomic,strong) UILabel *timeLabel;
+@property(nonatomic,strong) RBAudioPositionSlider *position;
+@property(nonatomic,strong) UILabel *timeLabel,*playbackHint;
+@property(nonatomic,strong) UIView *playerHeader;
+@property(nonatomic,strong) UIButton *playButton,*backButton,*forwardButton,*rateButton;
+@property(nonatomic) NSUInteger activeChapter;
 @property(nonatomic) NSUInteger loadGeneration,saveTicks;
 @property(nonatomic) BOOL hadParent,departed;
 @end
@@ -39,31 +57,77 @@ static NSString *Title(NSArray *items,NSString *key) {
     void (^release)(void)=self.fileReleased;self.fileReleased=nil;self.validateSource=nil;if(release)release();
 }
 - (void)viewDidLoad {
-    [super viewDidLoad];
-    if(!self.title)self.title=self.path.lastPathComponent?:@"Audiobooks";
-    self.rows=@[];
+    [super viewDidLoad];RBStyleTableView(self.tableView);RBStyleNavigationController(self.navigationController);
+    self.tableView.rowHeight=MAX((CGFloat)72,[UIFont preferredFontForTextStyle:UIFontTextStyleBody].lineHeight*2+[UIFont preferredFontForTextStyle:UIFontTextStyleFootnote].lineHeight+20);
+    if(!self.title)self.title=self.path.lastPathComponent.stringByDeletingPathExtension?:@"Audiobooks";
+    self.rows=@[];self.activeChapter=NSNotFound;
+    [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(typeSizeChanged:) name:UIContentSizeCategoryDidChangeNotification object:nil];
     if(self.path){
-        UIView *header=[[UIView alloc] initWithFrame:CGRectMake(0,0,self.tableView.bounds.size.width,72)];
-        header.autoresizingMask=UIViewAutoresizingFlexibleWidth;
-        self.position=[[UISlider alloc] initWithFrame:CGRectMake(16,6,MAX(0,header.bounds.size.width-32),34)];
-        self.position.autoresizingMask=UIViewAutoresizingFlexibleWidth;
-        self.position.minimumValue=0;self.position.maximumValue=1;self.position.continuous=NO;
-        self.position.accessibilityLabel=@"Audiobook position";
+        self.playerHeader=[[UIView alloc] initWithFrame:CGRectMake(0,0,self.tableView.bounds.size.width,180)];
+        self.playerHeader.backgroundColor=[UIColor whiteColor];
+        self.position=[RBAudioPositionSlider new];self.position.minimumValue=0;self.position.maximumValue=1;self.position.continuous=NO;
+        self.position.tintColor=RBReaderAccent(nil);self.position.accessibilityLabel=@"Audiobook position";
+        self.position.accessibilityHint=@"Swipe up or down to move fifteen seconds";
         [self.position addTarget:self action:@selector(positionChanged:) forControlEvents:UIControlEventValueChanged];
-        self.timeLabel=[[UILabel alloc] initWithFrame:CGRectMake(16,42,MAX(0,header.bounds.size.width-32),20)];
-        self.timeLabel.autoresizingMask=UIViewAutoresizingFlexibleWidth;self.timeLabel.font=[UIFont systemFontOfSize:13];
-        self.timeLabel.textAlignment=NSTextAlignmentCenter;
-        [header addSubview:self.position];[header addSubview:self.timeLabel];self.tableView.tableHeaderView=header;
+        self.timeLabel=[UILabel new];self.timeLabel.font=[UIFont preferredFontForTextStyle:UIFontTextStyleFootnote];
+        self.timeLabel.textAlignment=NSTextAlignmentCenter;self.timeLabel.textColor=RBReaderSecondary(nil);self.timeLabel.isAccessibilityElement=NO;
+        self.playbackHint=[UILabel new];self.playbackHint.font=[UIFont preferredFontForTextStyle:UIFontTextStyleFootnote];
+        self.playbackHint.textColor=RBReaderSecondary(nil);self.playbackHint.textAlignment=NSTextAlignmentCenter;self.playbackHint.numberOfLines=0;
+        self.playbackHint.text=@"Keep this screen open to listen.";
+        self.backButton=[UIButton buttonWithType:UIButtonTypeSystem];RBStyleActionButton(self.backButton,@"skip-back",nil,@"Back fifteen seconds");
+        self.playButton=[UIButton buttonWithType:UIButtonTypeSystem];RBStyleActionButton(self.playButton,@"play",nil,@"Play audiobook");
+        self.forwardButton=[UIButton buttonWithType:UIButtonTypeSystem];RBStyleActionButton(self.forwardButton,@"skip-forward",nil,@"Forward thirty seconds");
+        self.rateButton=[UIButton buttonWithType:UIButtonTypeSystem];RBStyleActionButton(self.rateButton,nil,@"1×",@"Playback speed");
+        self.playButton.backgroundColor=RBReaderAccent(nil);self.playButton.tintColor=[UIColor whiteColor];self.playButton.layer.cornerRadius=28;
+        [self.backButton addTarget:self action:@selector(skipBack) forControlEvents:UIControlEventTouchUpInside];
+        [self.playButton addTarget:self action:@selector(togglePlayback) forControlEvents:UIControlEventTouchUpInside];
+        [self.forwardButton addTarget:self action:@selector(skipForward) forControlEvents:UIControlEventTouchUpInside];
+        [self.rateButton addTarget:self action:@selector(chooseRate) forControlEvents:UIControlEventTouchUpInside];
+        for(UIView *view in @[self.position,self.timeLabel,self.backButton,self.playButton,self.forwardButton,self.rateButton,self.playbackHint])[self.playerHeader addSubview:view];
+        self.tableView.tableHeaderView=self.playerHeader;
         NSNotificationCenter *center=[NSNotificationCenter defaultCenter];
         for(NSString *event in @[UIApplicationWillResignActiveNotification,AVAudioSessionInterruptionNotification,AVAudioSessionRouteChangeNotification,AVAudioSessionMediaServicesWereResetNotification])
             [center addObserver:self selector:@selector(audioEvent:) name:event object:nil];
+    }else{
+        self.navigationItem.rightBarButtonItem=[[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemRefresh target:self action:@selector(loadAudio)];
+        self.navigationItem.rightBarButtonItem.accessibilityLabel=@"Refresh audiobooks";
+        self.refreshControl=[UIRefreshControl new];[self.refreshControl addTarget:self action:@selector(loadAudio) forControlEvents:UIControlEventValueChanged];
     }
     [self loadAudio];
 }
+- (void)viewDidLayoutSubviews {
+    [super viewDidLayoutSubviews];if(!self.playerHeader)return;
+    CGFloat width=self.tableView.bounds.size.width,content=MAX(0,width-32);
+    CGFloat timeHeight=ceil(self.timeLabel.font.lineHeight),hintHeight=ceil([self.playbackHint sizeThatFits:CGSizeMake(content,CGFLOAT_MAX)].height);
+    self.position.frame=CGRectMake(16,6,content,44);self.timeLabel.frame=CGRectMake(16,50,content,timeHeight);
+    CGFloat rowWidth=MIN((CGFloat)360,content),gap=MAX(0,(rowWidth-240)/3),left=(width-rowWidth)/2,y=58+timeHeight;
+    self.backButton.frame=CGRectMake(left,y,56,56);left+=56+gap;
+    self.playButton.frame=CGRectMake(left,y,56,56);left+=56+gap;
+    self.forwardButton.frame=CGRectMake(left,y,56,56);left+=56+gap;
+    self.rateButton.frame=CGRectMake(left,y,72,56);
+    self.playbackHint.frame=CGRectMake(16,y+64,content,hintHeight);
+    CGFloat height=CGRectGetMaxY(self.playbackHint.frame)+16;
+    if(fabs(self.playerHeader.bounds.size.width-width)>.5||fabs(self.playerHeader.bounds.size.height-height)>.5){
+        self.playerHeader.frame=CGRectMake(0,0,width,height);self.tableView.tableHeaderView=self.playerHeader;
+    }
+}
+- (void)typeSizeChanged:(NSNotification *)note {
+    self.tableView.rowHeight=MAX((CGFloat)72,[UIFont preferredFontForTextStyle:UIFontTextStyleBody].lineHeight*2+[UIFont preferredFontForTextStyle:UIFontTextStyleFootnote].lineHeight+20);
+    self.timeLabel.font=[UIFont preferredFontForTextStyle:UIFontTextStyleFootnote];self.playbackHint.font=self.timeLabel.font;
+    self.rateButton.titleLabel.font=[UIFont preferredFontForTextStyle:UIFontTextStyleBody];self.rateButton.titleLabel.adjustsFontSizeToFitWidth=YES;
+    if([self.tableView.backgroundView isKindOfClass:[UILabel class]])((UILabel *)self.tableView.backgroundView).font=[UIFont preferredFontForTextStyle:UIFontTextStyleBody];
+    [self.tableView reloadData];[self.view setNeedsLayout];
+}
+- (void)togglePlayback {[self performPlaybackAction:0];}
+- (void)skipBack {[self performPlaybackAction:1];}
+- (void)skipForward {[self performPlaybackAction:2];}
+- (void)chooseRate {[self performPlaybackAction:3];}
 - (void)loadAudio {
     NSUInteger generation=++self.loadGeneration;self.pendingLoads++;
+    self.navigationItem.rightBarButtonItem.enabled=NO;
     BOOL (^validate)(void)=[self.validateSource copy];
-    self.navigationItem.prompt=@"Loading…";self.position.enabled=NO;
+    self.navigationItem.prompt=self.path?@"Loading audiobook…":@"Updating audiobooks…";self.position.enabled=NO;
+    if(self.path)for(UIButton *button in @[self.playButton,self.backButton,self.forwardButton,self.rateButton])button.enabled=NO;
     NSString *path=self.path;
     NSMutableArray *roots=[NSMutableArray arrayWithObject:@"/var/mobile/Media/Downloads"];
     NSString *documents=NSSearchPathForDirectoriesInDomains(NSDocumentDirectory,NSUserDomainMask,YES).firstObject;
@@ -115,7 +179,12 @@ static NSString *Title(NSArray *items,NSString *key) {
             player.rate=RBClampedPlaybackRate(rateKey&&[settings objectForKey:rateKey]?[settings doubleForKey:rateKey]:1);
             player.currentTime=RBAudiobookPosition(storageKey?[settings doubleForKey:storageKey]:0,player.duration,1);
             s.title=title?:s.title;
-            s.navigationItem.prompt=path?(player?author:@"Unable to read audio"):(rows.count?@"Local M4B, MP3 and ABZ • Up to 500 files":@"Add M4B, MP3 or ABZ files to Downloads or Documents");
+            s.navigationItem.prompt=path?(player?author:@"Unable to open this audiobook"):(rows.count?[NSString stringWithFormat:@"%lu audiobooks",(unsigned long)rows.count]:nil);
+            [s.refreshControl endRefreshing];s.navigationItem.rightBarButtonItem.enabled=YES;
+            NSString *emptyMessage=path?(player?(rows.count?nil:@"No chapter markers\nUse the timeline to choose a position."):@"This audio file could not be opened.\nReturn to Audiobooks and choose another file."):(rows.count?nil:@"No audiobooks yet\nAdd MP3, M4B or ABZ files to Documents or Downloads, then refresh.");
+            UILabel *empty=[UILabel new];empty.text=emptyMessage;empty.font=[UIFont preferredFontForTextStyle:UIFontTextStyleBody];
+            empty.textColor=RBReaderSecondary(nil);empty.numberOfLines=0;empty.textAlignment=NSTextAlignmentCenter;
+            s.tableView.backgroundView=emptyMessage?empty:nil;
             [s updatePosition];[s.tableView reloadData];
         });
     });
@@ -139,10 +208,20 @@ static NSString *Title(NSArray *items,NSString *key) {
     }
 }
 - (void)updatePosition {
-    self.position.enabled=self.player!=nil;
+    self.position.enabled=self.player!=nil;self.position.duration=self.player.duration;
     if(!self.position.tracking)self.position.value=RBAudiobookFraction(self.player.currentTime,self.player.duration);
     NSString *value=self.player?[NSString stringWithFormat:@"%@ / %@",RBPlaybackTimeLabel(self.player.currentTime),RBPlaybackTimeLabel(self.player.duration)]:@"";
     self.timeLabel.text=value;self.position.accessibilityValue=value;
+    if(self.path&&self.playButton){
+        for(UIButton *button in @[self.playButton,self.backButton,self.forwardButton,self.rateButton])button.enabled=self.player!=nil;
+        [self.playButton setImage:RBReaderIcon(self.player.playing?@"pause":@"play",24) forState:UIControlStateNormal];
+        self.playButton.accessibilityLabel=self.player.playing?@"Pause audiobook":@"Play audiobook";
+        [self.rateButton setTitle:RBPlaybackRateLabel(self.player?self.player.rate:1) forState:UIControlStateNormal];
+        self.rateButton.accessibilityValue=RBPlaybackRateLabel(self.player?self.player.rate:1);
+    }
+    NSUInteger active=NSNotFound;
+    if(self.player)for(NSUInteger i=0;i<self.rows.count;i++){if([self.rows[i][@"time"] doubleValue]<=self.player.currentTime)active=i;else break;}
+    if(active!=self.activeChapter){self.activeChapter=active;[self.tableView reloadData];}
 }
 - (void)positionChanged:(UISlider *)slider {
     if(!self.player)return;
@@ -162,7 +241,10 @@ static NSString *Title(NSArray *items,NSString *key) {
     [super didMoveToParentViewController:parent];
     if(parent)self.hadParent=YES;else if(self.hadParent)[self finishBrowsing];
 }
-- (void)viewWillDisappear:(BOOL)animated {[super viewWillDisappear:animated];[self pause];}
+- (void)viewWillDisappear:(BOOL)animated {
+    [super viewWillDisappear:animated];
+    if(self.isMovingFromParentViewController||self.isBeingDismissed||self.navigationController.isBeingDismissed)[self pause];
+}
 - (void)viewDidDisappear:(BOOL)animated {
     [super viewDidDisappear:animated];
     if(self.isBeingDismissed||self.navigationController.isBeingDismissed)[self finishBrowsing];
@@ -182,26 +264,28 @@ static NSString *Title(NSArray *items,NSString *key) {
     if(player!=self.player)return;
     [self pause];self.navigationItem.prompt=@"Unable to decode audio";
 }
-- (NSInteger)tableView:(UITableView *)table numberOfRowsInSection:(NSInteger)section {
-    return self.path?(self.player?4+self.rows.count:0):self.rows.count;
-}
+- (NSInteger)tableView:(UITableView *)table numberOfRowsInSection:(NSInteger)section {return self.path?(self.player?self.rows.count:0):self.rows.count;}
+- (NSString *)tableView:(UITableView *)table titleForHeaderInSection:(NSInteger)section {return self.path&&self.player&&self.rows.count?@"Chapters":nil;}
 - (UITableViewCell *)tableView:(UITableView *)table cellForRowAtIndexPath:(NSIndexPath *)index {
     UITableViewCell *cell=[table dequeueReusableCellWithIdentifier:@"audio"]?:[[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:@"audio"];
-    NSInteger i=index.row;
-    cell.detailTextLabel.text=nil;cell.accessoryType=UITableViewCellAccessoryNone;
+    NSInteger i=index.row;RBStyleCell(cell);cell.textLabel.numberOfLines=2;
+    cell.detailTextLabel.text=nil;cell.accessoryType=UITableViewCellAccessoryNone;cell.imageView.image=nil;
     if(!self.path){
-        NSString *file=self.rows[i];cell.textLabel.text=file.lastPathComponent;cell.detailTextLabel.text=file.stringByDeletingLastPathComponent.lastPathComponent;cell.accessoryType=UITableViewCellAccessoryDisclosureIndicator;
-    }else if(i==0){
-        cell.textLabel.text=self.player.playing?@"Pause":@"Play";
-        cell.detailTextLabel.text=[NSString stringWithFormat:@"%@ / %@",RBPlaybackTimeLabel(self.player.currentTime),RBPlaybackTimeLabel(self.player.duration)];
-    }else if(i<4)cell.textLabel.text=@[@"Back 15 seconds",@"Forward 15 seconds",RBPlaybackRateLabel(self.player.rate)][i-1];
-    else {cell.textLabel.text=self.rows[i-4][@"name"];cell.detailTextLabel.text=RBPlaybackTimeLabel([self.rows[i-4][@"time"] doubleValue]);}
+        NSString *file=self.rows[i];cell.textLabel.text=file.lastPathComponent.stringByDeletingPathExtension;
+        cell.detailTextLabel.text=[NSString stringWithFormat:@"%@ · %@",file.pathExtension.uppercaseString,file.stringByDeletingLastPathComponent.lastPathComponent];
+        cell.accessoryType=UITableViewCellAccessoryDisclosureIndicator;cell.imageView.image=RBReaderIcon(@"headphones",24);
+        cell.accessibilityHint=@"Opens the audiobook";
+    }else{
+        cell.textLabel.text=self.rows[i][@"name"];cell.detailTextLabel.text=RBPlaybackTimeLabel([self.rows[i][@"time"] doubleValue]);
+        cell.accessoryType=(NSUInteger)i==self.activeChapter?UITableViewCellAccessoryCheckmark:UITableViewCellAccessoryNone;
+        cell.accessibilityHint=@"Moves to this chapter without changing whether audio is playing";
+    }
     return cell;
 }
 - (void)tick:(NSTimer *)timer {
     if(++self.saveTicks%5==0)[self save];
     [self updatePosition];
-    if(self.player)[self.tableView reloadRowsAtIndexPaths:@[[NSIndexPath indexPathForRow:0 inSection:0]] withRowAnimation:UITableViewRowAnimationNone];
+
 }
 - (void)tableView:(UITableView *)table didSelectRowAtIndexPath:(NSIndexPath *)index {
     [table deselectRowAtIndexPath:index animated:YES];
@@ -213,6 +297,9 @@ static NSString *Title(NSArray *items,NSString *key) {
             [[RBAudiobooks alloc] initWithFilePath:file resumeKey:nil validateSource:nil released:nil];
         [self.navigationController pushViewController:book animated:YES];return;
     }
+    if(i>=0&&i<(NSInteger)self.rows.count)[self performPlaybackAction:i+4];
+}
+- (void)performPlaybackAction:(NSInteger)i {
     if(!self.player||self.departed||i<0||i>=4+(NSInteger)self.rows.count)return;
     if(i==0){
         if(self.player.playing){[self pause];return;}
@@ -230,14 +317,14 @@ static NSString *Title(NSArray *items,NSString *key) {
         __weak RBAudiobooks *weakSelf=self;
         RBPlaybackRateController *rates=[[RBPlaybackRateController alloc] initWithRate:self.player.rate changed:^(double rate){
             RBAudiobooks *s=weakSelf;if(!s||s.departed)return;
-            s.player.rate=RBClampedPlaybackRate(rate);[s save];[s.tableView reloadData];
+            s.player.rate=RBClampedPlaybackRate(rate);[s save];[s updatePosition];[s.tableView reloadData];
         }];
-        UINavigationController *nav=[[UINavigationController alloc] initWithRootViewController:rates];nav.modalPresentationStyle=UIModalPresentationFormSheet;
+        UINavigationController *nav=[[UINavigationController alloc] initWithRootViewController:rates];nav.modalPresentationStyle=UIModalPresentationFormSheet;RBStyleNavigationController(nav);
         [self presentViewController:nav animated:YES completion:nil];
     }else{
-        double t=i<3?self.player.currentTime+(i==1?-15:15):[self.rows[i-4][@"time"] doubleValue];
+        double t=i<3?self.player.currentTime+(i==1?-15:30):[self.rows[i-4][@"time"] doubleValue];
         self.player.currentTime=RBAudiobookPosition(t,self.player.duration,0);[self save];
     }
-    [self updatePosition];[table reloadData];
+    [self updatePosition];[self.tableView reloadData];
 }
 @end

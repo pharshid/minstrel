@@ -20,7 +20,7 @@ static NSString *const TestFormat=@"fdc4bc7c-52b9-47d1-ba14-282e46d69b5f";
 - (BOOL)storytellerReaderReady;
 - (void)beginManualReading;
 - (void)navigateToChapter:(NSInteger)index fragment:(NSString *)fragment;
-- (void)showContents;
+- (void)showMore;
 - (BOOL)savePosition;
 @end
 @interface RBStorytellerReaderController (RBSTLiveReaderEntry)
@@ -151,11 +151,11 @@ static BOOL HasAction(RBStorytellerReaderController *sync,NSString *action){
     }
     case 2:{
         if(![r storytellerReaderReady]||![[r valueForKey:@"chapterPath"] isEqual:NoteChapter]||r.presentedViewController)return;
-        [r showContents];[self advance:@"Opening the real Contents menu."];break;
+        [r showMore];[self advance:@"Opening the reader's More menu."];break;
     }
     case 3:{
         UINavigationController *nav=Modal(r);if(!nav)return;
-        if(![self check:Select((UITableViewController *)nav.topViewController,@"storyteller",@YES,@"filtered") name:@"liveReaderContentsSelection"])return;
+        if(![self check:Select((UITableViewController *)nav.topViewController,@"storyteller",@YES,@"filtered") name:@"liveReaderMoreSelection"])return;
         [self advance:@"Opening authenticated Storyteller Sync."];break;
     }
     case 4:{
@@ -184,12 +184,12 @@ static BOOL HasAction(RBStorytellerReaderController *sync,NSString *action){
     }
     case 7:{
         if(![r storytellerReaderReady]||![[r valueForKey:@"chapterPath"] isEqual:NoteChapter]||r.presentedViewController)return;
-        [r showContents];[self advance:@"Reopening Contents for a second live pull."];break;
+        [r showMore];[self advance:@"Reopening More for a second live pull."];break;
     }
     case 8:{
         UINavigationController *nav=Modal(r);if(!nav)return;
         if(!Select((UITableViewController *)nav.topViewController,@"storyteller",@YES,@"filtered")){
-            [self finish:NO message:@"Could not reopen the Storyteller Contents entry."];return;
+            [self finish:NO message:@"Could not reopen the Storyteller entry in More."];return;
         }
         [self advance:@"Preparing the listening-only application."];break;
     }
@@ -212,12 +212,12 @@ static BOOL HasAction(RBStorytellerReaderController *sync,NSString *action){
             [[r valueForKey:@"chapterPath"] isEqual:NoteChapter]&&[anchor[@"chapter"] isEqual:TestChapter]&&
             [anchor[@"fragment"] isEqual:@"spoken"]&&[anchor[@"cue"] isEqual:@0]&&[anchor[@"offset"] isEqual:@0]&&
             !positions.followsPlayback&&[self stored:positions] name:@"liveReaderListeningOnlyCommitNoAutoplay"])return;
-        [r showContents];[self advance:@"Opening the publication preview."];break;
+        [r showMore];[self advance:@"Opening the publication preview."];break;
     }
     case 12:{
         UINavigationController *nav=Modal(r);if(!nav)return;
         if(!Select((UITableViewController *)nav.topViewController,@"storyteller",@YES,@"filtered")){
-            [self finish:NO message:@"Could not reopen the Storyteller Contents entry."];return;
+            [self finish:NO message:@"Could not reopen the Storyteller entry in More."];return;
         }
         [self advance:@"Selecting the saved listening sentence."];break;
     }

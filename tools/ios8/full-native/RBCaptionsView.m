@@ -1,0 +1,185 @@
+#import "RBCaptionsView.h"
+#import "RBReadingUI.h"
+#import "RBReaderStyle.h"
+#import <math.h>
+
+@interface RBCaptionsView ()
+@property(nonatomic,readwrite,strong) UITextView *textView;
+@property(nonatomic,readwrite,copy) NSString *captionText;
+@property(nonatomic,readwrite,copy) NSString *cueIdentifier;
+@property(nonatomic,readwrite,copy) NSString *chapterTitle;
+@property(nonatomic,readwrite) BOOL displayingMessage;
+@property(nonatomic,strong) UILabel *chapterLabel;
+@property(nonatomic,copy) NSDictionary *readingOptions;
+@property(nonatomic,copy) NSString *message;
+@end
+
+@implementation RBCaptionsView
+- (instancetype)initWithFrame:(CGRect)frame {
+    if((self=[super initWithFrame:frame])){
+        self.clipsToBounds=YES;
+        self.isAccessibilityElement=NO;
+        _captionText=@"";_cueIdentifier=@"";_chapterTitle=@"";_message=@"";
+        _readingOptions=RBValidatedReadingOptions(@{});
+        _chapterLabel=[UILabel new];
+        _chapterLabel.numberOfLines=2;
+        _chapterLabel.textAlignment=NSTextAlignmentNatural;
+        _chapterLabel.lineBreakMode=NSLineBreakByTruncatingTail;
+        _chapterLabel.accessibilityTraits=UIAccessibilityTraitHeader;
+        [self addSubview:_chapterLabel];
+        _textView=[[UITextView alloc] initWithFrame:CGRectZero];
+        _textView.editable=NO;_textView.selectable=YES;
+        _textView.scrollEnabled=YES;_textView.alwaysBounceVertical=NO;
+        _textView.dataDetectorTypes=UIDataDetectorTypeNone;
+        _textView.textContainer.lineFragmentPadding=0;
+        // A caption is one bounded fragment. Contiguous TextKit layout avoids
+        // iOS 8 estimating its scroll height from a distant visible range.
+        _textView.layoutManager.allowsNonContiguousLayout=NO;
+        _textView.textContainerInset=UIEdgeInsetsMake(0,0,16,0);
+        _textView.accessibilityLabel=@"Read-along text";
+        _textView.accessibilityHint=@"Pause narration to select, copy or define text.";
+        [self addSubview:_textView];
+        self.accessibilityElements=@[_chapterLabel,_textView];
+        [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(contentSizeChanged:) name:UIContentSizeCategoryDidChangeNotification object:nil];
+        [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(contentSizeChanged:) name:UIAccessibilityBoldTextStatusDidChangeNotification object:nil];
+        [self updateAppearance];
+    }
+    return self;
+}
+- (void)dealloc {[[NSNotificationCenter defaultCenter] removeObserver:self];}
+- (void)setHidden:(BOOL)hidden {
+    if(hidden&&!self.hidden){
+        [self.textView resignFirstResponder];
+        self.textView.selectedRange=NSMakeRange(0,0);
+    }
+    [super setHidden:hidden];
+}
+- (void)contentSizeChanged:(NSNotification *)notification {
+    [self updateAppearance];
+    [self setNeedsLayout];
+}
+- (UIFont *)captionFont {
+    // Keep the book's family and size choice, with a larger minimum for this
+    // focused view. On iOS 8, Dynamic Type requires observing its notification.
+    CGFloat preferred=[UIFont preferredFontForTextStyle:UIFontTextStyleBody].pointSize;
+    CGFloat pointSize=MAX(26,[self.readingOptions[@"fontSize"] doubleValue])+MAX(0,preferred-17);
+    UIFont *font=[UIFont fontWithName:self.readingOptions[@"fontFamily"] size:pointSize]?:[UIFont systemFontOfSize:pointSize];
+    if(UIAccessibilityIsBoldTextEnabled()){
+        UIFontDescriptor *descriptor=[font.fontDescriptor fontDescriptorWithSymbolicTraits:(font.fontDescriptor.symbolicTraits|UIFontDescriptorTraitBold)];
+        if(descriptor)font=[UIFont fontWithDescriptor:descriptor size:pointSize];
+    }
+    return font;
+}
+- (void)updateAppearance {
+    self.backgroundColor=RBReadingBackground(self.readingOptions);
+    self.textView.backgroundColor=self.backgroundColor;
+    self.textView.tintColor=RBReaderAccent(self.readingOptions);
+    self.textView.indicatorStyle=[self.readingOptions[@"theme"] isEqual:@"night"]?UIScrollViewIndicatorStyleWhite:UIScrollViewIndicatorStyleBlack;
+    self.chapterLabel.font=[UIFont preferredFontForTextStyle:UIFontTextStyleSubheadline];
+    self.chapterLabel.textColor=RBReaderSecondary(self.readingOptions);
+    self.textView.textColor=self.displayingMessage?RBReaderSecondary(self.readingOptions):RBReadingForeground(self.readingOptions);
+    NSString *displayText=self.displayingMessage?self.message:self.captionText;
+    UIFont *font=self.displayingMessage?[UIFont preferredFontForTextStyle:UIFontTextStyleBody]:[self captionFont];
+    NSMutableParagraphStyle *paragraph=[NSMutableParagraphStyle new];
+    paragraph.alignment=NSTextAlignmentNatural;
+    paragraph.baseWritingDirection=NSWritingDirectionNatural;
+    paragraph.lineHeightMultiple=MAX(1.15,[self.readingOptions[@"lineHeightMultiple"] doubleValue]);
+    paragraph.paragraphSpacing=font.pointSize*.55;
+    // Preserve a valid native selection across a theme/type change. Plain
+    // caption spelling is never rewritten or derived from display glyphs.
+    NSRange selected=self.textView.selectedRange;
+    CGPoint offset=self.textView.contentOffset;
+    self.textView.attributedText=[[NSAttributedString alloc] initWithString:displayText?:@"" attributes:@{NSFontAttributeName:font,NSForegroundColorAttributeName:self.textView.textColor,NSParagraphStyleAttributeName:paragraph}];
+    if(selected.location<=displayText.length&&selected.length<=displayText.length-selected.location)self.textView.selectedRange=selected;
+    self.textView.contentOffset=offset;
+}
+- (void)applyReadingOptions:(NSDictionary *)options {
+    NSDictionary *validated=RBValidatedReadingOptions(options);
+    if([self.readingOptions isEqualToDictionary:validated])return;
+    self.readingOptions=validated;
+    [self updateAppearance];
+    [self setNeedsLayout];
+}
+- (BOOL)updateChapterTitle:(NSString *)title {
+    NSString *safeTitle=[title isKindOfClass:[NSString class]]?title:@"";
+    if([self.chapterTitle isEqualToString:safeTitle])return NO;
+    self.chapterTitle=safeTitle;
+    self.chapterLabel.text=safeTitle;
+    self.chapterLabel.accessibilityLabel=safeTitle;
+    self.chapterLabel.hidden=!safeTitle.length;
+    [self setNeedsLayout];
+    return YES;
+}
+- (BOOL)showText:(NSString *)text cueIdentifier:(NSString *)identifier chapterTitle:(NSString *)title {
+    if(![text isKindOfClass:[NSString class]]||[text rangeOfCharacterFromSet:[[NSCharacterSet whitespaceAndNewlineCharacterSet] invertedSet]].location==NSNotFound)
+        return [self showMessage:@"Read-along text is unavailable for this passage." chapterTitle:title];
+    BOOL titleChanged=[self updateChapterTitle:title];
+    NSString *safeIdentifier=[identifier isKindOfClass:[NSString class]]?identifier:@"";
+    if(!self.displayingMessage&&[self.cueIdentifier isEqualToString:safeIdentifier]&&[self.captionText isEqualToString:text])return titleChanged;
+    [self.textView resignFirstResponder];
+    self.captionText=text;self.cueIdentifier=safeIdentifier;self.message=@"";self.displayingMessage=NO;
+    self.textView.selectable=YES;
+    self.textView.accessibilityLabel=@"Read-along text";
+    self.textView.accessibilityHint=@"Pause narration to select, copy or define text.";
+    self.textView.selectedRange=NSMakeRange(0,0);
+    [self updateAppearance];
+    [self.textView setContentOffset:CGPointZero animated:NO];
+    [self setNeedsLayout];
+    // No VoiceOver announcement or animation: prerecorded narration already
+    // occupies the audio channel. Users can inspect the native text themselves.
+    return YES;
+}
+- (BOOL)showMessage:(NSString *)message chapterTitle:(NSString *)title {
+    BOOL titleChanged=[self updateChapterTitle:title];
+    NSString *safeMessage=[message isKindOfClass:[NSString class]]?message:@"Read-along text is unavailable for this passage.";
+    if(self.displayingMessage&&[self.message isEqualToString:safeMessage])return titleChanged;
+    [self.textView resignFirstResponder];
+    self.captionText=@"";self.cueIdentifier=@"";self.message=safeMessage;self.displayingMessage=YES;
+    self.textView.selectable=NO;
+    self.textView.accessibilityLabel=@"Read-along status";
+    self.textView.accessibilityHint=nil;
+    self.textView.selectedRange=NSMakeRange(0,0);
+    [self updateAppearance];
+    [self.textView setContentOffset:CGPointZero animated:NO];
+    [self setNeedsLayout];
+    return YES;
+}
+- (void)clear {
+    [self.textView resignFirstResponder];
+    self.captionText=@"";self.cueIdentifier=@"";self.message=@"";self.displayingMessage=NO;
+    self.textView.attributedText=nil;
+    self.textView.selectedRange=NSMakeRange(0,0);
+    self.textView.contentOffset=CGPointZero;
+    [self updateChapterTitle:@""];
+}
+- (void)layoutSubviews {
+    [super layoutSubviews];
+    CGFloat width=MAX(0,self.bounds.size.width),height=MAX(0,self.bounds.size.height);
+    CGFloat inset=width<500?20:36;
+    CGFloat textWidth=MAX(0,MIN(700,width-2*inset));
+    CGFloat x=floor((width-textWidth)/2);
+    CGFloat top=height<240?8:20;
+    CGSize titleSize=[self.chapterLabel sizeThatFits:CGSizeMake(textWidth,CGFLOAT_MAX)];
+    CGFloat titleHeight=self.chapterTitle.length?MIN(ceil(titleSize.height),ceil(self.chapterLabel.font.lineHeight*2)):0;
+    self.chapterLabel.frame=CGRectMake(x,top,textWidth,MIN(titleHeight,MAX(0,height-top)));
+    CGFloat textY=MIN(height,top+titleHeight+(titleHeight?16:0));
+    self.textView.frame=CGRectMake(x,textY,textWidth,MAX(0,height-textY));
+    // A smaller font or wider viewport can make the old offset exceed the
+    // new content height. Keep the end reachable instead of leaving a blank
+    // overscrolled view; native drags/deceleration retain their own behavior.
+    [self.textView layoutIfNeeded];
+    if(textWidth>0){
+        // layoutIfNeeded alone does not force pending text layout on iOS 8.
+        // Resolve glyph/line geometry before reading the native scroll size.
+        [self.textView.layoutManager ensureLayoutForTextContainer:self.textView.textContainer];
+        [self.textView setNeedsLayout];[self.textView layoutIfNeeded];
+    }
+    if(!self.textView.dragging&&!self.textView.decelerating){
+        CGPoint offset=self.textView.contentOffset;
+        CGFloat minimum=-self.textView.contentInset.top;
+        CGFloat maximum=MAX(minimum,self.textView.contentSize.height+self.textView.contentInset.bottom-self.textView.bounds.size.height);
+        CGFloat y=MAX(minimum,MIN(maximum,offset.y));
+        if(fabs(y-offset.y)>.01)[self.textView setContentOffset:CGPointMake(offset.x,y) animated:NO];
+    }
+}
+@end

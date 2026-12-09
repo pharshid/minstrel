@@ -1,0 +1,116 @@
+# Minstrel Text 0.25 source package
+
+This guide covers the standalone native reader, version **0.25**, build **25**, targeting ARMv7 iPad hardware and iOS 8.0 or later. The validation target is iPad mini 1 (iPad2,6) on iOS 8.4.1. Build and acceptance evidence are separate: see [VERIFICATION.md](VERIFICATION.md) and [MILESTONE-0.25.md](MILESTONE-0.25.md) for candidate-specific results and remaining checks. This is a development build workflow; it makes no App Store distribution claim.
+
+Source archives must be exported from the final committed Git tree. Record that commit and the resulting archive checksum with the export; this guide does not assign either value. Preserve the repository-relative paths below. The builder locates the repository root relative to `tools/ios8/full-native/build.py`, so moving only that directory to the archive root breaks its dependencies.
+
+## Source archive manifest
+
+Include the following paths, using an explicit file allowlist:
+
+| Path | Included files |
+| --- | --- |
+| `tools/ios8/full-native/` | All `.c`, `.h`, `.m`, `.py`, `.md` and `.opf` files, including this guide, application and validation sources, fixture generators, host tests, and both experiment source directories. |
+| `tools/ios8/native/` | `RBArchiveService.h`, `RBArchiveService.m`. |
+| `cordova/src_plugins/readbeyond-plugin-unzipper/src/ios/MiniZip/` | `crypt.h`, `ioapi.c`, `ioapi.h`, `unzip.c`, `unzip.h`, `zip.c`, `zip.h`, with their source notices intact. |
+| `tools/opds/` | `README.md`, `catalog.py`, `test_catalog.py`, `fixtures/feed.json`, `fixtures/feed.xml`. Both fixtures are required by the standard host runner. |
+| `graphics/icon/ios/` | The six original Minstrel PNGs listed below, without image conversion. |
+| Repository root | `LICENSE`. The builder packages it as `Minstrel-LICENSE.txt`. |
+
+Exclude `__pycache__`, bytecode, object files, executables, IPA packages, build directories, raw device reports, device backups, account/session data and private publication/audio files. Do not include `tests/evidence/` recursively. The release archive may additionally include an explicit selection of sanitized 0.25 acceptance summaries from that directory; record those exact files in the export manifest. Historical evidence links in the documentation may refer to files omitted from the source archive.
+
+Do not bundle proprietary Apple SDKs or downloaded toolchains. The old Cordova UI, the other native bridge files, `Objective-Zip/`, the vendored `ZLib/` tree and `tools/ios8/build.py` are not dependencies of this native reader. The native builder compiles MiniZip's `ioapi.c` and `unzip.c`, uses its headers, and links the SDK's zlib. Optional MiniZip AES and bzip2 modes are not enabled.
+
+### Original app icons
+
+| File under `graphics/icon/ios/` | Pixels | Use |
+| --- | ---: | --- |
+| `icon-76.png` | 76 × 76 | iPad Home screen, 1× |
+| `icon-76@2x.png` | 152 × 152 | iPad Home screen, 2× |
+| `icon-40.png` | 40 × 40 | Spotlight, 1× |
+| `icon-40@2x.png` | 80 × 80 | Spotlight, 2× |
+| `icon-small.png` | 29 × 29 | Settings, 1× |
+| `icon-small@2x.png` | 58 × 58 | Settings, 2× |
+
+These existing PNGs are fully opaque. The builder copies them into the app root and sets `CFBundleIcons` and `CFBundleIcons~ipad`, with primary-icon base names `icon-small`, `icon-40` and `icon-76`.
+
+## Build prerequisites
+
+Use Python 3.7 or later and Git. Supply an ARMv7 iOS toolchain directory containing `bin/clang`, a compatible Apple iPhoneOS SDK, and an `ldid` signer. The current build defaults name an iPhoneOS 10.3 SDK; `--sdk`, `--toolchain` and `--signer` select the locally available paths. The builder targets `armv7-apple-ios8.0` and relies on the SDK's frameworks, libxml2, zlib and SQLite.
+
+Two external source checkouts are required under `--refs`:
+
+| Directory | Upstream tag | Required commit |
+| --- | --- | --- |
+| `DTCoreText-1.6.27` | `1.6.27` | `9d2d4d2296e5d2d852a7d3c592b817d913a5d020` |
+| `DTFoundation-1.7.5` | `1.7.5` | `988a96d96e2136eecdfdf0b308f8d4cd7a748cf9` |
+
+The direct builder clones missing checkouts from `https://github.com/Cocoanetics/DTCoreText.git` and `https://github.com/Cocoanetics/DTFoundation.git`. It then verifies each exact commit and rejects a modified checkout. Keep their Git metadata. A prepopulated `--refs` directory permits building without fetching them. The builder applies compatibility fixes only to staged copies, and copies DTCoreText's `default.css` and both dependency licenses into the app.
+
+If preparing dependencies before using the host runner, create the parent refs directory and run:
+
+```sh
+git clone --depth 1 --branch 1.6.27 https://github.com/Cocoanetics/DTCoreText.git /absolute/path/to/minstrel-refs/DTCoreText-1.6.27
+git clone --depth 1 --branch 1.7.5 https://github.com/Cocoanetics/DTFoundation.git /absolute/path/to/minstrel-refs/DTFoundation-1.7.5
+```
+
+## Build the ordinary app
+
+Run from the extracted repository root, replacing the absolute paths with local prerequisites and a dedicated output directory:
+
+```sh
+python3 tools/ios8/full-native/build.py \
+  --build /absolute/path/to/minstrel-build \
+  --refs /absolute/path/to/minstrel-refs \
+  --toolchain /absolute/path/to/armv7-ios-toolchain \
+  --sdk /absolute/path/to/iPhoneOS10.3.sdk \
+  --signer /absolute/path/to/ldid
+```
+
+The builder replaces the output directory's `stage` subdirectory. It produces `MinstrelText-unsigned.ipa` and signed `MinstrelText.ipa`. The ordinary bundle identifier is `local.dev.minstreltext`; the display name is Minstrel Text. Installation and launch require a device that accepts the resulting development signing. Compilation alone does not establish installation, visible behavior or device acceptance.
+
+## Use an isolated bundle for device tests
+
+For automated native validation, use a separate output directory and append `--validation-bundle` to the build command:
+
+```sh
+python3 tools/ios8/full-native/build.py \
+  --validation-bundle \
+  --build /absolute/path/to/minstrel-validation-build \
+  --refs /absolute/path/to/minstrel-refs \
+  --toolchain /absolute/path/to/armv7-ios-toolchain \
+  --sdk /absolute/path/to/iPhoneOS10.3.sdk \
+  --signer /absolute/path/to/ldid
+```
+
+This creates `local.dev.minstreltext.validation`, displayed as Minstrel Checks. Use this bundle for tests, with generated fixtures and fresh reports as described in [VERIFICATION.md](VERIFICATION.md). Test flags are opt-in. Keep validation documents separate from the ordinary reader's data; a passing validation bundle does not establish ordinary-app deployment.
+
+## Host checks and reproducibility
+
+The host-only checks need a C99 compiler plus host libxml2 and SQLite development headers/libraries. They use local `pkg-config` metadata when available. `CC`, `CPPFLAGS`, `CFLAGS`, `LDFLAGS` and `SQLITE_FLAGS` can provide alternative host settings. Do not mix Apple SDK headers into a host C compilation.
+
+```sh
+CFLAGS='-O2 -Wall -Wextra -Werror' \
+  python3 tools/ios8/full-native/tests/run-host.py
+```
+
+This runs twelve C suites and two offline OPDS Python tests. It needs no iOS SDK, signer, device or external DT source checkout.
+
+For host checks, a build and two-path reproducibility verification together:
+
+```sh
+CFLAGS='-O2 -Wall -Wextra -Werror' \
+  python3 tools/ios8/full-native/tests/run-host.py \
+  --build /absolute/path/to/minstrel-build \
+  --repro \
+  --refs /absolute/path/to/minstrel-refs \
+  --toolchain /absolute/path/to/armv7-ios-toolchain \
+  --sdk /absolute/path/to/iPhoneOS10.3.sdk \
+  --signer /absolute/path/to/ldid
+```
+
+Unlike direct `build.py`, this runner requires both dependency checkout directories to exist before its optional build/reproducibility steps. The builder still verifies their commits and clean state. `--repro` compares every object and both signed and unsigned IPAs from two fresh staging paths; it does not execute native iOS assertions. The runner's optional builds use the ordinary bundle. To compare validation bundles, invoke `tests/check-reproducible.py` directly with `--validation-bundle` and the same refs/toolchain/SDK/signer options.
+
+## Optional fixture and report tools
+
+The ABZ, CBZ, catalog and plain-text fixture generators use the Python standard library. `make-background-fallback-fixture.py` additionally requires `ffmpeg` with AAC encoding; `make-smil-fixtures.py` reuses that generated audio fixture. Some reader/library fixtures and playback experiments take a caller-provided EPUB with narration; include the generator code, not that private source media, in the archive. `tests/export-device-report.py` requires `pymobiledevice3` and a separately authorized device connection. These optional tools are not prerequisites for the host-only suites or for compiling the app.

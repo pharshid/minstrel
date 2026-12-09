@@ -1,6 +1,7 @@
 #import "RBReadingUI.h"
 #import "RBAnnotationUI.h"
 #import "RBAnnotationPresentation.h"
+#import "RBReaderStyle.h"
 #import <QuartzCore/QuartzCore.h>
 #import <DTCoreText/DTCoreTextConstants.h>
 #import <DTCoreText/DTCoreTextLayoutFrame.h>
@@ -22,7 +23,8 @@ NSDictionary *RBValidatedReadingOptions(NSDictionary *options) {
       @"verticalMargin":@(RBOptionNumber(options,@"verticalMargin",16,8,48)),
       @"brightnessMode":brightnessMode,@"brightness":@(RBOptionNumber(options,@"brightness",.5,.1,1)),
       @"rotationLocked":@(RBOptionNumber(options,@"rotationLocked",0,0,1)>=.5),
-      @"fullscreen":@(RBOptionNumber(options,@"fullscreen",0,0,1)>=.5)};
+      @"fullscreen":@(RBOptionNumber(options,@"fullscreen",0,0,1)>=.5),
+      @"captions":@(RBOptionNumber(options,@"captions",0,0,1)>=.5)};
 }
 UIColor *RBReadingBackground(NSDictionary *options) {
     NSString *theme=options[@"theme"];
@@ -188,7 +190,8 @@ UIColor *RBReadingForeground(NSDictionary *options) {
     if(!self.selectedText.length||!self.window||![self becomeFirstResponder])return;
     UIMenuController *menu=[UIMenuController sharedMenuController];
     menu.menuItems=@[[[UIMenuItem alloc] initWithTitle:@"Define" action:@selector(rbDefine:)],
-        [[UIMenuItem alloc] initWithTitle:@"Highlight" action:@selector(rbHighlight:)]];
+        [[UIMenuItem alloc] initWithTitle:@"Highlight" action:@selector(rbHighlight:)],
+        [[UIMenuItem alloc] initWithTitle:@"Listen from here" action:@selector(rbListen:)]];
     [menu setTargetRect:self.menuRect inView:self];self.menuOwned=YES;
     [menu setMenuVisible:YES animated:YES];
 }
@@ -197,6 +200,7 @@ UIColor *RBReadingForeground(NSDictionary *options) {
     if(action==@selector(copy:))return YES;
     if(action==@selector(rbDefine:))return self.defineText&&RBLookupTerm(self.selectionText,self.selectedRange)!=nil;
     if(action==@selector(rbHighlight:))return self.highlightText!=nil;
+    if(action==@selector(rbListen:))return self.listenFromText&&self.canListenFromText&&self.canListenFromText(self.selectedRange.location);
     return NO;
 }
 - (BOOL)copySelectionToPasteboard:(UIPasteboard *)pasteboard {
@@ -212,6 +216,12 @@ UIColor *RBReadingForeground(NSDictionary *options) {
 - (void)rbHighlight:(id)sender {
     NSString *quote=self.selectedText;NSRange range=self.selectedRange;
     if(quote&&self.highlightText){void(^action)(NSRange,NSString *)=self.highlightText;[self clearSelection];action(range,quote);}
+}
+- (void)rbListen:(id)sender {
+    NSUInteger index=self.selectedRange.location;
+    if(self.selectedText.length&&self.listenFromText&&self.canListenFromText&&self.canListenFromText(index)){
+        void(^action)(NSUInteger)=self.listenFromText;[self clearSelection];action(index);
+    }
 }
 - (NSUInteger)narrationTextIndexAtPoint:(CGPoint)point {
     if(!isfinite(point.x)||!isfinite(point.y)||!CGRectContainsPoint(self.bounds,point))return NSNotFound;
@@ -303,8 +313,11 @@ NSUInteger RBNarrationCueAtTextIndex(NSUInteger index,NSArray *cues,NSDictionary
     [super viewDidLoad];
     self.navigationItem.rightBarButtonItem=[[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemDone target:self action:@selector(done)];
     self.navigationItem.leftBarButtonItem=[[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemCancel target:self action:@selector(cancel)];
-    self.tableView.backgroundColor=RBReadingBackground(self.options);
+    RBStyleTableView(self.tableView);self.tableView.backgroundColor=RBReadingBackground(self.options);self.view.tintColor=RBReaderAccent(self.options);
+    [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(preferredTextSizeChanged:) name:UIContentSizeCategoryDidChangeNotification object:nil];
 }
+- (void)preferredTextSizeChanged:(NSNotification *)note {[self.tableView reloadData];}
+- (void)dealloc {[[NSNotificationCenter defaultCenter] removeObserver:self];}
 - (void)cancel {[self dismissViewControllerAnimated:YES completion:nil];}
 - (void)done {
     NSDictionary *options=[self.options copy];void (^changed)(NSDictionary *)=self.changed;
@@ -318,17 +331,17 @@ NSUInteger RBNarrationCueAtTextIndex(NSUInteger index,NSArray *cues,NSDictionary
     return @[@"Typography",@"Margins",@"Display",@"Preview"][section];
 }
 - (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section {
-    if(section==0)return @"Settings apply to this book. Narration continues when appearance changes.";
+    if(section==0)return @"Appearance is saved for this book.";
     if(section==2)return @"Book brightness is used only while this reader is active. Orientation lock holds the current orientation. Full screen hides the library and audio toolbars.";
     if(section==3)return @"Reset restores the original reading defaults. Done saves; Cancel leaves the book unchanged.";
-    return @"The current reading anchor is retained when the page reflows.";
+    return @"Your place stays saved when the text reflows.";
 }
-- (CGFloat)tableView:(UITableView *)tableView heightForRowAtIndexPath:(NSIndexPath *)indexPath {return indexPath.section==3&&indexPath.row==0?160:60;}
+- (CGFloat)tableView:(UITableView *)tableView heightForRowAtIndexPath:(NSIndexPath *)indexPath {return indexPath.section==3&&indexPath.row==0?MAX(160,[self.options[@"fontSize"] doubleValue]*6):MAX(60,[UIFont preferredFontForTextStyle:UIFontTextStyleBody].lineHeight*2+20);}
 - (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath {
     UITableViewCell *cell=[[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
     cell.selectionStyle=UITableViewCellSelectionStyleNone;
     cell.backgroundColor=RBReadingBackground(self.options);cell.textLabel.textColor=RBReadingForeground(self.options);
-    cell.textLabel.font=[UIFont systemFontOfSize:16];
+    cell.textLabel.font=[UIFont preferredFontForTextStyle:UIFontTextStyleBody];cell.textLabel.numberOfLines=0;
     if(indexPath.section==3){
         if(indexPath.row==0){
             cell.textLabel.text=@"Call me Ishmael. Some years ago—never mind how long precisely—having little or no money in my purse…";
@@ -344,7 +357,7 @@ NSUInteger RBNarrationCueAtTextIndex(NSUInteger index,NSArray *cues,NSDictionary
         NSArray *labels=family?@[@"Georgia",@"Palatino",@"Sans"]:@[@"White",@"Sepia",@"Night"];
         NSArray *values=family?@[@"Georgia",@"Palatino",@"Helvetica"]:@[@"day",@"sepia",@"night"];
         UISegmentedControl *control=[[UISegmentedControl alloc] initWithItems:labels];
-        control.frame=CGRectMake(0,0,270,36);control.tag=row;
+        control.frame=CGRectMake(0,0,MIN(270,MAX(168,tableView.bounds.size.width-140)),44);control.tag=row;
         control.selectedSegmentIndex=[values indexOfObject:self.options[family?@"fontFamily":@"theme"]];
         control.accessibilityLabel=family?@"Typeface":@"Page appearance";
         [control addTarget:self action:@selector(segmentChanged:) forControlEvents:UIControlEventValueChanged];cell.accessoryView=control;return cell;
@@ -353,7 +366,7 @@ NSUInteger RBNarrationCueAtTextIndex(NSUInteger index,NSArray *cues,NSDictionary
         if(row==1){
             BOOL enabled=[self.options[@"brightnessMode"] isEqual:@"manual"];
             cell.textLabel.text=[NSString stringWithFormat:@"Brightness: %.0f%%",100*[self.options[@"brightness"] doubleValue]];
-            UISlider *slider=[[UISlider alloc] initWithFrame:CGRectMake(0,0,220,44)];
+            UISlider *slider=[[UISlider alloc] initWithFrame:CGRectMake(0,0,MIN(220,MAX(120,tableView.bounds.size.width-190)),44)];
             slider.minimumValue=.1;slider.maximumValue=1;slider.value=[self.options[@"brightness"] doubleValue];slider.enabled=enabled;slider.continuous=NO;
             slider.accessibilityLabel=@"Book brightness";slider.accessibilityValue=[NSString stringWithFormat:@"%.0f percent",100*slider.value];
             [slider addTarget:self action:@selector(brightnessChanged:) forControlEvents:UIControlEventValueChanged];cell.accessoryView=slider;
@@ -363,7 +376,7 @@ NSUInteger RBNarrationCueAtTextIndex(NSUInteger index,NSArray *cues,NSDictionary
         cell.textLabel.text=names[row];
         UISwitch *toggle=[UISwitch new];toggle.tag=row;
         toggle.on=row==0?[self.options[@"brightnessMode"] isEqual:@"manual"]:[self.options[row==2?@"rotationLocked":@"fullscreen"] boolValue];
-        toggle.accessibilityLabel=names[row];[toggle addTarget:self action:@selector(displayChanged:) forControlEvents:UIControlEventValueChanged];cell.accessoryView=toggle;
+        toggle.accessibilityLabel=names[row];[toggle addTarget:self action:@selector(displayChanged:) forControlEvents:UIControlEventValueChanged];cell.accessoryView=toggle;cell.selectionStyle=UITableViewCellSelectionStyleDefault;
         return cell;
     }
     NSInteger tag=section==1?10+row:row;
@@ -371,23 +384,33 @@ NSUInteger RBNarrationCueAtTextIndex(NSUInteger index,NSArray *cues,NSDictionary
     NSString *label=tag==1?@"Text size":tag==2?@"Line spacing":tag==10?@"Side margins":@"Top/bottom margins";
     double value=[self.options[key] doubleValue];
     cell.textLabel.text=tag==2?[NSString stringWithFormat:@"%@: %.1f×",label,value]:[NSString stringWithFormat:@"%@: %.0f pt",label,value];
-    UIStepper *stepper=[UIStepper new];stepper.tag=tag;stepper.continuous=NO;
-    stepper.minimumValue=tag==1?16:tag==2?1:tag==10?16:8;
-    stepper.maximumValue=tag==1?36:tag==2?1.8:tag==10?96:48;
-    stepper.stepValue=tag==1?1:tag==2?.1:tag==10?8:4;stepper.value=value;
-    stepper.accessibilityLabel=label;stepper.accessibilityValue=cell.textLabel.text;
-    [stepper addTarget:self action:@selector(stepperChanged:) forControlEvents:UIControlEventValueChanged];cell.accessoryView=stepper;
+    double minimum=tag==1?16:tag==2?1:tag==10?16:8;
+    double maximum=tag==1?36:tag==2?1.8:tag==10?96:48;
+    UIView *adjuster=[[UIView alloc] initWithFrame:CGRectMake(0,0,96,44)];
+    for(NSNumber *direction in @[@0,@1]){
+        BOOL increase=direction.boolValue;UIButton *button=[UIButton buttonWithType:UIButtonTypeSystem];
+        button.frame=CGRectMake(increase?52:0,0,44,44);button.tag=tag*2+(increase?1:0);
+        [button setTitle:increase?@"+":@"−" forState:UIControlStateNormal];button.titleLabel.font=[UIFont systemFontOfSize:24];
+        button.enabled=increase?value<maximum-.0001:value>minimum+.0001;
+        button.accessibilityLabel=[NSString stringWithFormat:@"%@ %@",increase?@"Increase":@"Decrease",label.lowercaseString];button.accessibilityValue=cell.textLabel.text;
+        [button addTarget:self action:@selector(adjustReadingValue:) forControlEvents:UIControlEventTouchUpInside];[adjuster addSubview:button];
+    }
+    cell.accessoryView=adjuster;
     return cell;
 }
 - (void)segmentChanged:(UISegmentedControl *)control {
     if(control.selectedSegmentIndex<0||control.selectedSegmentIndex>2)return;
     if(control.tag==0)self.options[@"fontFamily"]=@[@"Georgia",@"Palatino",@"Helvetica"][control.selectedSegmentIndex];
     else self.options[@"theme"]=@[@"day",@"sepia",@"night"][control.selectedSegmentIndex];
-    self.tableView.backgroundColor=RBReadingBackground(self.options);[self.tableView reloadData];
+    self.tableView.backgroundColor=RBReadingBackground(self.options);self.view.tintColor=RBReaderAccent(self.options);[self.tableView reloadData];
 }
-- (void)stepperChanged:(UIStepper *)stepper {
-    NSString *key=stepper.tag==1?@"fontSize":stepper.tag==2?@"lineHeightMultiple":stepper.tag==10?@"horizontalMargin":@"verticalMargin";
-    self.options[key]=@(stepper.value);[self.tableView reloadData];
+- (void)adjustReadingValue:(UIButton *)button {
+    NSInteger tag=button.tag/2;BOOL increase=button.tag%2;
+    NSString *key=tag==1?@"fontSize":tag==2?@"lineHeightMultiple":tag==10?@"horizontalMargin":@"verticalMargin";
+    double delta=tag==1?1:tag==2?.1:tag==10?8:4;
+    double minimum=tag==1?16:tag==2?1:tag==10?16:8,maximum=tag==1?36:tag==2?1.8:tag==10?96:48;
+    self.options[key]=@(MAX(minimum,MIN(maximum,[self.options[key] doubleValue]+(increase?delta:-delta))));
+    [self.tableView reloadData];
 }
 - (void)displayChanged:(UISwitch *)toggle {
     if(toggle.tag==0){
@@ -398,7 +421,12 @@ NSUInteger RBNarrationCueAtTextIndex(NSUInteger index,NSArray *cues,NSDictionary
 }
 - (void)brightnessChanged:(UISlider *)slider {self.options[@"brightness"]=@(slider.value);[self.tableView reloadData];}
 - (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
-    if(indexPath.section==3&&indexPath.row==1){self.options=[self.defaults mutableCopy];self.tableView.backgroundColor=RBReadingBackground(self.options);[self.tableView reloadData];}
+    [tableView deselectRowAtIndexPath:indexPath animated:YES];
+    if(indexPath.section==2&&indexPath.row!=1){
+        UISwitch *toggle=(UISwitch *)[self tableView:tableView cellForRowAtIndexPath:indexPath].accessoryView;
+        toggle.on=!toggle.on;[self displayChanged:toggle];return;
+    }
+    if(indexPath.section==3&&indexPath.row==1){self.options=[self.defaults mutableCopy];self.tableView.backgroundColor=RBReadingBackground(self.options);self.view.tintColor=RBReaderAccent(self.options);[self.tableView reloadData];}
 }
 @end
 

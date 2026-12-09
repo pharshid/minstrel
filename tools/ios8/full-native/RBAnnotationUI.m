@@ -1,5 +1,7 @@
 #import "RBAnnotationUI.h"
 #import "RBAnnotationPresentation.h"
+#import "RBReaderStyle.h"
+#import <math.h>
 
 NSString *RBAnnotationText(NSDictionary *chapter) {
     NSString *text=chapter[@"selectableText"]?:[chapter[@"text"] string];
@@ -23,17 +25,103 @@ static NSString *RBAnnotationPreview(NSString *quote) {
     NSRange range=[quote rangeOfComposedCharacterSequencesForRange:NSMakeRange(0,240)];
     return [[quote substringWithRange:range] stringByAppendingString:@"…"];
 }
-static void RBNoteEditor(UIViewController *owner,NSString *quote,NSString *note,void (^save)(NSString *)) {
-    UIAlertController *alert=[UIAlertController alertControllerWithTitle:@"Personal highlight" message:RBAnnotationPreview(quote) preferredStyle:UIAlertControllerStyleAlert];
-    [alert addTextFieldWithConfigurationHandler:^(UITextField *field){field.placeholder=@"Optional note";field.text=note;}];
-    UITextField *field=alert.textFields.firstObject;
-    [alert addAction:[UIAlertAction actionWithTitle:@"Save" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action){
-        NSString *value=field.text?:@"";
-        if(value.length>RBAnnotationNoteLimit){owner.navigationItem.prompt=@"Note is too long. Use 4,096 characters or fewer.";return;}
-        save(value);
-    }]];
-    [alert addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:nil]];
-    [owner presentViewController:alert animated:YES completion:nil];
+@interface RBNoteEditorController : UIViewController <UITextViewDelegate>
+@property(nonatomic,copy) NSString *quote,*initialNote;
+@property(nonatomic,copy) BOOL(^saveNote)(NSString *);
+@property(nonatomic,copy) NSString *(^saveError)(void);
+@property(nonatomic,strong) UILabel *quoteLabel,*placeholder,*statusLabel;
+@property(nonatomic,strong) UITextView *editor;
+@property(nonatomic) CGFloat keyboardOverlap;
+@property(nonatomic) BOOL saveDidSucceed;
+@end
+@implementation RBNoteEditorController
+- (void)viewDidLoad {
+    [super viewDidLoad];self.title=@"Edit note";self.edgesForExtendedLayout=UIRectEdgeNone;
+    self.view.backgroundColor=[UIColor colorWithWhite:.97 alpha:1];
+    self.navigationItem.leftBarButtonItem=[[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemCancel target:self action:@selector(cancel)];
+    self.navigationItem.rightBarButtonItem=[[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemSave target:self action:@selector(save)];
+    self.quoteLabel=[UILabel new];self.quoteLabel.text=RBAnnotationPreview(self.quote);self.quoteLabel.numberOfLines=0;
+    self.quoteLabel.font=[UIFont preferredFontForTextStyle:UIFontTextStyleSubheadline];self.quoteLabel.textColor=RBReaderSecondary(nil);
+    self.quoteLabel.accessibilityLabel=[@"Highlighted passage. " stringByAppendingString:self.quoteLabel.text?:@""];
+    self.editor=[UITextView new];self.editor.font=[UIFont preferredFontForTextStyle:UIFontTextStyleBody];
+    self.editor.delegate=self;self.editor.text=self.initialNote?:@"";self.editor.backgroundColor=[UIColor whiteColor];
+    self.editor.tintColor=RBReaderAccent(nil);self.editor.textContainerInset=UIEdgeInsetsMake(12,8,12,8);
+    self.editor.accessibilityLabel=@"Note";self.editor.accessibilityHint=@"Optional. Up to 4,096 characters.";
+    self.placeholder=[UILabel new];self.placeholder.text=@"Add a note…";self.placeholder.textColor=RBReaderSecondary(nil);
+    self.placeholder.font=self.editor.font;self.placeholder.userInteractionEnabled=NO;self.placeholder.isAccessibilityElement=NO;
+    self.statusLabel=[UILabel new];self.statusLabel.font=[UIFont preferredFontForTextStyle:UIFontTextStyleFootnote];
+    self.statusLabel.textColor=RBReaderSecondary(nil);self.statusLabel.numberOfLines=2;
+    for(UIView *view in @[self.quoteLabel,self.editor,self.placeholder,self.statusLabel])[self.view addSubview:view];
+    [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(keyboardChanged:) name:UIKeyboardWillChangeFrameNotification object:nil];
+    [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(typeSizeChanged:) name:UIContentSizeCategoryDidChangeNotification object:nil];
+    [self textViewDidChange:self.editor];
+}
+- (void)dealloc {[[NSNotificationCenter defaultCenter] removeObserver:self];}
+- (void)typeSizeChanged:(NSNotification *)note {
+    self.quoteLabel.font=[UIFont preferredFontForTextStyle:UIFontTextStyleSubheadline];self.editor.font=[UIFont preferredFontForTextStyle:UIFontTextStyleBody];
+    self.placeholder.font=self.editor.font;self.statusLabel.font=[UIFont preferredFontForTextStyle:UIFontTextStyleFootnote];[self.view setNeedsLayout];
+}
+- (void)viewDidAppear:(BOOL)animated {[super viewDidAppear:animated];[self.editor becomeFirstResponder];}
+- (void)keyboardChanged:(NSNotification *)note {
+    CGRect keyboard=[self.view convertRect:[note.userInfo[UIKeyboardFrameEndUserInfoKey] CGRectValue] fromView:nil];
+    CGRect overlap=CGRectIntersection(self.view.bounds,keyboard);self.keyboardOverlap=CGRectIsNull(overlap)?0:overlap.size.height;
+    [self.view setNeedsLayout];[self.view layoutIfNeeded];
+}
+- (void)viewDidLayoutSubviews {
+    [super viewDidLayoutSubviews];CGFloat width=self.view.bounds.size.width,height=self.view.bounds.size.height-self.keyboardOverlap;
+    CGFloat statusHeight=MAX((CGFloat)36,ceil(self.statusLabel.font.lineHeight*2));
+    CGFloat minimumEditorHeight=MAX((CGFloat)44,ceil(self.editor.font.lineHeight)+24);
+    CGFloat quoteHeight=MIN((CGFloat)100,ceil([self.quoteLabel sizeThatFits:CGSizeMake(MAX(1,width-32),CGFLOAT_MAX)].height));
+    quoteHeight=MIN(quoteHeight,MAX((CGFloat)0,height-statusHeight-minimumEditorHeight-36));
+    self.quoteLabel.frame=CGRectMake(16,12,MAX(0,width-32),quoteHeight);
+    CGFloat top=quoteHeight+24;
+    self.editor.frame=CGRectMake(12,top,MAX(0,width-24),MAX(minimumEditorHeight,height-top-statusHeight-12));
+    self.placeholder.frame=CGRectMake(25,top+12,MAX(0,width-50),ceil(self.editor.font.lineHeight));
+    self.statusLabel.frame=CGRectMake(16,CGRectGetMaxY(self.editor.frame)+4,MAX(0,width-32),statusHeight);
+}
+- (BOOL)textView:(UITextView *)view shouldChangeTextInRange:(NSRange)range replacementText:(NSString *)text {
+    if(range.location>view.text.length||range.length>view.text.length-range.location)return NO;
+    if(view.text.length-range.length+text.length>RBAnnotationNoteLimit){
+        self.statusLabel.text=@"Use 4,096 characters or fewer.";
+        if(self.isViewLoaded&&self.view.window)UIAccessibilityPostNotification(UIAccessibilityAnnouncementNotification,self.statusLabel.text);
+        return NO;
+    }
+    return YES;
+}
+- (void)textViewDidChange:(UITextView *)view {
+    self.placeholder.hidden=view.text.length>0;
+    self.statusLabel.text=[NSString stringWithFormat:@"%lu of 4,096 characters",(unsigned long)view.text.length];
+    self.navigationItem.rightBarButtonItem.enabled=!self.saveDidSucceed&&view.text.length<=RBAnnotationNoteLimit;
+}
+- (void)close {
+    [self.editor resignFirstResponder];
+    if(self.navigationController.viewControllers.count>1)[self.navigationController popViewControllerAnimated:YES];
+    else [self dismissViewControllerAnimated:YES completion:nil];
+}
+- (void)cancel {
+    if(self.saveDidSucceed)return;
+    if([self.editor.text isEqual:self.initialNote?:@""]){[self close];return;}
+    UIAlertController *alert=[UIAlertController alertControllerWithTitle:@"Discard changes?" message:nil preferredStyle:UIAlertControllerStyleAlert];
+    [alert addAction:[UIAlertAction actionWithTitle:@"Keep editing" style:UIAlertActionStyleCancel handler:nil]];
+    [alert addAction:[UIAlertAction actionWithTitle:@"Discard" style:UIAlertActionStyleDestructive handler:^(UIAlertAction *action){[self close];}]];
+    [self presentViewController:alert animated:YES completion:nil];
+}
+- (void)save {
+    if(self.saveDidSucceed||self.editor.text.length>RBAnnotationNoteLimit)return;
+    if(self.saveNote&&self.saveNote(self.editor.text?:@"")){
+        self.saveDidSucceed=YES;self.navigationItem.rightBarButtonItem.enabled=NO;[self close];
+    }else self.statusLabel.text=self.saveError?self.saveError():@"Could not save this note. Try again.";
+}
+@end
+static void RBNoteEditor(UIViewController *owner,NSString *quote,NSString *note,BOOL (^save)(NSString *)) {
+    RBNoteEditorController *editor=[RBNoteEditorController new];editor.quote=quote;editor.initialNote=note;editor.saveNote=save;
+    __weak UIViewController *weakOwner=owner;editor.saveError=^{return weakOwner.navigationItem.prompt?:@"Could not save this note. Try again.";};
+    if(owner.navigationController)[owner.navigationController pushViewController:editor animated:YES];
+    else{
+        UINavigationController *navigation=[[UINavigationController alloc] initWithRootViewController:editor];
+        navigation.modalPresentationStyle=UIModalPresentationFormSheet;RBStyleNavigationController(navigation);
+        [owner presentViewController:navigation animated:YES completion:nil];
+    }
 }
 @interface RBAnnotatedTextController ()
 @property(nonatomic) BOOL appeared;
@@ -80,9 +168,10 @@ static void RBNoteEditor(UIViewController *owner,NSString *quote,NSString *note,
     if(!RBAnnotationMatches(text,range,quote)){RBAnnotationMessage(self,@"Select whole characters to highlight");return;}
     RBNoteEditor(self,quote,@"",^(NSString *note){
         NSError *error=nil;
-        if([self.store addAnnotationForBook:self.book chapter:self.chapter text:text range:range quote:quote note:note error:&error]){
-            [self markRange:range];self.navigationItem.prompt=@"Highlight saved";
-        }else self.navigationItem.prompt=error.localizedDescription?:@"Could not save this highlight";
+        BOOL saved=[self.store addAnnotationForBook:self.book chapter:self.chapter text:text range:range quote:quote note:note error:&error];
+        if(saved){[self markRange:range];self.navigationItem.prompt=@"Highlight saved";}
+        else self.navigationItem.prompt=error.localizedDescription?:@"Could not save this highlight";
+        return saved;
     });
 }
 - (void)defineSelection {
@@ -99,20 +188,32 @@ static void RBNoteEditor(UIViewController *owner,NSString *quote,NSString *note,
 
 @interface RBAnnotationListController ()
 @property(nonatomic,strong) NSArray *records;
+- (BOOL)change:(NSDictionary *)row note:(NSString *)note;
 @end
 @implementation RBAnnotationListController
 - (void)viewDidLoad {
-    [super viewDidLoad];self.title=@"Notes & Highlights";self.tableView.rowHeight=84;
+    [super viewDidLoad];self.title=@"Notes & Highlights";RBStyleTableView(self.tableView);RBStyleNavigationController(self.navigationController);
+    self.tableView.rowHeight=MAX((CGFloat)92,[UIFont preferredFontForTextStyle:UIFontTextStyleBody].lineHeight*2+[UIFont preferredFontForTextStyle:UIFontTextStyleFootnote].lineHeight*2+20);
     self.navigationItem.leftBarButtonItem=[[UIBarButtonItem alloc] initWithTitle:@"Export" style:UIBarButtonItemStylePlain target:self action:@selector(exportNotes)];
     self.navigationItem.rightBarButtonItem=[[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemDone target:self action:@selector(done)];
+    [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(typeSizeChanged:) name:UIContentSizeCategoryDidChangeNotification object:nil];
     [self reloadNotes];
+}
+- (void)dealloc {[[NSNotificationCenter defaultCenter] removeObserver:self];}
+- (void)typeSizeChanged:(NSNotification *)note {
+    self.tableView.rowHeight=MAX((CGFloat)92,[UIFont preferredFontForTextStyle:UIFontTextStyleBody].lineHeight*2+[UIFont preferredFontForTextStyle:UIFontTextStyleFootnote].lineHeight*2+20);
+    if([self.tableView.backgroundView isKindOfClass:[UILabel class]])((UILabel *)self.tableView.backgroundView).font=[UIFont preferredFontForTextStyle:UIFontTextStyleBody];
+    [self.tableView reloadData];
 }
 - (void)done {[self dismissViewControllerAnimated:YES completion:nil];}
 - (void)reloadNotes {
     NSError *error=nil;
     self.records=[self.store annotationsForBook:self.book error:&error];
     self.navigationItem.leftBarButtonItem.enabled=self.records.count>0;
-    self.navigationItem.prompt=error.localizedDescription?:(self.records.count?nil:@"Select text and choose Highlight to add a passage.");
+    self.navigationItem.prompt=error.localizedDescription;
+    UILabel *empty=[UILabel new];empty.text=@"No highlights yet\nTouch and hold a passage, then choose Highlight.";
+    empty.font=[UIFont preferredFontForTextStyle:UIFontTextStyleBody];empty.textColor=RBReaderSecondary(nil);empty.numberOfLines=0;empty.textAlignment=NSTextAlignmentCenter;
+    self.tableView.backgroundView=self.records.count?nil:empty;
     [self.tableView reloadData];
 }
 - (void)exportNotes {
@@ -144,39 +245,118 @@ static void RBNoteEditor(UIViewController *owner,NSString *quote,NSString *note,
     UITableViewCell *cell=[table dequeueReusableCellWithIdentifier:@"annotation"];
     if(!cell)cell=[[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:@"annotation"];
     NSDictionary *row=self.records[index.row];
-    cell.textLabel.numberOfLines=2;cell.detailTextLabel.numberOfLines=2;
-    cell.textLabel.text=[row[@"note"] length]?row[@"note"]:row[@"quote"];
-    cell.detailTextLabel.text=[row[@"note"] length]?row[@"quote"]:row[@"chapter"];
+    RBStyleCell(cell);cell.textLabel.numberOfLines=2;cell.detailTextLabel.numberOfLines=2;
+    cell.textLabel.text=row[@"quote"];cell.detailTextLabel.text=[row[@"note"] length]?row[@"note"]:@"Highlight";
+    UIButton *edit=[UIButton buttonWithType:UIButtonTypeSystem];edit.frame=CGRectMake(0,0,44,44);
+    RBStyleActionButton(edit,@"note",nil,@"Edit note");[edit addTarget:self action:@selector(editNoteButton:) forControlEvents:UIControlEventTouchUpInside];
+    cell.accessoryView=edit;cell.accessibilityHint=@"Opens the highlighted passage. The Edit note button changes its note.";
     return cell;
 }
 - (void)tableView:(UITableView *)table didSelectRowAtIndexPath:(NSIndexPath *)index {
-    NSDictionary *row=self.records[index.row];
-    [table deselectRowAtIndexPath:index animated:YES];
-    UIAlertController *alert=[UIAlertController alertControllerWithTitle:[row[@"note"] length]?RBAnnotationPreview(row[@"note"]):@"Personal highlight" message:RBAnnotationPreview(row[@"quote"]) preferredStyle:UIAlertControllerStyleAlert];
-    __weak UIAlertController *weakAlert=alert;
-    __weak RBAnnotationListController *weakSelf=self;
-    [alert addAction:[UIAlertAction actionWithTitle:@"Open passage" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action){
-        void (^open)(NSDictionary *)=[self.openPassage copy];
-        UIViewController *presenter=self.navigationController.presentingViewController?:self.presentingViewController;
-        [presenter dismissViewControllerAnimated:YES completion:^{if(open)open(row);}];
-    }]];
-    [alert addAction:[UIAlertAction actionWithTitle:@"Edit note" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action){
-        void (^edit)(void)=^{
-            RBAnnotationListController *owner=weakSelf;
-            if(!owner.view.window||owner.presentedViewController)return;
-            RBNoteEditor(owner,row[@"quote"],row[@"note"],^(NSString *note){[weakSelf change:row note:note];});
-        };
-        UIAlertController *presented=weakAlert;
-        if(presented.presentingViewController)[presented dismissViewControllerAnimated:YES completion:edit];
-        else edit();
-    }]];
-    [alert addAction:[UIAlertAction actionWithTitle:@"Delete highlight" style:UIAlertActionStyleDestructive handler:^(UIAlertAction *action){[self change:row note:nil];}]];
-    [alert addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:nil]];
-    [self presentViewController:alert animated:YES completion:nil];
+    if(index.row<0||index.row>=(NSInteger)self.records.count)return;
+    NSDictionary *row=self.records[index.row];[table deselectRowAtIndexPath:index animated:YES];
+    void (^open)(NSDictionary *)=[self.openPassage copy];
+    UIViewController *presenter=self.navigationController.presentingViewController?:self.presentingViewController;
+    [presenter dismissViewControllerAnimated:YES completion:^{if(open)open(row);}];
 }
-- (void)change:(NSDictionary *)row note:(NSString *)note {
-    NSError *error=nil;
-    if([self.store changeAnnotation:row[@"id"] book:self.book note:note error:&error])[self reloadNotes];
-    else self.navigationItem.prompt=error.localizedDescription;
+- (void)editNoteButton:(UIButton *)sender {
+    NSIndexPath *index=[self.tableView indexPathForRowAtPoint:[sender convertPoint:CGPointMake(22,22) toView:self.tableView]];
+    if(!index||index.row>=(NSInteger)self.records.count)return;
+    NSDictionary *row=self.records[index.row];__weak RBAnnotationListController *weakSelf=self;
+    RBNoteEditor(self,row[@"quote"],row[@"note"],^BOOL(NSString *note){return [weakSelf change:row note:note];});
+}
+- (void)tableView:(UITableView *)table commitEditingStyle:(UITableViewCellEditingStyle)style forRowAtIndexPath:(NSIndexPath *)index {
+    if(style==UITableViewCellEditingStyleDelete&&index.row>=0&&index.row<(NSInteger)self.records.count)[self change:self.records[index.row] note:nil];
+}
+- (NSString *)tableView:(UITableView *)table titleForDeleteConfirmationButtonForRowAtIndexPath:(NSIndexPath *)index {return @"Delete highlight";}
+- (BOOL)change:(NSDictionary *)row note:(NSString *)note {
+    NSError *error=nil;BOOL saved=[self.store changeAnnotation:row[@"id"] book:self.book note:note error:&error];
+    if(saved)[self reloadNotes];else self.navigationItem.prompt=error.localizedDescription?:@"Could not save this change.";
+    return saved;
 }
 @end
+// This probe replaces presentation only. The production editor, text delegate,
+// save/cancel actions and persistence callback contract run unchanged. It never
+// presents over the reader, reads a user note or creates a database.
+@interface RBNoteEditorValidationProbe : RBNoteEditorController
+@property(nonatomic) NSUInteger closeCount;
+@property(nonatomic,strong) UIViewController *capturedPresentation;
+@end
+@implementation RBNoteEditorValidationProbe
+- (void)close {self.closeCount++;}
+- (void)presentViewController:(UIViewController *)controller animated:(BOOL)animated completion:(void (^)(void))completion {
+    self.capturedPresentation=controller;if(completion)completion();
+}
+@end
+static void RBNoteValidationTap(UIBarButtonItem *item) {
+    if(item.target&&item.action)[[UIApplication sharedApplication] sendAction:item.action to:item.target from:item forEvent:nil];
+}
+static NSDictionary *RBNoteValidationFrame(CGRect frame) {
+    return @{@"x":@(frame.origin.x),@"y":@(frame.origin.y),@"width":@(frame.size.width),@"height":@(frame.size.height)};
+}
+NSDictionary *RBNoteEditorUIValidation(void) {
+    if(![NSThread isMainThread]||![[NSBundle mainBundle].bundleIdentifier isEqual:@"local.dev.minstreltext.validation"])
+        return @{@"ok":@NO,@"checks":@{@"noteValidationRequiresIsolatedMainThread":@NO}};
+    NSMutableDictionary *checks=[NSMutableDictionary dictionary];
+    RBNoteEditorValidationProbe *editor=[RBNoteEditorValidationProbe new];
+    editor.quote=@"A synthetic highlighted passage.";editor.initialNote=@"";
+    __block NSUInteger saves=0;__block BOOL accept=NO;__block NSString *submitted=nil;
+    editor.saveNote=^BOOL(NSString *value){saves++;submitted=[value copy];return accept;};
+    editor.saveError=^{return @"Fixture storage is temporarily unavailable.";};
+    (void)editor.view;
+    NSString *prefix=[@"" stringByPaddingToLength:RBAnnotationNoteLimit-2 withString:@"a" startingAtIndex:0];
+    editor.editor.text=prefix;
+    BOOL allowsWholeCharacter=[editor textView:editor.editor shouldChangeTextInRange:NSMakeRange(prefix.length,0) replacementText:@"😀"];
+    NSString *boundary=[prefix stringByAppendingString:@"😀"];editor.editor.text=boundary;[editor textViewDidChange:editor.editor];
+    BOOL boundaryEnabled=editor.navigationItem.rightBarButtonItem.enabled;
+    BOOL rejectsMore=![editor textView:editor.editor shouldChangeTextInRange:NSMakeRange(boundary.length,0) replacementText:@"b"];
+    BOOL rejectsInvalidRange=![editor textView:editor.editor shouldChangeTextInRange:NSMakeRange(boundary.length+1,0) replacementText:@"b"];
+    BOOL intact=[editor.editor.text isEqual:boundary];
+    editor.editor.text=[boundary stringByAppendingString:@"b"];[editor textViewDidChange:editor.editor];
+    RBNoteValidationTap(editor.navigationItem.rightBarButtonItem);
+    checks[@"noteLimitRejectsOverflowWithoutTruncatingCharacters"]=@(allowsWholeCharacter&&boundary.length==RBAnnotationNoteLimit&&boundaryEnabled&&rejectsMore&&rejectsInvalidRange&&intact&&saves==0&&!editor.navigationItem.rightBarButtonItem.enabled);
+
+    NSString *draft=@"First line\nSecond line — café 😀";
+    editor.editor.text=draft;[editor textViewDidChange:editor.editor];RBNoteValidationTap(editor.navigationItem.rightBarButtonItem);
+    checks[@"noteFailedSaveKeepsEditableDraftAndFeedback"]=@(saves==1&&editor.closeCount==0&&[submitted isEqual:draft]&&[editor.editor.text isEqual:draft]&&editor.editor.editable&&editor.navigationItem.rightBarButtonItem.enabled&&[editor.statusLabel.text isEqual:@"Fixture storage is temporarily unavailable."]);
+    accept=YES;RBNoteValidationTap(editor.navigationItem.rightBarButtonItem);RBNoteValidationTap(editor.navigationItem.rightBarButtonItem);
+    RBNoteValidationTap(editor.navigationItem.leftBarButtonItem);
+    checks[@"noteSuccessfulSaveClosesOnceAndRejectsDuplicateAction"]=@(saves==2&&editor.closeCount==1&&[submitted isEqual:draft]&&!editor.navigationItem.rightBarButtonItem.enabled&&!editor.capturedPresentation);
+
+    __block NSUInteger cancelSaves=0;
+    RBNoteEditorValidationProbe *unchanged=[RBNoteEditorValidationProbe new];unchanged.initialNote=@"Existing note";unchanged.quote=@"Synthetic quote";
+    unchanged.saveNote=^BOOL(NSString *value){cancelSaves++;return YES;};(void)unchanged.view;
+    RBNoteValidationTap(unchanged.navigationItem.leftBarButtonItem);
+    RBNoteEditorValidationProbe *changed=[RBNoteEditorValidationProbe new];changed.initialNote=@"Existing note";changed.quote=@"Synthetic quote";
+    changed.saveNote=^BOOL(NSString *value){cancelSaves++;return YES;};(void)changed.view;
+    changed.editor.text=@"Unsaved revision";[changed textViewDidChange:changed.editor];RBNoteValidationTap(changed.navigationItem.leftBarButtonItem);
+    UIAlertController *confirmation=[changed.capturedPresentation isKindOfClass:[UIAlertController class]]?(UIAlertController *)changed.capturedPresentation:nil;
+    NSUInteger keep=0,discard=0;
+    for(UIAlertAction *action in confirmation.actions){if(action.style==UIAlertActionStyleCancel)keep++;if(action.style==UIAlertActionStyleDestructive)discard++;}
+    checks[@"noteCancelProtectsChangedDraftWithoutSaving"]=@(unchanged.closeCount==1&&!unchanged.capturedPresentation&&changed.closeCount==0&&[changed.editor.text isEqual:@"Unsaved revision"]&&keep==1&&discard==1&&cancelSaves==0);
+    changed.capturedPresentation=nil; // Release the captured alert's action blocks.
+
+    RBNoteEditorValidationProbe *layout=[RBNoteEditorValidationProbe new];
+    layout.quote=[@"" stringByPaddingToLength:240 withString:@"A longer synthetic quotation for layout. " startingAtIndex:0];layout.initialNote=@"";
+    (void)layout.view;
+    // Large UI fonts stress keyboard avoidance without changing system settings.
+    layout.editor.font=[UIFont systemFontOfSize:32];layout.placeholder.font=layout.editor.font;
+    layout.quoteLabel.font=[UIFont systemFontOfSize:28];layout.statusLabel.font=[UIFont systemFontOfSize:40];
+    BOOL fits=YES;NSMutableArray *details=[NSMutableArray array];
+    for(NSArray *size in @[@[@320,@480,@216],@[@768,@600,@264],@[@320,@360,@0]]){
+        CGFloat width=[size[0] doubleValue],height=[size[1] doubleValue],keyboard=[size[2] doubleValue];
+        layout.view.frame=CGRectMake(0,0,width,height);layout.keyboardOverlap=keyboard;[layout viewDidLayoutSubviews];
+        CGRect available=CGRectMake(0,0,width,height-keyboard);
+        NSArray *views=@[layout.quoteLabel,layout.editor,layout.statusLabel];
+        for(NSUInteger i=0;i<views.count;i++){
+            UIView *view=views[i];CGRect rect=view.frame;
+            fits=fits&&!view.hidden&&isfinite(rect.origin.x)&&isfinite(rect.origin.y)&&isfinite(rect.size.width)&&isfinite(rect.size.height)&&CGRectContainsRect(available,rect);
+            for(NSUInteger j=i+1;j<views.count;j++){CGRect intersection=CGRectIntersection(rect,[views[j] frame]);fits=fits&&(CGRectIsNull(intersection)||CGRectIsEmpty(intersection));}
+        }
+        fits=fits&&layout.editor.frame.size.height>=44&&CGRectContainsRect(layout.editor.frame,layout.placeholder.frame)&&!layout.placeholder.hidden;
+        [details addObject:@{@"width":@(width),@"height":@(height),@"keyboard":@(keyboard),@"quote":RBNoteValidationFrame(layout.quoteLabel.frame),@"editor":RBNoteValidationFrame(layout.editor.frame),@"status":RBNoteValidationFrame(layout.statusLabel.frame),@"placeholder":RBNoteValidationFrame(layout.placeholder.frame)}];
+    }
+    checks[@"noteLargeTypeLayoutKeepsEditorAndStatusAboveKeyboard"]=@(fits);
+    BOOL ok=YES;for(NSNumber *value in checks.allValues)ok=ok&&value.boolValue;
+    return @{@"ok":@(ok),@"checks":checks,@"layoutDetails":details,@"scope":@"Synthetic note data; production actions and delegate; presentation captured without showing UI or accessing storage."};
+}
