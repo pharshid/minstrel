@@ -1,6 +1,8 @@
 #import "RBStorytellerLogin.h"
 #import "RBOPDSCatalog.h"
 #import <math.h>
+#import <Security/Security.h>
+#import <dispatch/dispatch.h>
 
 enum { RBStorytellerJSONLimit=32*1024 };
 static NSError *LoginError(NSString *message) {
@@ -83,11 +85,96 @@ static NSString *SessionToken(NSDictionary *json) {
     NSCharacterSet *allowed=[NSCharacterSet characterSetWithCharactersInString:@"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._~+/="];
     return [token rangeOfCharacterFromSet:allowed.invertedSet].location==NSNotFound?token:nil;
 }
+// Only the selected, canonical origin is a lookup key. No account listing,
+// background login, synchronizable records, or preference/file token fallback.
+static NSDictionary *KeychainQuery(NSURL *origin) {
+    NSURL *canonical=RBStorytellerOrigin(origin.absoluteString);
+    NSString *bundle=[NSBundle mainBundle].bundleIdentifier;
+    if(!canonical||!bundle.length||![canonical.absoluteString isEqual:origin.absoluteString])return nil;
+    return @{(__bridge id)kSecClass:(__bridge id)kSecClassGenericPassword,
+        (__bridge id)kSecAttrService:[bundle stringByAppendingString:@".storyteller.session.v1"],
+        (__bridge id)kSecAttrAccount:canonical.absoluteString,
+        (__bridge id)kSecAttrSynchronizable:@NO};
+}
+static NSDictionary *SessionRecord(NSURL *origin,id input) {
+    if(![input isKindOfClass:[NSDictionary class]])return nil;
+    NSDictionary *r=input;
+    NSString *token=SessionToken(@{@"access_token":r[@"token"]?:@"",@"token_type":@"bearer"});
+    NSString *user=AccountText(r[@"userID"],128),*name=AccountText(r[@"username"],128);
+    if(!KeychainQuery(origin)||![r[@"origin"] isEqual:origin.absoluteString]||
+       !BoundedInteger(r[@"version"],1,1)||!token||!user||!name)return nil;
+    return @{@"version":@1,@"origin":origin.absoluteString,@"token":[token copy],
+        @"userID":[user copy],@"username":[name copy]};
+}
+// All local read/replace/delete sequences use the same lock, including
+// rejection callbacks from the serialized transfer worker.
+static NSObject *KeychainLock(void) {
+    static NSObject *lock;static dispatch_once_t once;
+    dispatch_once(&once,^{lock=[NSObject new];});return lock;
+}
+static NSDictionary *ReadRemembered(NSURL *origin,OSStatus *result) {
+    NSDictionary *base=KeychainQuery(origin);if(!base){if(result)*result=errSecParam;return nil;}
+    @synchronized(KeychainLock()){
+        NSMutableDictionary *query=[base mutableCopy];
+        query[(__bridge id)kSecMatchLimit]=(__bridge id)kSecMatchLimitOne;
+        query[(__bridge id)kSecReturnData]=@YES;query[(__bridge id)kSecReturnAttributes]=@YES;
+        CFTypeRef value=NULL;
+        OSStatus status=SecItemCopyMatching((__bridge CFDictionaryRef)query,&value);
+        id returned=value?CFBridgingRelease(value):nil;
+        NSDictionary *record=nil;
+        if(status==errSecSuccess){
+            if([returned isKindOfClass:[NSDictionary class]]&&
+               [returned[(__bridge id)kSecAttrAccessible] isEqual:(__bridge id)kSecAttrAccessibleWhenUnlockedThisDeviceOnly]&&
+               [returned[(__bridge id)kSecValueData] isKindOfClass:[NSData class]])
+                record=SessionRecord(origin,JSONObject(returned[(__bridge id)kSecValueData]));
+            if(!record)status=errSecDecode;
+        }
+        if(result)*result=status;return record;
+    }
+}
+static OSStatus Remember(NSURL *origin,NSDictionary *input) {
+    NSDictionary *base=KeychainQuery(origin),*record=SessionRecord(origin,input);
+    if(!base||!record)return errSecParam;
+    NSData *data=[NSJSONSerialization dataWithJSONObject:record options:0 error:nil];
+    if(!data.length||data.length>RBStorytellerJSONLimit)return errSecParam;
+    @synchronized(KeychainLock()){
+        NSDictionary *attributes=@{(__bridge id)kSecValueData:data,
+            (__bridge id)kSecAttrAccessible:(__bridge id)kSecAttrAccessibleWhenUnlockedThisDeviceOnly};
+        NSMutableDictionary *query=[base mutableCopy];[query addEntriesFromDictionary:attributes];
+        OSStatus status=SecItemAdd((__bridge CFDictionaryRef)query,NULL);
+        if(status==errSecDuplicateItem)status=SecItemUpdate((__bridge CFDictionaryRef)base,(__bridge CFDictionaryRef)attributes);
+        if(status!=errSecSuccess)return status;
+        OSStatus readStatus=errSecSuccess;
+        NSDictionary *roundtrip=ReadRemembered(origin,&readStatus);
+        if(readStatus==errSecSuccess&&[roundtrip isEqual:record])return errSecSuccess;
+        // A save without successful readback is not a remembered session.
+        // This item was just written under the same lock; remove it rather
+        // than silently leaving an unusable or unverified token behind.
+        OSStatus removed=SecItemDelete((__bridge CFDictionaryRef)base);
+        return removed==errSecSuccess||removed==errSecItemNotFound?errSecDecode:removed;
+    }
+}
+static OSStatus ForgetRemembered(NSURL *origin,NSString *expectedToken,NSString *expectedUser) {
+    NSDictionary *query=KeychainQuery(origin);if(!query)return errSecParam;
+    @synchronized(KeychainLock()){
+        if(expectedToken){
+            OSStatus status=errSecSuccess;NSDictionary *current=ReadRemembered(origin,&status);
+            if(status==errSecItemNotFound)return errSecSuccess;
+            if(status!=errSecSuccess)return status;
+            // Do not delete a newly approved session from an old callback.
+            if(![current[@"token"] isEqual:expectedToken]||![current[@"userID"] isEqual:expectedUser])return errSecSuccess;
+        }
+        OSStatus status=SecItemDelete((__bridge CFDictionaryRef)query);
+        return status==errSecItemNotFound?errSecSuccess:status;
+    }
+}
 @interface RBStorytellerSession ()
 @property(nonatomic,strong,readwrite) NSURL *origin;
 @property(nonatomic,copy,readwrite) NSString *userID,*username;
 @property(nonatomic,copy) NSString *token;
+@property(nonatomic) BOOL mayHaveRememberedToken;
 - (instancetype)initWithOrigin:(NSURL *)origin token:(NSString *)token identity:(NSDictionary *)identity;
+- (OSStatus)remember;
 @end
 @implementation RBStorytellerSession
 - (instancetype)initWithOrigin:(NSURL *)origin token:(NSString *)token identity:(NSDictionary *)identity {
@@ -102,6 +189,21 @@ static NSString *SessionToken(NSDictionary *json) {
     @synchronized(self){return _token.length?[@"Bearer " stringByAppendingString:_token]:nil;}
 }
 - (void)invalidate {@synchronized(self){_token=nil;}}
+- (OSStatus)remember {
+    @synchronized(self){
+        if(!_token.length)return errSecParam;
+        self.mayHaveRememberedToken=YES;
+        return Remember(self.origin,@{@"version":@1,@"origin":self.origin.absoluteString,
+            @"token":_token,@"userID":self.userID,@"username":self.username});
+    }
+}
+- (BOOL)forgetAndInvalidate {
+    @synchronized(self){
+        // No token means there is no active session to match.
+        OSStatus status=_token.length&&self.mayHaveRememberedToken?ForgetRemembered(self.origin,_token,self.userID):errSecSuccess;
+        _token=nil;return status==errSecSuccess;
+    }
+}
 @end
 
 // Bounded, one-shot HTTPS JSON request. Never redirects, handles cookies,
@@ -162,6 +264,10 @@ static NSString *SessionToken(NSDictionary *json) {
 - (void)handleChallenge:(NSURLAuthenticationChallenge *)challenge completion:(void (^)(NSURLSessionAuthChallengeDisposition,NSURLCredential *))completion {
     BOOL trust=!self.finished&&[challenge.protectionSpace.authenticationMethod isEqual:NSURLAuthenticationMethodServerTrust];
     completion(trust?NSURLSessionAuthChallengePerformDefaultHandling:NSURLSessionAuthChallengeCancelAuthenticationChallenge,nil);
+    NSHTTPURLResponse *http=[challenge.failureResponse isKindOfClass:[NSHTTPURLResponse class]]?(NSHTTPURLResponse *)challenge.failureResponse:nil;
+    if(!self.finished&&!trust&&http.statusCode==401&&RBStorytellerSameOrigin(self.origin,http.URL)){
+        self.status=401;[self finish:nil error:LoginError(@"The server rejected this session.")];
+    }
 }
 - (void)URLSession:(NSURLSession *)session didReceiveChallenge:(NSURLAuthenticationChallenge *)challenge completionHandler:(void (^)(NSURLSessionAuthChallengeDisposition,NSURLCredential *))completionHandler {
     [self handleChallenge:challenge completion:completionHandler];
@@ -198,6 +304,8 @@ static NSString *SessionToken(NSDictionary *json) {
 @property(nonatomic,strong) RBStorytellerRequest *request;
 @property(nonatomic,strong) NSDictionary *authorization;
 @property(nonatomic,strong) RBStorytellerSession *approvedSession;
+@property(nonatomic,strong) NSDictionary *rememberedAccount;
+@property(nonatomic) BOOL keychainUnavailable;
 @property(nonatomic,copy) NSString *status;
 @property(nonatomic,copy) void(^completion)(RBStorytellerSession *);
 @property(nonatomic) BOOL started,closed;
@@ -214,12 +322,12 @@ static NSString *SessionToken(NSDictionary *json) {
 }
 - (void)viewDidAppear:(BOOL)animated {
     [super viewDidAppear:animated];
-    if(!self.started){self.started=YES;[self begin];}
+    if(!self.started){self.started=YES;[self checkRemembered];}
 }
 - (void)viewWillDisappear:(BOOL)animated {
     [super viewWillDisappear:animated];
     if(self.isMovingFromParentViewController||self.isBeingDismissed||self.navigationController.isBeingDismissed){
-        self.closed=YES;[self.request cancel];self.request=nil;self.authorization=nil;
+        self.closed=YES;[self.request cancel];self.request=nil;self.authorization=nil;self.rememberedAccount=nil;
         [self.approvedSession invalidate];self.approvedSession=nil;self.completion=nil;
     }
 }
@@ -236,8 +344,47 @@ static NSString *SessionToken(NSDictionary *json) {
     };
     [self.tableView reloadData];[request start:path method:method body:body token:token];
 }
+- (void)checkRemembered {
+    OSStatus status=errSecSuccess;self.rememberedAccount=ReadRemembered(self.origin,&status);
+    if(self.rememberedAccount){
+        [self setMessage:@"A remembered account is available for this HTTPS server. Choose Resume to verify it online, or Forget to remove it."];
+        return;
+    }
+    if(status==errSecItemNotFound){[self begin];return;}
+    self.keychainUnavailable=YES;
+    [self setMessage:@"The remembered-account store could not be read. You can try to forget this server's saved account or use a temporary session."];
+}
+- (void)resumeRemembered {
+    if(self.request||!self.rememberedAccount)return;
+    NSDictionary *remembered=self.rememberedAccount;
+    [self setMessage:@"Verifying the remembered account on this server…"];
+    __weak RBStorytellerLoginController *weakSelf=self;
+    [self requestPath:@"/api/v2/user" method:@"GET" body:nil token:remembered[@"token"] completion:^(NSInteger status,NSDictionary *json,NSError *error){
+        RBStorytellerLoginController *owner=weakSelf;if(!owner||owner.rememberedAccount!=remembered)return;
+        RBStorytellerSession *verified=status==200&&!error?[[RBStorytellerSession alloc] initWithOrigin:owner.origin token:remembered[@"token"] identity:json]:nil;
+        if(verified&&[verified.userID isEqual:remembered[@"userID"]]){
+            verified.mayHaveRememberedToken=YES;owner.approvedSession=verified;owner.rememberedAccount=nil;
+            [owner setMessage:@"Remembered account verified. Continue to open its catalog."];
+            return;
+        }
+        if(status==401||(verified&&![verified.userID isEqual:remembered[@"userID"]])){
+            OSStatus removed=ForgetRemembered(owner.origin,remembered[@"token"],remembered[@"userID"]);
+            owner.rememberedAccount=nil;owner.keychainUnavailable=removed!=errSecSuccess;
+            [owner setMessage:removed==errSecSuccess?@"The saved session was rejected or no longer identifies the same account. Request a new code.":@"Saved-session removal failed. Forget this server's account before remembering another."];
+            return;
+        }
+        [owner setMessage:error.localizedDescription?:@"Could not verify the remembered account. Retry or forget it."];
+    }];
+}
+- (void)forgetAccount {
+    if(self.request)return;
+    OSStatus status=ForgetRemembered(self.origin,nil,nil);
+    if(status!=errSecSuccess){self.keychainUnavailable=YES;[self setMessage:@"Could not remove the remembered account. No new account will be saved until removal succeeds."];return;}
+    self.rememberedAccount=nil;self.keychainUnavailable=NO;
+    [self setMessage:@"Remembered account removed. Request a new device code."];
+}
 - (void)begin {
-    self.authorization=nil;[self.approvedSession invalidate];self.approvedSession=nil;
+    self.rememberedAccount=nil;self.authorization=nil;[self.approvedSession invalidate];self.approvedSession=nil;
     [self setMessage:@"Requesting a device code…"];
     __weak RBStorytellerLoginController *weakSelf=self;
     [self requestPath:@"/api/v2/device/start" method:@"POST" body:nil token:nil completion:^(NSInteger status,NSDictionary *json,NSError *error){
@@ -283,8 +430,15 @@ static NSString *SessionToken(NSDictionary *json) {
         [owner setMessage:owner.approvedSession?[NSString stringWithFormat:@"Approved account: %@. Continue to open its catalog.",owner.approvedSession.username]:@"Could not verify the account. Request a new code."];
     }];
 }
-- (void)completeLogin {
+- (void)completeLoginRemembering:(BOOL)remember {
     if(self.request||!self.approvedSession.isValid||self.closed)return;
+    if(remember){
+        if(self.keychainUnavailable||[self.approvedSession remember]!=errSecSuccess){
+            self.keychainUnavailable=YES;
+            [self setMessage:@"Could not confirm a saved account in the device Keychain. Continue temporarily, or go back and use Forget remembered account to retry removal."];
+            return;
+        }
+    }
     RBStorytellerSession *session=self.approvedSession;self.approvedSession=nil;self.authorization=nil;
     void(^completion)(RBStorytellerSession *)=self.completion;self.completion=nil;self.closed=YES;
     if(completion)completion(session);
@@ -292,13 +446,21 @@ static NSString *SessionToken(NSDictionary *json) {
 - (NSArray *)rows {
     NSMutableArray *rows=[NSMutableArray arrayWithArray:@[@{@"title":@"Server",@"detail":self.origin.absoluteString?:@"",@"action":@0},
         @{@"title":@"Sign-in status",@"detail":self.status?:@"",@"action":@0}]];
-    if(self.approvedSession.isValid)[rows addObject:@{@"title":@"Continue to catalog",@"detail":self.approvedSession.username,@"action":@4}];
-    else if(self.authorization){
+    if(self.approvedSession.isValid){
+        [rows addObject:@{@"title":@"Continue to catalog",@"detail":self.approvedSession.username,@"action":@4}];
+        if(!self.keychainUnavailable)[rows addObject:@{@"title":@"Remember on this iPad and continue",@"detail":@"Use the device-only Keychain. No password is stored.",@"action":@5}];
+    }else if(self.rememberedAccount){
+        [rows addObject:@{@"title":@"Resume remembered account",@"detail":self.rememberedAccount[@"username"],@"action":@6}];
+        [rows addObject:@{@"title":@"Forget remembered account",@"detail":@"Remove the saved token for this server",@"action":@7}];
+    }else if(self.authorization){
         [rows addObject:@{@"title":@"Approval code",@"detail":self.authorization[@"userCode"],@"action":@0}];
         [rows addObject:@{@"title":@"Open approval page",@"detail":[self.authorization[@"verification"] absoluteString],@"action":@1}];
         [rows addObject:@{@"title":@"Check approval",@"detail":@"After approving in your browser",@"action":@2}];
         [rows addObject:@{@"title":@"Request new code",@"detail":@"Abandon the previous device code",@"action":@3}];
-    }else if(!self.request)[rows addObject:@{@"title":@"Request new code",@"detail":@"Retry device authorization",@"action":@3}];
+    }else if(!self.request){
+        if(self.keychainUnavailable)[rows addObject:@{@"title":@"Forget remembered account",@"detail":@"Retry removal for this server",@"action":@7}];
+        [rows addObject:@{@"title":@"Request new code",@"detail":@"Retry device authorization",@"action":@3}];
+    }
     return rows;
 }
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {return self.rows.count;}
@@ -317,7 +479,7 @@ static NSString *SessionToken(NSDictionary *json) {
     if(action==1){
         NSURL *url=self.authorization[@"verification"];
         if(RBStorytellerSameOrigin(self.origin,url))[[UIApplication sharedApplication] openURL:url];
-    }else if(action==2)[self checkApproval];else if(action==3)[self begin];else if(action==4)[self completeLogin];
+    }else if(action==2)[self checkApproval];else if(action==3)[self begin];else if(action==4)[self completeLoginRemembering:NO];else if(action==5)[self completeLoginRemembering:YES];else if(action==6)[self resumeRemembered];else if(action==7)[self forgetAccount];
 }
 @end
 
@@ -359,4 +521,62 @@ NSDictionary *RBStorytellerLoginNativeValidation(void) {
     [cancelled cancel];[cancelled URLSession:nil task:nil didCompleteWithError:nil];
     checks[@"storytellerCancellationDiscardsCallback"]=@(cancelled.finished&&!called);
     return checks;
+}
+
+
+NSDictionary *RBStorytellerKeychainNativeValidation(void) {
+    NSMutableDictionary *report=[NSMutableDictionary dictionary];
+    NSMutableDictionary *checks=[NSMutableDictionary dictionary];report[@"checks"]=checks;
+    NSURL *origin=RBStorytellerOrigin([NSString stringWithFormat:@"https://fixture-%@.invalid",[[NSUUID UUID].UUIDString lowercaseString]]);
+    NSURL *other=RBStorytellerOrigin([NSString stringWithFormat:@"https://fixture-%@.invalid",[[NSUUID UUID].UUIDString lowercaseString]]);
+    NSDictionary *identity=@{@"id":@"fixture-account",@"username":@"Fixture"};
+    RBStorytellerSession *old=[[RBStorytellerSession alloc] initWithOrigin:origin token:@"fixture-keychain-token-a" identity:identity];
+    RBStorytellerSession *newer=[[RBStorytellerSession alloc] initWithOrigin:origin token:@"fixture-keychain-token-b" identity:identity];
+    NSDictionary *record=@{@"version":@1,@"origin":origin.absoluteString,@"token":@"fixture-keychain-token-a",@"userID":identity[@"id"],@"username":identity[@"username"]};
+    checks[@"keychainRecordRequiresExactOriginAndValidSchema"]=@(SessionRecord(origin,record)&&!SessionRecord(other,record)&&!SessionRecord(origin,@{@"token":@"bad"}));
+    NSDictionary *query=KeychainQuery(origin);
+    checks[@"keychainScopeUsesBundleAndNonsynchronizingOrigin"]=@([query[(__bridge id)kSecAttrService] hasPrefix:[NSBundle mainBundle].bundleIdentifier]&&[query[(__bridge id)kSecAttrAccount] isEqual:origin.absoluteString]&&[query[(__bridge id)kSecAttrSynchronizable] isEqual:@NO]);
+    checks[@"sessionOnlySignOutNeverRequiresKeychain"]=@(old.isValid&&[old forgetAndInvalidate]&&!old.isValid);
+    old=[[RBStorytellerSession alloc] initWithOrigin:origin token:@"fixture-keychain-token-a" identity:identity];
+    // Actual Security.framework mutations are limited to the separate
+    // validation bundle and newly generated reserved .invalid origins.
+    if(![[NSBundle mainBundle].bundleIdentifier isEqual:@"local.dev.minstreltext.validation"]){
+        report[@"storageExercised"]=@NO;report[@"available"]=@NO;
+        report[@"reason"]=@"Storage mutation requires the isolated validation bundle.";
+    }else{
+        OSStatus status=errSecSuccess;
+        NSDictionary *existing=ReadRemembered(origin,&status);
+        report[@"initialStatus"]=@(status);
+        report[@"storageExercised"]=@YES;
+        if(!existing&&status==errSecItemNotFound){
+            OSStatus saved=[old remember];
+            report[@"saveStatus"]=@(saved);
+            if(saved==errSecSuccess){
+                report[@"available"]=@YES;
+                NSDictionary *loaded=ReadRemembered(origin,&status);
+                checks[@"keychainDeviceOnlyRoundTrip"]=@(status==errSecSuccess&&[loaded isEqual:record]);
+                OSStatus otherStatus=errSecSuccess;
+                checks[@"keychainSeparateOriginNotReadable"]=@(!ReadRemembered(other,&otherStatus)&&otherStatus==errSecItemNotFound);
+                OSStatus replaced=[newer remember];
+                checks[@"keychainUpdateReadback"]=@(replaced==errSecSuccess&&[ReadRemembered(origin,&status)[@"token"] isEqual:@"fixture-keychain-token-b"]&&status==errSecSuccess);
+                BOOL forgottenOld=[old forgetAndInvalidate];
+                checks[@"keychainStaleSessionCannotEraseReplacement"]=@(forgottenOld&&!old.isValid&&[ReadRemembered(origin,&status)[@"token"] isEqual:@"fixture-keychain-token-b"]);
+                BOOL forgottenNew=[newer forgetAndInvalidate];
+                checks[@"keychainSignOutDeletesMatchingSavedSession"]=@(forgottenNew&&!newer.isValid&&!ReadRemembered(origin,&status)&&status==errSecItemNotFound);
+            }else{
+                report[@"available"]=@NO;
+                checks[@"keychainSaveFailureKeepsTemporarySessionUsable"]=@(old.isValid&&[[old authorizationForURL:Endpoint(origin,@"/opds/v2")] isEqual:@"Bearer fixture-keychain-token-a"]);
+            }
+            OSStatus cleanup=ForgetRemembered(origin,nil,nil);report[@"cleanupStatus"]=@(cleanup);
+            OSStatus after=errSecSuccess;NSDictionary *left=ReadRemembered(origin,&after);
+            if([report[@"available"] boolValue])checks[@"keychainTestRecordRemoved"]=@(cleanup==errSecSuccess&&!left&&after==errSecItemNotFound);
+            else report[@"cleanupConfirmed"]=@(!left&&after==errSecItemNotFound);
+        }else{
+            report[@"available"]=@NO;
+            checks[@"keychainUnavailableLeavesSessionOnlyUsable"]=@([[old authorizationForURL:Endpoint(origin,@"/opds/v2")] isEqual:@"Bearer fixture-keychain-token-a"]);
+        }
+    }
+    [old invalidate];[newer invalidate];
+    BOOL ok=YES;for(NSNumber *value in checks.allValues)ok=ok&&value.boolValue;report[@"ok"]=@(ok);
+    return report;
 }

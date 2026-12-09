@@ -9,6 +9,7 @@
 #import "RBAnnotationPresentation.h"
 #import "RBOPDSCatalog.h"
 #import "RBStorytellerPosition.h"
+#import "RBStorytellerLogin.h"
 #import <objc/runtime.h>
 #import <mach/mach.h>
 #import <math.h>
@@ -80,6 +81,8 @@ static void CollectLabels(UIView *root,NSMutableArray *strings) {
     if(![self check:[catalog[@"ok"] boolValue] name:@"offlineOPDSFixtures"])return;
     NSDictionary *storyteller=RBStorytellerPositionNativeValidation();self.report[@"storytellerPosition"]=storyteller;
     if(![self check:[storyteller[@"ok"] boolValue] name:@"offlineStorytellerPositionFixtures"])return;
+    NSDictionary *keychain=RBStorytellerKeychainNativeValidation();self.report[@"storytellerKeychain"]=keychain;
+    if(![self check:[keychain[@"ok"] boolValue] name:@"offlineStorytellerKeychainFixtures"])return;
     self.timer=[NSTimer timerWithTimeInterval:0.15 target:self selector:@selector(tick:) userInfo:nil repeats:YES];
     [[NSRunLoop mainRunLoop] addTimer:self.timer forMode:NSRunLoopCommonModes];
     self.began=[NSProcessInfo processInfo].systemUptime;

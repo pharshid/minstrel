@@ -201,7 +201,7 @@ static bool CommitTransfer(void *context) {return [(__bridge RBOPDSTransfer *)co
     completion(NSURLSessionAuthChallengeCancelAuthenticationChallenge,nil);
     NSHTTPURLResponse *http=[challenge.failureResponse isKindOfClass:[NSHTTPURLResponse class]]?(NSHTTPURLResponse *)challenge.failureResponse:nil;
     if(self.storytellerSession&&http.statusCode==401&&RBStorytellerSameOrigin(self.storytellerSession.origin,http.URL)){
-        [self.storytellerSession invalidate];[self finish:nil error:TransferError(@"The Storyteller session expired or was rejected. Sign in again.")];
+        BOOL removed=[self.storytellerSession forgetAndInvalidate];[self finish:nil error:TransferError(removed?@"The Storyteller session expired or was rejected. Sign in again.":@"Session rejected. Saved-account removal failed; forget the account before signing in again.")];
     }
 }
 - (void)URLSession:(NSURLSession *)session task:(NSURLSessionTask *)task
@@ -222,7 +222,7 @@ static bool CommitTransfer(void *context) {return [(__bridge RBOPDSTransfer *)co
     if(!http||!url||self.receivedResponse)failure=@"The server did not return a supported HTTP response.";
     else if(self.storytellerSession&&!RBStorytellerSameOrigin(self.storytellerSession.origin,response.URL))failure=@"The response came from outside the signed-in HTTPS server.";
     else if(http.statusCode==401){
-        if(self.storytellerSession){[self.storytellerSession invalidate];failure=@"The Storyteller session expired or was rejected. Sign in again.";}
+        if(self.storytellerSession){BOOL removed=[self.storytellerSession forgetAndInvalidate];failure=removed?@"The Storyteller session expired or was rejected. Sign in again.":@"Session rejected. Saved-account removal failed; forget the account before signing in again.";}
         else failure=@"This catalog requires authentication. For Storyteller, use its Sign In action.";
     }else if(http.statusCode==403)failure=@"The account does not have permission for this catalog or publication.";
     else if(http.statusCode!=200)failure=[NSString stringWithFormat:@"The server returned HTTP %ld.",(long)http.statusCode];
@@ -359,7 +359,7 @@ static bool CommitTransfer(void *context) {return [(__bridge RBOPDSTransfer *)co
 }
 - (void)signOutStoryteller {
     if(self.transfer||!self.storytellerSession)return;
-    RBStorytellerSession *session=self.storytellerSession;[session invalidate];
+    RBStorytellerSession *session=self.storytellerSession;BOOL removed=[session forgetAndInvalidate];
     RBOPDSController *root=nil;
     for(UIViewController *controller in self.navigationController.viewControllers){
         if(![controller isKindOfClass:[RBOPDSController class]])continue;
@@ -370,6 +370,7 @@ static bool CommitTransfer(void *context) {return [(__bridge RBOPDSTransfer *)co
         }
     }
     if(root&&root!=self)[self.navigationController popToViewController:root animated:YES];
+    if(!removed)[(root?:self) showMessage:@"The active session was cleared, but its saved account could not be removed. Use Forget remembered account on the sign-in screen." title:@"Sign Out"];
 }
 - (void)updateButton {
     if(self.transfer){
@@ -384,7 +385,7 @@ static bool CommitTransfer(void *context) {return [(__bridge RBOPDSTransfer *)co
 }
 - (void)enterStoryteller {
     if(self.transfer||self.storytellerSession||self.navigationController.viewControllers.count>=12)return;
-    UIAlertController *alert=[UIAlertController alertControllerWithTitle:@"Storyteller Sign In" message:@"Enter the server's HTTPS origin. A browser approval is required; Minstrel never asks for your password." preferredStyle:UIAlertControllerStyleAlert];
+    UIAlertController *alert=[UIAlertController alertControllerWithTitle:@"Storyteller Sign In" message:@"Enter the server's HTTPS origin. Resume a remembered account or approve a new device code in your browser. Minstrel never asks for your password." preferredStyle:UIAlertControllerStyleAlert];
     [alert addTextFieldWithConfigurationHandler:^(UITextField *field){
         field.placeholder=@"https://storyteller.example";field.keyboardType=UIKeyboardTypeURL;
         field.autocapitalizationType=UITextAutocapitalizationTypeNone;field.autocorrectionType=UITextAutocorrectionTypeNo;
