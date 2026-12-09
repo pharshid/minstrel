@@ -1,4 +1,7 @@
 #import "RBReadingUI.h"
+#import "RBAnnotationUI.h"
+#import "RBAnnotationPresentation.h"
+#import <QuartzCore/QuartzCore.h>
 #import <DTCoreText/DTCoreTextConstants.h>
 #import <DTCoreText/DTCoreTextLayoutFrame.h>
 #import <DTCoreText/DTCoreTextLayoutLine.h>
@@ -30,7 +33,186 @@ UIColor *RBReadingBackground(NSDictionary *options) {
 UIColor *RBReadingForeground(NSDictionary *options) {
     return [options[@"theme"] isEqual:@"night"]?[UIColor colorWithWhite:0.91 alpha:1]:[UIColor colorWithWhite:0.12 alpha:1];
 }
+@interface RBAccessibleTextView ()
+@property(nonatomic) NSRange selectedRange,initialSelection;
+@property(nonatomic,strong) CAShapeLayer *selectionLayer;
+@property(nonatomic,strong) UIControl *leadingHandle,*trailingHandle;
+@property(nonatomic) BOOL menuOwned,draggingHandle;
+@property(nonatomic) CGRect menuRect;
+@end
 @implementation RBAccessibleTextView
+- (BOOL)canBecomeFirstResponder {return self.selectedRange.length>0;}
+- (void)setAttributedString:(NSAttributedString *)string {
+    [self clearSelection];self.selectionText=nil;self.selectionScope=NSMakeRange(0,string.length);
+    [super setAttributedString:string];
+}
+- (void)setSelectionScope:(NSRange)scope {
+    if(!NSEqualRanges(_selectionScope,scope))[self clearSelection];
+    _selectionScope=scope;
+}
+- (NSString *)selectedText {
+    NSString *text=self.selectionText;
+    NSRange range=self.selectedRange;
+    if(!range.length||text.length!=self.attributedString.length||range.location>text.length||range.length>text.length-range.location)return nil;
+    NSString *quote=[text substringWithRange:range];
+    return RBAnnotationMatches(text,range,quote)?quote:nil;
+}
+- (void)clearSelection {
+    _selectedRange=NSMakeRange(0,0);_initialSelection=NSMakeRange(0,0);
+    [_selectionLayer removeFromSuperlayer];_selectionLayer=nil;
+    [_leadingHandle removeFromSuperview];_leadingHandle=nil;
+    [_trailingHandle removeFromSuperview];_trailingHandle=nil;
+    _draggingHandle=NO;
+    if(_menuOwned){
+        UIMenuController *menu=[UIMenuController sharedMenuController];
+        [menu setMenuVisible:NO animated:NO];menu.menuItems=nil;_menuOwned=NO;
+    }
+    if(self.isFirstResponder)[self resignFirstResponder];
+}
+- (void)didMoveToWindow {
+    [super didMoveToWindow];if(!self.window)[self clearSelection];
+}
+- (void)setContentOffset:(CGPoint)offset {
+    if(self.selectedRange.length&&!CGPointEqualToPoint(self.contentOffset,offset))[self clearSelection];
+    [super setContentOffset:offset];
+}
+- (UIControl *)newHandle:(BOOL)leading {
+    UIControl *handle=[[UIControl alloc] initWithFrame:CGRectMake(0,0,44,44)];
+    handle.backgroundColor=[UIColor clearColor];handle.accessibilityElementsHidden=YES;
+    UIView *stem=[[UIView alloc] initWithFrame:CGRectMake(21,12,2,20)];stem.backgroundColor=[UIColor colorWithRed:0.1 green:0.45 blue:0.95 alpha:1];
+    stem.userInteractionEnabled=NO;[handle addSubview:stem];
+    UIView *dot=[[UIView alloc] initWithFrame:CGRectMake(16,leading?3:29,12,12)];dot.backgroundColor=stem.backgroundColor;
+    dot.layer.cornerRadius=6;dot.userInteractionEnabled=NO;[handle addSubview:dot];
+    UIPanGestureRecognizer *pan=[[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(dragSelectionHandle:)];
+    [handle addGestureRecognizer:pan];[self addSubview:handle];return handle;
+}
+- (BOOL)drawSelection {
+    DTAttributedTextContentView *content=self.attributedTextContentView;
+    if(!content||!self.selectedText.length)return NO;
+    CGRect viewport=[self convertRect:self.bounds toView:content];
+    RBAnnotationLayout *layout=[[RBAnnotationLayout alloc] initWithLines:content.layoutFrame.lines];
+    NSArray *rects=[layout rectanglesForRanges:@[[NSValue valueWithRange:self.selectedRange]] viewport:viewport];
+    if(!rects.count)return NO;
+    UIBezierPath *path=[UIBezierPath bezierPath];CGRect target=CGRectNull;
+    for(NSValue *value in rects){
+        CGRect rect=[content convertRect:value.CGRectValue toView:self];
+        rect=CGRectIntersection(rect,self.bounds);if(CGRectIsEmpty(rect)||CGRectIsNull(rect))continue;
+        [path appendPath:[UIBezierPath bezierPathWithRect:rect]];target=CGRectUnion(target,rect);
+    }
+    if(CGRectIsNull(target))return NO;
+    if(!self.selectionLayer){
+        self.selectionLayer=[CAShapeLayer layer];self.selectionLayer.zPosition=4;
+        self.selectionLayer.fillColor=[UIColor colorWithRed:.1 green:.5 blue:1 alpha:.29].CGColor;
+        [self.layer addSublayer:self.selectionLayer];
+    }
+    [CATransaction begin];[CATransaction setDisableActions:YES];
+    self.selectionLayer.frame=self.bounds;
+    CGAffineTransform translation=CGAffineTransformMakeTranslation(-self.bounds.origin.x,-self.bounds.origin.y);
+    [path applyTransform:translation];self.selectionLayer.path=path.CGPath;[CATransaction commit];
+    if(!self.leadingHandle)self.leadingHandle=[self newHandle:YES];
+    if(!self.trailingHandle)self.trailingHandle=[self newHandle:NO];
+    CGPoint first=CGPointZero,last=CGPointZero;BOOL foundFirst=NO,foundLast=NO;
+    NSUInteger start=self.selectedRange.location,end=NSMaxRange(self.selectedRange);
+    for(DTCoreTextLayoutLine *line in content.layoutFrame.lines){
+        if(!foundFirst&&NSLocationInRange(start,line.stringRange)){
+            first=[content convertPoint:CGPointMake(line.baselineOrigin.x+[line offsetForStringIndex:(NSInteger)start],CGRectGetMinY(line.frame)) toView:self];foundFirst=YES;
+        }
+        if(NSLocationInRange(end-1,line.stringRange)){
+            last=[content convertPoint:CGPointMake(line.baselineOrigin.x+[line offsetForStringIndex:(NSInteger)end],CGRectGetMaxY(line.frame)) toView:self];foundLast=YES;break;
+        }
+    }
+    self.leadingHandle.hidden=!foundFirst||!CGRectContainsPoint(CGRectInset(self.bounds,-1,-1),first);
+    self.trailingHandle.hidden=!foundLast||!CGRectContainsPoint(CGRectInset(self.bounds,-1,-1),last);
+    self.leadingHandle.center=CGPointMake(first.x,first.y+10);
+    self.trailingHandle.center=CGPointMake(last.x,last.y-10);
+    [self bringSubviewToFront:self.leadingHandle];[self bringSubviewToFront:self.trailingHandle];
+    self.menuRect=target;return YES;
+}
+- (BOOL)setSelectionRangeChecked:(NSRange)range {
+    NSString *text=self.selectionText;NSRange scope=self.selectionScope;
+    if(!range.length||range.length>RBAnnotationTextLimit||text.length!=self.attributedString.length||
+        range.location>text.length||range.length>text.length-range.location||
+        scope.location>text.length||scope.length>text.length-scope.location||
+        range.location<scope.location||NSMaxRange(range)>NSMaxRange(scope))return NO;
+    if(!NSEqualRanges(range,[text rangeOfComposedCharacterSequencesForRange:range]))return NO;
+    NSRange previous=self.selectedRange;self.selectedRange=range;
+    if(![self drawSelection]){self.selectedRange=previous;return NO;}return YES;
+}
+- (BOOL)selectWordAtIndex:(NSUInteger)index {
+    if(self.canSelect&&!self.canSelect())return NO;
+    NSString *text=self.selectionText;NSRange scope=self.selectionScope;
+    if(text.length!=self.attributedString.length||scope.location>text.length||scope.length>text.length-scope.location||
+        index<scope.location||index>=NSMaxRange(scope))return NO;
+    NSRange cluster=[text rangeOfComposedCharacterSequenceAtIndex:index];
+    if([[[text substringWithRange:cluster] stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]] length]==0)return NO;
+    NSUInteger lo=MAX(scope.location,index>256?index-256:0),hi=MIN(NSMaxRange(scope),index+MIN((NSUInteger)256,text.length-index));
+    NSRange window=NSIntersectionRange([text rangeOfComposedCharacterSequencesForRange:NSMakeRange(lo,hi-lo)],scope);
+    __block NSRange word=cluster;
+    [text enumerateSubstringsInRange:window options:NSStringEnumerationByWords|NSStringEnumerationSubstringNotRequired usingBlock:^(NSString *part,NSRange range,NSRange enclosing,BOOL *stop){
+        if(NSLocationInRange(index,range)){word=range;*stop=YES;}
+    }];
+    [self clearSelection];
+    if(![self setSelectionRangeChecked:word]){[self clearSelection];return NO;}
+    self.initialSelection=word;
+    if(self.selectionBegan)self.selectionBegan();return YES;
+}
+- (BOOL)selectWordAtPoint:(CGPoint)point {
+    NSUInteger index=[self narrationTextIndexAtPoint:point];
+    return index!=NSNotFound&&[self selectWordAtIndex:index];
+}
+- (void)extendSelectionToPoint:(CGPoint)point {
+    if(!self.initialSelection.length)return;
+    NSUInteger index=[self narrationTextIndexAtPoint:point];
+    if(index==NSNotFound||index>=self.selectionText.length)return;
+    NSRange cluster=[self.selectionText rangeOfComposedCharacterSequenceAtIndex:index];
+    [self setSelectionRangeChecked:NSUnionRange(self.initialSelection,cluster)];
+}
+- (void)dragSelectionHandle:(UIPanGestureRecognizer *)gesture {
+    if(gesture.state==UIGestureRecognizerStateBegan){
+        self.draggingHandle=YES;[[UIMenuController sharedMenuController] setMenuVisible:NO animated:NO];
+    }
+    if(gesture.state==UIGestureRecognizerStateChanged){
+        CGPoint point=[gesture locationInView:self];BOOL leading=gesture.view==self.leadingHandle;
+        // The finger rests on a handle outside the selected glyph.
+        point.y+=leading?12:-12;
+        NSUInteger index=[self narrationTextIndexAtPoint:point];
+        if(index!=NSNotFound&&index<self.selectionText.length){
+            NSRange cluster=[self.selectionText rangeOfComposedCharacterSequenceAtIndex:index],current=self.selectedRange;
+            if(leading&&cluster.location<NSMaxRange(current))[self setSelectionRangeChecked:NSMakeRange(cluster.location,NSMaxRange(current)-cluster.location)];
+            else if(!leading&&NSMaxRange(cluster)>current.location)[self setSelectionRangeChecked:NSMakeRange(current.location,NSMaxRange(cluster)-current.location)];
+        }
+    }
+    if(gesture.state==UIGestureRecognizerStateEnded||gesture.state==UIGestureRecognizerStateCancelled){self.draggingHandle=NO;[self showSelectionMenu];}
+}
+- (void)showSelectionMenu {
+    if(!self.selectedText.length||!self.window||![self becomeFirstResponder])return;
+    UIMenuController *menu=[UIMenuController sharedMenuController];
+    menu.menuItems=@[[[UIMenuItem alloc] initWithTitle:@"Define" action:@selector(rbDefine:)],
+        [[UIMenuItem alloc] initWithTitle:@"Highlight" action:@selector(rbHighlight:)]];
+    [menu setTargetRect:self.menuRect inView:self];self.menuOwned=YES;
+    [menu setMenuVisible:YES animated:YES];
+}
+- (BOOL)canPerformAction:(SEL)action withSender:(id)sender {
+    if(!self.selectedText.length)return NO;
+    if(action==@selector(copy:))return YES;
+    if(action==@selector(rbDefine:))return self.defineText&&RBLookupTerm(self.selectionText,self.selectedRange)!=nil;
+    if(action==@selector(rbHighlight:))return self.highlightText!=nil;
+    return NO;
+}
+- (BOOL)copySelectionToPasteboard:(UIPasteboard *)pasteboard {
+    NSString *quote=self.selectedText;if(!quote.length||!pasteboard)return NO;pasteboard.string=quote;return YES;
+}
+- (void)copy:(id)sender {
+    if([self copySelectionToPasteboard:[UIPasteboard generalPasteboard]])[self clearSelection];
+}
+- (void)rbDefine:(id)sender {
+    NSString *term=RBLookupTerm(self.selectionText,self.selectedRange);
+    if(term&&self.defineText){void(^action)(NSString *)=self.defineText;[self clearSelection];action(term);}
+}
+- (void)rbHighlight:(id)sender {
+    NSString *quote=self.selectedText;NSRange range=self.selectedRange;
+    if(quote&&self.highlightText){void(^action)(NSRange,NSString *)=self.highlightText;[self clearSelection];action(range,quote);}
+}
 - (NSUInteger)narrationTextIndexAtPoint:(CGPoint)point {
     if(!isfinite(point.x)||!isfinite(point.y)||!CGRectContainsPoint(self.bounds,point))return NSNotFound;
     DTAttributedTextContentView *content=self.attributedTextContentView;

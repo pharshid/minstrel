@@ -14,6 +14,9 @@
 #import "RBStorytellerLogin.h"
 #import "RBStorytellerReader.h"
 #import "RBLocalLibrary.h"
+#import "RBPlaybackControlsValidation.h"
+#import <DTCoreText/DTCoreTextLayoutFrame.h>
+#import <DTCoreText/DTCoreTextLayoutLine.h>
 #import <objc/runtime.h>
 #import <mach/mach.h>
 #import <math.h>
@@ -30,6 +33,7 @@
 - (void)playNarration;
 - (void)pauseNarration;
 - (void)showSelectableText;
+- (void)selectPassage:(UILongPressGestureRecognizer *)gesture;
 - (void)showPageResources;
 - (void)openReaderLink:(NSDictionary *)link;
 - (void)showReaderImage:(NSDictionary *)image;
@@ -47,6 +51,30 @@
 - (dispatch_queue_t)work;
 @end
 
+// Drive the same production gesture target without synthesizing system touch
+// events. Physical interaction remains a separate manual gate.
+@interface RBSelectionFixtureGesture : UILongPressGestureRecognizer
+@property(nonatomic) UIGestureRecognizerState testState;
+@property(nonatomic) CGPoint testPoint;
+@end
+@implementation RBSelectionFixtureGesture
+- (UIGestureRecognizerState)state {return self.testState;}
+- (CGPoint)locationInView:(UIView *)view {return self.testPoint;}
+@end
+@interface RBAccessibleTextView (RBSelectionFixtureActions)
+- (void)rbDefine:(id)sender;
+- (void)rbHighlight:(id)sender;
+@end
+static BOOL RBVisibleGlyphPoint(RBAccessibleTextView *view,NSUInteger index,CGPoint *point){
+    for(DTCoreTextLayoutLine *line in view.attributedTextContentView.layoutFrame.lines){
+        if(!NSLocationInRange(index,line.stringRange))continue;
+        CGFloat a=[line offsetForStringIndex:(NSInteger)index],b=[line offsetForStringIndex:(NSInteger)index+1];
+        if(!isfinite(a)||!isfinite(b)||fabs(b-a)<1)return NO;
+        CGPoint local=CGPointMake(line.baselineOrigin.x+(a+b)*.5,CGRectGetMidY(line.frame));
+        *point=[view.attributedTextContentView convertPoint:local toView:view];
+        return CGRectContainsPoint(view.bounds,*point);
+    }return NO;
+}
 static const char RBValidationKey;
 static BOOL ImageColorMatches(UIImage *image,CGFloat x,CGFloat y,int red,int green,int blue) {
     unsigned char pixel[4]={0,0,0,0};
@@ -308,12 +336,59 @@ static BOOL RBSelectStorytellerContentsEntry(UIViewController *reader) {
         [r showSelectableText];[self advance];break;
     }
     case 2:{
-        if(!r.presentedViewController)return;
-        UITextView *text=FindView([self modalView],[UITextView class]);
-        if(![self check:text&&text.selectable&&!text.editable&&text.text.length>20 name:@"nativeSelectableText"])return;
-        text.selectedRange=NSMakeRange(0,MIN((NSUInteger)12,text.text.length));
-        if(![self check:text.selectedRange.length==12&&[text.text substringWithRange:text.selectedRange].length==12 name:@"nativeTextSelectionRange"])return;
-        self.report[@"selectionUsesNativeTextView"]=@YES;[self capture:@"selection"];[self dismiss];break;
+        RBAccessibleTextView *text=[r valueForKey:@"reader"];
+        NSString *logical=RBAnnotationText([r valueForKey:@"chapter"]);
+        if(![self check:!r.presentedViewController&&text.selectedRange.length&&text.selectedText.length&&[text.selectionText isEqual:logical] name:@"nativeSelectableText"])return;
+        if(![self check:[text.selectedText isEqual:[logical substringWithRange:text.selectedRange]]&&
+            [text canPerformAction:@selector(copy:) withSender:nil]&&[text canPerformAction:@selector(rbDefine:) withSender:nil]&&
+            [text canPerformAction:@selector(rbHighlight:) withSender:nil] name:@"nativeTextSelectionRange"])return;
+        if(![self check:[text valueForKey:@"selectionLayer"]&&[text valueForKey:@"leadingHandle"]&&[text valueForKey:@"trailingHandle"]&&text.isFirstResponder name:@"inlineSelectionHandlesAndEditingMenu"])return;
+        [self capture:@"selection"];[text clearSelection];
+        NSDictionary *controls=RBValidatePlaybackControls();
+        self.report[@"nativeTapGeometry"]=controls[@"checks"];
+        if(![self check:[controls[@"ok"] boolValue] name:@"safeGlyphHitTestingRegression"])return;
+        CGPoint first=CGPointZero,last=CGPointZero;NSUInteger firstIndex=NSNotFound,lastIndex=NSNotFound;
+        NSRange scope=text.selectionScope;
+        NSCharacterSet *letters=[NSCharacterSet letterCharacterSet];
+        for(NSUInteger i=scope.location;i<NSMaxRange(scope)&&i-scope.location<360;i++){
+            if(![letters characterIsMember:[logical characterAtIndex:i]])continue;
+            CGPoint point;
+            if(!RBVisibleGlyphPoint(text,i,&point))continue;
+            NSUInteger hit=[text narrationTextIndexAtPoint:point];
+            if(hit==NSNotFound||hit>=logical.length||![letters characterIsMember:[logical characterAtIndex:hit]])continue;
+            if(firstIndex==NSNotFound){firstIndex=hit;first=point;}
+            else if(hit>firstIndex+12){lastIndex=hit;last=point;break;}
+        }
+        if(![self check:firstIndex!=NSNotFound&&lastIndex!=NSNotFound name:@"inlineRealPublicationGlyphHit"])return;
+        RBSelectionFixtureGesture *gesture=[RBSelectionFixtureGesture new];gesture.testPoint=first;gesture.testState=UIGestureRecognizerStateBegan;
+        [r selectPassage:gesture];
+        NSRange word=text.selectedRange;
+        if(![self check:word.length&&NSLocationInRange(firstIndex,word)&&!r.presentedViewController name:@"inlineLongPressSelectsOnRenderedPage"])return;
+        gesture.testPoint=last;gesture.testState=UIGestureRecognizerStateChanged;[r selectPassage:gesture];
+        gesture.testState=UIGestureRecognizerStateEnded;[r selectPassage:gesture];
+        if(![self check:text.selectedRange.length>word.length&&NSLocationInRange(lastIndex,text.selectedRange)&&!r.presentedViewController name:@"inlineDragExtendsSelection"])return;
+        UIPasteboard *test=[UIPasteboard pasteboardWithName:@"local.dev.minstreltext.validation.selection" create:YES];
+        BOOL copied=[text copySelectionToPasteboard:test]&&[test.string isEqual:text.selectedText];
+        [UIPasteboard removePasteboardWithName:@"local.dev.minstreltext.validation.selection"];
+        if(![self check:copied name:@"inlineCopyExactText"])return;
+        [text clearSelection];[text selectWordAtPoint:first];
+        __block NSString *defined=nil;void(^original)(NSString *)=text.defineText;text.defineText=^(NSString *term){defined=term;};
+        NSString *expected=RBLookupTerm(logical,text.selectedRange);[text rbDefine:nil];text.defineText=original;
+        if(![self check:expected.length&&[defined isEqual:expected]&&!text.selectedRange.length&&!r.presentedViewController name:@"inlineDefineDispatchesSelectedTerm"])return;
+        [text selectWordAtPoint:first];NSRange highlight=text.selectedRange;NSString *quote=text.selectedText;
+        RBReadingStore *store=[r valueForKey:@"readingStore"];NSString *key=[r valueForKey:@"readingKey"];
+        NSArray *before=[store annotationsForBook:key error:nil];
+        [text rbHighlight:nil];
+        NSArray *after=[store annotationsForBook:key error:nil];
+        NSDictionary *added=nil;for(NSDictionary *record in after)if(![before containsObject:record]&&
+            [record[@"quote"] isEqual:quote]&&NSEqualRanges(RBStoredAnnotationRange(record),highlight)){added=record;break;}
+        BOOL highlighted=added&&after.count==before.count+1&&[[r valueForKey:@"annotationLayers"] count]>0;
+        if(added)[store changeAnnotation:added[@"id"] book:key note:nil error:nil];
+        if(![self check:highlighted&&!r.presentedViewController name:@"inlineHighlightPersistsWithoutPopup"])return;
+        [text selectWordAtPoint:first];[r rebuildPagesAtOffset:[r visibleTextAnchor]];
+        if(![self check:!text.selectedRange.length&&![text valueForKey:@"selectionLayer"] name:@"inlineSelectionClearsOnReflow"])return;
+        self.report[@"selectionImplementation"]=@"CoreText page, in-place range and handles; no duplicated reader";
+        [self advance];break;
     }
     case 3:{
         RBReadingStore *store=[r valueForKey:@"readingStore"];

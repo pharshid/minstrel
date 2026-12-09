@@ -64,6 +64,58 @@ s=s.replace(old,"")
 old="if (CGRectEqualToRect(contentFrame, self.attributedTextContentView.frame))"
 assert s.count(old)==1
 f.write_text(s.replace(old,"if (!CGRectEqualToRect(contentFrame, self.attributedTextContentView.frame))"))
+# CoreText's optional direct pointers are NULL for some iOS 8 glyph runs.
+# The pinned DTCoreText implementation dereferenced the NULL string index
+# pointer in physical tap testing. Use the documented copying APIs in both
+# hit-test geometry and indices. Keep the upstream checkout pristine.
+f=inc/"DTCoreText/DTCoreTextGlyphRun.m"
+s=f.read_text()
+start=s.index("- (CGRect)frameOfGlyphAtIndex:(NSInteger)index\n{")
+end=s.index("// bounds of an image encompassing the entire run",start)
+s=s[:start]+"""- (CGRect)frameOfGlyphAtIndex:(NSInteger)index
+{
+    if (!_run || !_line || index < 0 || index >= self.numberOfGlyphs) return CGRectNull;
+    if (!_didCalculateMetrics) [self calculateMetrics];
+    CGPoint position = CGPointZero;
+    CGSize advance = CGSizeZero;
+    CTRunGetPositions(_run, CFRangeMake(index,1), &position);
+    CTRunGetAdvances(_run, CFRangeMake(index,1), &advance);
+    CGFloat x = _line.baselineOrigin.x + position.x;
+    CGFloat width = advance.width;
+    if (width < 0) { x += width; width = -width; }
+    CGRect rect = CGRectMake(x, _line.baselineOrigin.y - _ascent - position.y,
+                             width, _ascent + _descent);
+    return rect;
+}
+- (NSArray *)stringIndices
+{
+    if (!_stringIndices)
+    {
+        NSInteger count = _run ? self.numberOfGlyphs : 0;
+        NSMutableArray *array = [NSMutableArray arrayWithCapacity:MAX(0,count)];
+        for (NSInteger i=0; i<count; i++)
+        {
+            CFIndex index = kCFNotFound;
+            CTRunGetStringIndices(_run, CFRangeMake(i,1), &index);
+            if (index >= 0) index += _line.stringLocationOffset;
+            [array addObject:@(index)];
+        }
+        _stringIndices = array;
+    }
+    return _stringIndices;
+}
+
+"""+s[end:]
+f.write_text(s)
+f=inc/"DTCoreText/DTCoreTextLayoutLine.m"
+s=f.read_text()
+old="CTRunRef oneRun = CFArrayGetValueAtIndex(runs, i);"
+assert s.count(old)==1
+s=s.replace(old,old+"\n                if (!oneRun || CTRunGetGlyphCount(oneRun)<=0) continue;")
+old="CGPoint *positionsBuffer = malloc(positionsBufferSize);"
+assert s.count(old)==1
+s=s.replace(old,old+"\n                    if (!positionsBuffer) continue;")
+f.write_text(s)
 # Bound dependency thumbnail caching across chapters, in the staged copy only.
 f=inc/"DTCoreText/DTImageTextAttachment.m"
 s=f.read_text()
@@ -162,7 +214,7 @@ for attempt in range(3):
     if r.returncode == 0 or "Segmentation fault" not in r.stdout:
         break
 if r.returncode:print(r.stdout[-10000:]);raise SystemExit("Link failed")
-info={"CFBundleExecutable":"NativeText","CFBundleIdentifier":"local.dev.minstreltext","CFBundleName":"MinstrelText","CFBundleDisplayName":"Minstrel Text","CFBundleVersion":"23","CFBundleShortVersionString":"0.23","CFBundlePackageType":"APPL","MinimumOSVersion":"8.0","UIDeviceFamily":[2],"UIFileSharingEnabled":True,"UIBackgroundModes":["audio"],"UISupportedInterfaceOrientations":["UIInterfaceOrientationPortrait","UIInterfaceOrientationPortraitUpsideDown","UIInterfaceOrientationLandscapeLeft","UIInterfaceOrientationLandscapeRight"]}
+info={"CFBundleExecutable":"NativeText","CFBundleIdentifier":"local.dev.minstreltext","CFBundleName":"MinstrelText","CFBundleDisplayName":"Minstrel Text","CFBundleVersion":"24","CFBundleShortVersionString":"0.24","CFBundlePackageType":"APPL","MinimumOSVersion":"8.0","UIDeviceFamily":[2],"UIFileSharingEnabled":True,"UIBackgroundModes":["audio"],"UISupportedInterfaceOrientations":["UIInterfaceOrientationPortrait","UIInterfaceOrientationPortraitUpsideDown","UIInterfaceOrientationLandscapeLeft","UIInterfaceOrientationLandscapeRight"]}
 if a.validation_bundle:
     info.update(CFBundleIdentifier="local.dev.minstreltext.validation",CFBundleName="MinstrelValidation",CFBundleDisplayName="Minstrel Checks")
 (app/"Info.plist").write_bytes(plistlib.dumps(info))

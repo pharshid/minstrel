@@ -12,5 +12,8 @@ void RBSTCancelValidationTransfer(id transfer);
 // Optional reader-owned in-memory session. Reopen its verified catalog
 // only after the user explicitly chooses Online Catalogs.
 - (void)useReaderSession:(RBStorytellerSession *)session;
+// Explicit navigation into the normal interactive sign-in controller.
+// Does not export authorization codes or credentials.
+- (void)signInToStorytellerOrigin:(NSURL *)origin;
 @property(nonatomic,copy) void (^storytellerSessionChanged)(RBStorytellerSession *);
 @end

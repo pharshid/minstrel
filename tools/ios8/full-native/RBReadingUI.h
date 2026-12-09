@@ -12,6 +12,22 @@ UIColor *RBReadingForeground(NSDictionary *options);
 // Hit testing is restricted to visible text lines; margins, attachments and
 // links never become narration targets. Point uses this scroll view's coordinates.
 - (NSUInteger)narrationTextIndexAtPoint:(CGPoint)point;
+// Selection offsets refer to the unchanged rendered UTF-16 string. The
+// controller supplies its corresponding selectable spelling and page bounds.
+@property(nonatomic,copy) NSString *selectionText;
+@property(nonatomic) NSRange selectionScope;
+@property(nonatomic,readonly) NSRange selectedRange;
+@property(nonatomic,readonly) NSString *selectedText;
+@property(nonatomic,copy) BOOL (^canSelect)(void);
+@property(nonatomic,copy) void (^selectionBegan)(void);
+@property(nonatomic,copy) void (^defineText)(NSString *term);
+@property(nonatomic,copy) void (^highlightText)(NSRange range,NSString *quote);
+- (BOOL)selectWordAtIndex:(NSUInteger)index;
+- (BOOL)selectWordAtPoint:(CGPoint)point;
+- (void)extendSelectionToPoint:(CGPoint)point;
+- (void)showSelectionMenu;
+- (void)clearSelection;
+- (BOOL)copySelectionToPasteboard:(UIPasteboard *)pasteboard;
 @end
 
 // Select the narrowest timed text range containing the index. Repeated cues

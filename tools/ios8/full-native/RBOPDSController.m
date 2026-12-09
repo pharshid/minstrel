@@ -503,7 +503,16 @@ void RBSTCancelValidationTransfer(id transfer){
         RBOPDSController *owner=weakSelf;if(!owner||owner.transfer||owner.storytellerSession)return;
         NSURL *origin=RBStorytellerOrigin([field.text stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]]);
         if(!origin){[owner showMessage:@"Enter an HTTPS origin without a path, query, username or password." title:@"Storyteller address"];return;}
-        RBStorytellerLoginController *login=[[RBStorytellerLoginController alloc] initWithOrigin:origin completion:^(RBStorytellerSession *session){
+        [owner signInToStorytellerOrigin:origin];
+    }]];
+    [self presentViewController:alert animated:YES completion:nil];
+}
+- (void)signInToStorytellerOrigin:(NSURL *)origin {
+    NSURL *canonical=RBStorytellerOrigin(origin.absoluteString);
+    if(!canonical||self.transfer||self.storytellerSession||!self.navigationController||
+       self.navigationController.topViewController!=self||self.navigationController.viewControllers.count>=12)return;
+    __weak RBOPDSController *weakSelf=self;
+    RBStorytellerLoginController *login=[[RBStorytellerLoginController alloc] initWithOrigin:canonical completion:^(RBStorytellerSession *session){
             RBOPDSController *catalog=weakSelf;
             if(!catalog||![catalog.navigationController.viewControllers containsObject:catalog]){[session invalidate];return;}
             NSURL *rootURL=[NSURL URLWithString:@"/opds/v2" relativeToURL:session.origin].absoluteURL;
@@ -515,9 +524,7 @@ void RBSTCancelValidationTransfer(id transfer){
             if(catalog.storytellerSessionChanged)catalog.storytellerSessionChanged(session);
             [catalog.navigationController popToViewController:catalog animated:YES];
         }];
-        [owner.navigationController pushViewController:login animated:YES];
-    }]];
-    [self presentViewController:alert animated:YES completion:nil];
+    [self.navigationController pushViewController:login animated:YES];
 }
 - (void)stop {
     if(!self.transfer)return;
