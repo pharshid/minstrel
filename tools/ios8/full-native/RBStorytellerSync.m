@@ -304,8 +304,7 @@ NSDictionary *RBStorytellerSyncNativeValidation(void){
         @"format":@"readaloud",@"fingerprint":@"f:3:1796817600",@"etag":@"\"0123456789abcdef0123456789abcdef\"",
         @"sha256":@"ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"};
     NSDictionary *detail=@{@"uuid":book,@"readaloud":@{@"uuid":format,@"status":@"ALIGNED",@"missing":@NO,@"fileSize":@3,@"fingerprint":binding[@"fingerprint"]}};
-    NSDateFormatter *formatter=[NSDateFormatter new];formatter.locale=[[NSLocale alloc] initWithLocaleIdentifier:@"en_US_POSIX"];formatter.timeZone=[NSTimeZone timeZoneForSecondsFromGMT:0];formatter.dateFormat=@"EEE, dd MMM yyyy HH:mm:ss 'GMT'";
-    NSDictionary *rangeHeaders=@{@"Content-Length":@"1",@"Content-Range":@"bytes 0-0/3",@"Content-Type":@"application/epub+zip",@"Last-Modified":[formatter stringFromDate:[NSDate dateWithTimeIntervalSince1970:1796817600]],@"ETag":binding[@"etag"],@"X-Storyteller-Hash":binding[@"sha256"]};
+    NSDictionary *rangeHeaders=@{@"Content-Length":@"1",@"Content-Range":@"bytes 0-0/3",@"Content-Type":@"application/epub+zip",@"Last-Modified":@"2026-12-09T12:00:00.789Z",@"ETag":binding[@"etag"],@"X-Storyteller-Hash":binding[@"sha256"]};
     NSDictionary *remote=@{@"userId":user,@"bookUuid":book,@"timestamp":timestamp,@"locator":locator?:@{}};
     __block NSDictionary *result=nil;__block NSUInteger callbacks=0;
     RBStorytellerSync *(^operation)(BOOL)=^RBStorytellerSync *(BOOL publish){

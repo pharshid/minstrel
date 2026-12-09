@@ -766,9 +766,8 @@ static NSDictionary *TransferFixtureChecks(void) {
         [item URLSession:nil dataTask:nil didReceiveResponse:http completionHandler:^(NSURLSessionResponseDisposition disposition){}];
         [item URLSession:nil dataTask:nil didReceiveData:data];[item URLSession:nil task:nil didCompleteWithError:nil];
     };
-    NSDateFormatter *httpDate=[NSDateFormatter new];httpDate.locale=[[NSLocale alloc] initWithLocaleIdentifier:@"en_US_POSIX"];httpDate.timeZone=[NSTimeZone timeZoneForSecondsFromGMT:0];httpDate.dateFormat=@"EEE, dd MMM yyyy HH:mm:ss 'GMT'";
     NSHTTPURLResponse *(^boundResponse)(NSString *)=^NSHTTPURLResponse *(NSString *sha){
-        return [[NSHTTPURLResponse alloc] initWithURL:fileURL statusCode:200 HTTPVersion:@"HTTP/1.1" headerFields:@{@"Content-Type":@"application/epub+zip",@"Content-Length":[NSString stringWithFormat:@"%lu",(unsigned long)epub.length],@"Last-Modified":[httpDate stringFromDate:[NSDate dateWithTimeIntervalSince1970:1796817600]],@"ETag":@"\"0123456789abcdef0123456789abcdef\"",@"X-Storyteller-Hash":sha}];
+        return [[NSHTTPURLResponse alloc] initWithURL:fileURL statusCode:200 HTTPVersion:@"HTTP/1.1" headerFields:@{@"Content-Type":@"application/epub+zip",@"Content-Length":[NSString stringWithFormat:@"%lu",(unsigned long)epub.length],@"Last-Modified":@"2026-12-09T12:00:00.789Z",@"ETag":@"\"0123456789abcdef0123456789abcdef\"",@"X-Storyteller-Hash":sha}];
     };
     NSString *goodHash=@"6f522ca7db1fe07a0f4db8c51d2a0ed45301647ad37bf79dc1b9f40bd3aff75a";
     void (^deliverFile)(RBOPDSBoundFixtureTransfer *,NSString *)=^(RBOPDSBoundFixtureTransfer *item,NSString *sha){

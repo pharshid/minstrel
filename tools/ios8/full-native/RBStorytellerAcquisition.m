@@ -83,6 +83,23 @@ static NSDictionary *CanonicalMetadata(id input){
     return @{@"origin":origin.absoluteString,@"userID":user,@"bookUUID":book,@"formatUUID":format,@"format":@"readaloud",
              @"fingerprint":fp,@"etag":etag,@"sha256":sha.lowercaseString};
 }
+// Storyteller web-v2.14.23 sends new Date(stats.mtime).toISOString(),
+// not IMF-fixdate. Accept precisely either UTC representation, retaining
+// the whole-second stat comparison. Round-trip rejects normalized invalid
+// dates, trailing characters and unintended time-zone interpretations.
+static NSDate *ModificationDate(NSString *value){
+    if(!value)return nil;
+    NSString *format=nil;
+    if(value.length==24&&[value hasSuffix:@"Z"])format=@"yyyy-MM-dd'T'HH:mm:ss.SSS'Z'";
+    else if(value.length==29&&[value hasSuffix:@" GMT"])format=@"EEE, dd MMM yyyy HH:mm:ss 'GMT'";
+    else return nil;
+    NSDateFormatter *formatter=[NSDateFormatter new];
+    formatter.locale=[[NSLocale alloc] initWithLocaleIdentifier:@"en_US_POSIX"];
+    formatter.calendar=[[NSCalendar alloc] initWithCalendarIdentifier:NSCalendarIdentifierGregorian];
+    formatter.timeZone=[NSTimeZone timeZoneForSecondsFromGMT:0];formatter.dateFormat=format;formatter.lenient=NO;
+    NSDate *date=[formatter dateFromString:value];
+    return date&&Exact([formatter stringFromDate:date],value)?date:nil;
+}
 static NSDictionary *ResponseMetadata(NSDictionary *details,NSHTTPURLResponse *response,BOOL range){
     NSURL *origin=RBStorytellerOrigin(details[@"origin"]);
     NSString *book=RBSTReadaloudBookUUID(origin,response.URL);
@@ -95,9 +112,7 @@ static NSDictionary *ResponseMetadata(NSDictionary *details,NSHTTPURLResponse *r
         NSString *exactRange=[NSString stringWithFormat:@"bytes 0-0/%lld",expected.longLongValue];
         if(![size isEqual:@"1"]||!Exact(contentRange,exactRange))return nil;
     }else if(![expected isEqual:@([size longLongValue])]||contentRange)return nil;
-    NSDateFormatter *formatter=[NSDateFormatter new];formatter.locale=[[NSLocale alloc] initWithLocaleIdentifier:@"en_US_POSIX"];
-    formatter.timeZone=[NSTimeZone timeZoneForSecondsFromGMT:0];formatter.dateFormat=@"EEE, dd MMM yyyy HH:mm:ss 'GMT'";formatter.lenient=NO;
-    NSDate *date=modified?[formatter dateFromString:modified]:nil;
+    NSDate *date=ModificationDate(modified);
     NSArray *stat=Fingerprint(details[@"fingerprint"]);
     if(!date||!stat||floor(date.timeIntervalSince1970)!=[stat[1] doubleValue])return nil;
     NSString *etag=Header(response,@"ETag",128),*sha=Header(response,@"X-Storyteller-Hash",64);
@@ -177,6 +192,16 @@ NSDictionary *RBStorytellerAcquisitionNativeValidation(void){
     NSHTTPURLResponse *(^response)(NSDictionary *,NSInteger)=^NSHTTPURLResponse *(NSDictionary *h,NSInteger status){return [[NSHTTPURLResponse alloc] initWithURL:url statusCode:status HTTPVersion:@"HTTP/1.1" headerFields:h];};
     NSDictionary *metadata=RBSTAcquisitionMetadata(details,response(headers,200));
     checks[@"acquisitionUsesFullFileHashAndMatchingStat"]=@(metadata&&[metadata[@"sha256"] isEqual:headers[@"X-Storyteller-Hash"]]&&[metadata[@"etag"] isEqual:headers[@"ETag"]]);
+    NSMutableDictionary *iso=[headers mutableCopy];
+    iso[@"Last-Modified"]=@"2026-12-09T12:00:00.789Z";
+    checks[@"acquisitionAcceptsActualStorytellerISO8601LastModified"]=@(metadata&&[RBSTAcquisitionMetadata(details,response(iso,200)) isEqual:metadata]);
+    iso[@"Content-Length"]=@"1";iso[@"Content-Range"]=@"bytes 0-0/3";
+    checks[@"acquisitionAcceptsISO8601RangeMetadata"]=@(metadata&&[RBSTRangeMetadata(details,response(iso,206)) isEqual:metadata]);
+    BOOL rejectsDates=YES;
+    for(NSString *date in @[@"2026-12-09T12:00:01.000Z",@"2026-12-09T11:59:59.999Z",@"2026-12-09T12:00:00.789Zextra",@"2026-12-09T12:00:00.789+01:00",@"2026-12-32T12:00:00.000Z",@"2026-12-09T12:00:00Z",@"2026-12-09T12:00:00.78Z"]){
+        iso[@"Last-Modified"]=date;rejectsDates=rejectsDates&&!RBSTRangeMetadata(details,response(iso,206));
+    }
+    checks[@"acquisitionRejectsChangedOrMalformedISO8601Dates"]=@(rejectsDates);
     NSMutableDictionary *h=[headers mutableCopy];h[@"Content-Length"]=@"4";
     rejected=!RBSTAcquisitionMetadata(details,response(h,200));h=[headers mutableCopy];h[@"Content-Encoding"]=@"gzip";
     rejected=rejected&&!RBSTAcquisitionMetadata(details,response(h,200));h=[headers mutableCopy];h[@"Last-Modified"]=@"Wed, 09 Dec 2026 00:00:00 GMT";
