@@ -1,4 +1,5 @@
 #import "RBAnnotationUI.h"
+#import "RBAnnotationPresentation.h"
 
 NSString *RBAnnotationText(NSDictionary *chapter) {
     NSString *text=chapter[@"selectableText"]?:[chapter[@"text"] string];
@@ -102,6 +103,7 @@ static void RBNoteEditor(UIViewController *owner,NSString *quote,NSString *note,
 @implementation RBAnnotationListController
 - (void)viewDidLoad {
     [super viewDidLoad];self.title=@"Notes & Highlights";self.tableView.rowHeight=84;
+    self.navigationItem.leftBarButtonItem=[[UIBarButtonItem alloc] initWithTitle:@"Export" style:UIBarButtonItemStylePlain target:self action:@selector(exportNotes)];
     self.navigationItem.rightBarButtonItem=[[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemDone target:self action:@selector(done)];
     [self reloadNotes];
 }
@@ -109,8 +111,33 @@ static void RBNoteEditor(UIViewController *owner,NSString *quote,NSString *note,
 - (void)reloadNotes {
     NSError *error=nil;
     self.records=[self.store annotationsForBook:self.book error:&error];
+    self.navigationItem.leftBarButtonItem.enabled=self.records.count>0;
     self.navigationItem.prompt=error.localizedDescription?:(self.records.count?nil:@"Select text and choose Highlight to add a passage.");
     [self.tableView reloadData];
+}
+- (void)exportNotes {
+    if(self.presentedViewController||!self.view.window)return;
+    NSError *error=nil;
+    NSArray *records=[self.store annotationsForBook:self.book error:&error];
+    NSData *data=records?RBAnnotationExportData(self.book,self.bookTitle,records,&error):nil;
+    NSString *name=[NSString stringWithFormat:@"Minstrel-Notes-%@.json",[NSUUID UUID].UUIDString];
+    NSURL *url=[NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:name]];
+    if(!data||![data writeToURL:url options:NSDataWritingAtomic error:&error]){
+        self.navigationItem.prompt=error.localizedDescription?:@"Could not export these notes";return;
+    }
+    UIActivityViewController *activity=[[UIActivityViewController alloc] initWithActivityItems:@[url] applicationActivities:nil];
+    if(UI_USER_INTERFACE_IDIOM()==UIUserInterfaceIdiomPad){
+        activity.modalPresentationStyle=UIModalPresentationPopover;
+        activity.popoverPresentationController.barButtonItem=self.navigationItem.leftBarButtonItem;
+    }
+    __weak RBAnnotationListController *weakSelf=self;
+    activity.completionWithItemsHandler=^(NSString *type,BOOL completed,NSArray *items,NSError *failure){
+        [[NSFileManager defaultManager] removeItemAtURL:url error:nil];
+        dispatch_async(dispatch_get_main_queue(),^{
+            weakSelf.navigationItem.prompt=failure.localizedDescription?:(completed?@"Notes exported":@"Export canceled");
+        });
+    };
+    [self presentViewController:activity animated:YES completion:nil];
 }
 - (NSInteger)tableView:(UITableView *)table numberOfRowsInSection:(NSInteger)section {return self.records.count;}
 - (UITableViewCell *)tableView:(UITableView *)table cellForRowAtIndexPath:(NSIndexPath *)index {
@@ -125,16 +152,23 @@ static void RBNoteEditor(UIViewController *owner,NSString *quote,NSString *note,
 - (void)tableView:(UITableView *)table didSelectRowAtIndexPath:(NSIndexPath *)index {
     NSDictionary *row=self.records[index.row];
     [table deselectRowAtIndexPath:index animated:YES];
-    UIAlertController *alert=[UIAlertController alertControllerWithTitle:[row[@"note"] length]?row[@"note"]:@"Personal highlight" message:RBAnnotationPreview(row[@"quote"]) preferredStyle:UIAlertControllerStyleAlert];
+    UIAlertController *alert=[UIAlertController alertControllerWithTitle:[row[@"note"] length]?RBAnnotationPreview(row[@"note"]):@"Personal highlight" message:RBAnnotationPreview(row[@"quote"]) preferredStyle:UIAlertControllerStyleAlert];
+    __weak UIAlertController *weakAlert=alert;
+    __weak RBAnnotationListController *weakSelf=self;
     [alert addAction:[UIAlertAction actionWithTitle:@"Open passage" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action){
         void (^open)(NSDictionary *)=[self.openPassage copy];
         UIViewController *presenter=self.navigationController.presentingViewController?:self.presentingViewController;
         [presenter dismissViewControllerAnimated:YES completion:^{if(open)open(row);}];
     }]];
     [alert addAction:[UIAlertAction actionWithTitle:@"Edit note" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action){
-        [self dismissViewControllerAnimated:YES completion:^{
-            RBNoteEditor(self,row[@"quote"],row[@"note"],^(NSString *note){[self change:row note:note];});
-        }];
+        void (^edit)(void)=^{
+            RBAnnotationListController *owner=weakSelf;
+            if(!owner.view.window||owner.presentedViewController)return;
+            RBNoteEditor(owner,row[@"quote"],row[@"note"],^(NSString *note){[weakSelf change:row note:note];});
+        };
+        UIAlertController *presented=weakAlert;
+        if(presented.presentingViewController)[presented dismissViewControllerAnimated:YES completion:edit];
+        else edit();
     }]];
     [alert addAction:[UIAlertAction actionWithTitle:@"Delete highlight" style:UIAlertActionStyleDestructive handler:^(UIAlertAction *action){[self change:row note:nil];}]];
     [alert addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:nil]];

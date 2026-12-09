@@ -5,6 +5,7 @@
 // follow state, and resume mode. Legacy rows migrate without losing offsets.
 // v4 adds bookmarks; v5 adds annotations without rewriting saved positions.
 // See RBReadingPositionCoordinator for the store-compatible snapshot keys.
+extern NSString * const RBAnnotationsDidChangeNotification;
 enum { RBAnnotationTextLimit=4096, RBAnnotationNoteLimit=4096 };
 BOOL RBAnnotationMatches(NSString *text, NSRange range, NSString *quote);
 NSString *RBAnnotationFingerprint(NSString *text);

@@ -14,5 +14,6 @@ NSString *RBLookupTerm(NSString *text, NSRange selection);
 @interface RBAnnotationListController : UITableViewController
 @property(nonatomic,strong) RBReadingStore *store;
 @property(nonatomic,copy) NSString *book;
+@property(nonatomic,copy) NSString *bookTitle;
 @property(nonatomic,copy) void (^openPassage)(NSDictionary *record);
 @end

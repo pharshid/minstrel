@@ -26,6 +26,7 @@
 #import "RBLibraryValidation.h"
 #import "RBReadingUI.h"
 #import "RBAnnotationUI.h"
+#import "RBAnnotationPresentation.h"
 #import "RBBookAppearance.h"
 #import "RBAppearanceValidation.h"
 #import "RBReaderUIValidation.h"
@@ -169,6 +170,11 @@ static NSDictionary *RBMemory(void) {
 @property(nonatomic,strong) NSTimer *lifecycleTimer;
 @property(nonatomic,strong) NSMutableArray *highlightLayers;
 @property(nonatomic,strong) NSMutableArray *findLayers;
+@property(nonatomic,strong) NSMutableArray *annotationLayers;
+@property(nonatomic,strong) NSArray *annotationRanges;
+@property(nonatomic,weak) NSDictionary *annotationChapter;
+@property(nonatomic,strong) RBAnnotationLayout *annotationLayout;
+@property(nonatomic) BOOL annotationRefreshQueued;
 @property(nonatomic,weak) RBRenderedFind *findController;
 @property(nonatomic,strong) NSTimer *timer;
 @property(nonatomic,strong) NSString *chapterPath;
@@ -281,6 +287,7 @@ static double RBListeningUptime(void){return [NSProcessInfo processInfo].systemU
     self.media=[RBMediaControls new];
     self.lifecycleReport=[NSMutableDictionary dictionary];
     [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(enteredForeground:) name:UIApplicationDidBecomeActiveNotification object:nil];
+    [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(annotationsDidChange:) name:RBAnnotationsDidChangeNotification object:self.readingStore];
     self.transitionReport=[NSMutableDictionary dictionaryWithDictionary:@{@"runID":[NSUUID UUID].UUIDString,@"startedAt":[NSDate date]}];
     __weak RBReader *weakSelf=self;
     self.media.playRequested=^{[weakSelf playNarration];};
@@ -387,6 +394,7 @@ static double RBListeningUptime(void){return [NSProcessInfo processInfo].systemU
     if(path)[self openPublication:path];
     else {self.status.text=@"Copy a reflowable EPUB into Downloads or app Documents.";[self controls];}
 }
+- (void)dealloc {[[NSNotificationCenter defaultCenter] removeObserver:self];}
 - (BOOL)isTestLaunch {
     return self.smilTesting||self.listeningTesting||self.appearanceTesting||self.catalogTesting||self.p0Testing||self.speedTesting||self.testing||self.transitionTesting||self.lifecycleTesting||self.libraryTesting||self.textLibraryTesting||self.storageWriteTest||self.storageRestoreTest||self.cacheRepairTest||self.readerUITesting||self.realInterruptionTesting||self.backgroundFallbackTesting;
 }
@@ -400,6 +408,7 @@ static double RBListeningUptime(void){return [NSProcessInfo processInfo].systemU
     self.reader.attributedString=nil;self.pageMask.hidden=YES;
     for(CALayer *layer in self.highlightLayers)[layer removeFromSuperlayer];[self.highlightLayers removeAllObjects];
     self.readingKey=nil;self.pageLabel.text=@"";
+    [self refreshPersonalHighlights];
     self.typographyOptions=self.appearanceStore.defaultOptions;
     [self applyDisplayOptions];[self applyReadingColors];
     self.publication=[RBTextAudit new];RBTextAudit *publication=self.publication;
@@ -780,7 +789,7 @@ static NSString *RBBookmarkExcerpt(NSString *text, NSUInteger anchor) {
     if(self.busy||!self.chapter||self.auditRunning||!self.readingKey)return;
     self.annotationRequestGeneration++;
     RBAnnotationListController *list=[RBAnnotationListController new];
-    list.store=self.readingStore;list.book=self.readingKey;
+    list.store=self.readingStore;list.book=self.readingKey;list.bookTitle=self.publication.bookTitle;
     RBTextAudit *publication=self.publication;
     NSString *book=[self.readingKey copy];
     __weak RBReader *weakSelf=self;
@@ -810,8 +819,10 @@ static NSString *RBBookmarkExcerpt(NSString *text, NSUInteger anchor) {
         if([path isEqual:reader.chapterPath]){open(reader.chapter);return;}
         if(![publication.chapterPaths containsObject:path]){open(nil);return;}
         dispatch_async(reader.work,^{@autoreleasepool{
+            NSDictionary *previousOptions=publication.renderOptions;
             publication.renderOptions=options;
             NSDictionary *chapter=[publication renderChapter:path error:nil];
+            publication.renderOptions=previousOptions;
             dispatch_async(dispatch_get_main_queue(),^{open(chapter);});
         }});
     };
@@ -950,6 +961,12 @@ static NSString *RBBookmarkExcerpt(NSString *text, NSUInteger anchor) {
 - (BOOL)accessiblePreviousPage:(UIAccessibilityCustomAction *)action {[self.hardwareObserver recordAccessibilityAction:@"Previous page" target:self.chapterPath];NSUInteger before=self.pageIndex;[self previousPage];return before!=self.pageIndex;}
 - (BOOL)accessibleSelectText:(UIAccessibilityCustomAction *)action {[self.hardwareObserver recordAccessibilityAction:@"Select text" target:self.chapterPath];if(self.busy)return NO;[self showSelectableText];return YES;}
 - (BOOL)accessibleResources:(UIAccessibilityCustomAction *)action {[self.hardwareObserver recordAccessibilityAction:@"Links and media" target:self.chapterPath];if(self.busy)return NO;[self showPageResources];return YES;}
+- (void)scrollViewDidScroll:(UIScrollView *)scrollView {
+    if(scrollView!=self.reader||!self.reader.scrollEnabled||self.annotationRefreshQueued)return;
+    self.annotationRefreshQueued=YES;
+    __weak RBReader *weakSelf=self;
+    dispatch_async(dispatch_get_main_queue(),^{weakSelf.annotationRefreshQueued=NO;[weakSelf refreshPersonalHighlights];});
+}
 - (void)scrollViewDidEndDecelerating:(UIScrollView *)scrollView {if(scrollView==self.reader){[self recordReadingPosition];[self updatePageAccessibility];[self savePosition];}}
 - (void)scrollViewWillBeginDragging:(UIScrollView *)scrollView {if(scrollView==self.reader){self.preservesReflowAnchor=NO;[self beginManualReading];}}
 - (void)scrollViewDidEndDragging:(UIScrollView *)scrollView willDecelerate:(BOOL)decelerate {if(scrollView==self.reader&&!decelerate){[self recordReadingPosition];[self updatePageAccessibility];[self savePosition];}}
@@ -1040,7 +1057,7 @@ static NSString *RBBookmarkExcerpt(NSString *text, NSUInteger anchor) {
     for(CALayer *layer in self.findLayers)[layer removeFromSuperlayer];
     self.findLayers=nil;
     NSDictionary *page=[self.pageMap pageAtIndex:index];
-    if(!page){self.pageLabel.text=@"Continuous";[self updatePageAccessibility];return;}
+    if(!page){self.pageLabel.text=@"Continuous";[self updatePageAccessibility];[self refreshPersonalHighlights];return;}
     self.pageIndex=index;self.preservesReflowAnchor=NO;
     // Keep a full line-aligned viewport even on a short final page.
     DTAttributedTextContentView *view=self.reader.attributedTextContentView;
@@ -1057,6 +1074,7 @@ static NSString *RBBookmarkExcerpt(NSString *text, NSUInteger anchor) {
     CGFloat top=MAX(0,MIN(height,ceil(bottom)+1));
     self.pageMask.frame=CGRectMake(self.reader.frame.origin.x,self.reader.frame.origin.y+top,self.reader.frame.size.width,height-top);
     self.pageMask.hidden=self.reader.scrollEnabled;
+    [self refreshPersonalHighlights];
     [self updatePageAccessibility];[self controls];
     if(persist){[self recordReadingPosition];[self savePosition];}
 }
@@ -1528,6 +1546,44 @@ static NSString *RBBookmarkExcerpt(NSString *text, NSUInteger anchor) {
     [self publishMedia];[self prefetchIfNeeded];[self controls];
     if(state==RBPlaybackPaused||state==RBPlaybackPlaying){[self applyPendingAutomaticChapterDisplay];[self startReaderUIValidationIfNeeded];[self observeLibraryIfReady];}
 }
+- (void)annotationsDidChange:(NSNotification *)notification {
+    if(notification.object!=self.readingStore||![notification.userInfo[@"book"] isEqual:self.readingKey])return;
+    self.annotationChapter=nil;[self refreshPersonalHighlights];
+}
+- (void)refreshPersonalHighlights {
+    [CATransaction begin];[CATransaction setDisableActions:YES];
+    for(CALayer *layer in self.annotationLayers)[layer removeFromSuperlayer];
+    self.annotationLayers=[NSMutableArray array];
+    if(!self.chapter||!self.readingKey){
+        self.annotationChapter=nil;self.annotationRanges=nil;self.annotationLayout=nil;[CATransaction commit];return;
+    }
+    if(self.annotationChapter!=self.chapter){
+        NSArray *records=[self.readingStore annotationsForBook:self.readingKey error:nil];
+        self.annotationRanges=RBVerifiedAnnotationRanges(self.chapter,self.chapterPath,records);
+        self.annotationChapter=self.chapter;
+    }
+    if(!self.annotationRanges.count){self.annotationLayout=nil;[CATransaction commit];return;}
+    DTAttributedTextContentView *view=self.reader.attributedTextContentView;
+    NSArray *lines=view.layoutFrame.lines;
+    if(self.annotationLayout.lines!=lines)self.annotationLayout=[[RBAnnotationLayout alloc] initWithLines:lines];
+    CGRect viewport=[self.reader convertRect:self.reader.bounds toView:view];
+    if(!self.reader.scrollEnabled){
+        NSDictionary *page=[self.pageMap pageAtIndex:self.pageIndex];
+        if(page){CGFloat bottom=[page[@"bottom"] doubleValue];viewport.size.height=MAX(0,MIN(CGRectGetMaxY(viewport),bottom)-viewport.origin.y);}
+    }
+    NSArray *rectangles=[self.annotationLayout rectanglesForRanges:self.annotationRanges viewport:viewport];
+    if(rectangles.count){
+        UIBezierPath *path=[UIBezierPath bezierPath];
+        for(NSValue *value in rectangles){
+            CGRect rect=CGRectOffset(value.CGRectValue,-viewport.origin.x,-viewport.origin.y);
+            [path appendPath:[UIBezierPath bezierPathWithRoundedRect:rect cornerRadius:2]];
+        }
+        CAShapeLayer *layer=[CAShapeLayer layer];layer.frame=viewport;layer.path=path.CGPath;layer.zPosition=1;
+        layer.fillColor=[UIColor colorWithRed:1 green:0.91 blue:0.15 alpha:0.28].CGColor;
+        [view.layer addSublayer:layer];[self.annotationLayers addObject:layer];
+    }
+    [CATransaction commit];
+}
 - (CGRect)drawRange:(NSRange)range layers:(NSMutableArray *)layers color:(UIColor *)color {
     DTAttributedTextContentView *view=self.reader.attributedTextContentView;
     CGRect unionRect=CGRectNull;
@@ -1540,6 +1596,7 @@ static NSString *RBBookmarkExcerpt(NSString *text, NSUInteger anchor) {
         CGRect rect=CGRectMake(frame.origin.x+MIN(first,last),frame.origin.y,MAX(1,fabs(last-first)),frame.size.height);
         if(!isfinite(rect.origin.x)||!isfinite(rect.origin.y)||CGRectIsEmpty(rect))continue;
         CALayer *layer=[CALayer layer];layer.frame=rect;layer.cornerRadius=2;
+        layer.zPosition=layers==self.findLayers?3:2;
         layer.backgroundColor=color.CGColor;
         [view.layer addSublayer:layer];[layers addObject:layer];unionRect=CGRectUnion(unionRect,rect);
     }

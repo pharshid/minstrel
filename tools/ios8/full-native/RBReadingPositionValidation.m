@@ -5,8 +5,17 @@
 #import "RBBookAppearance.h"
 #import "RBReadingUI.h"
 #import "RBAnnotationUI.h"
+#import "RBAnnotationPresentation.h"
 #import <sqlite3.h>
 #import <math.h>
+
+@interface RBAnnotationFixtureLine : NSObject
+@property(nonatomic) CGRect frame;
+@property(nonatomic) NSRange stringRange;
+@end
+@implementation RBAnnotationFixtureLine
+- (CGFloat)offsetForStringIndex:(NSInteger)index {return (index-(NSInteger)self.stringRange.location)*5;}
+@end
 
 @implementation RBReadingPositionValidation
 + (NSDictionary *)runInDirectory:(NSString *)directory {
@@ -54,6 +63,34 @@
         checks[@"annotationStoredRangeRejectsInvalidValues"]=@(RBStoredAnnotationRange(@{@"start":@(-1),@"span":@1}).location==NSNotFound &&
             RBStoredAnnotationRange(@{@"start":@1,@"span":@0}).location==NSNotFound &&
             NSEqualRanges(RBStoredAnnotationRange(annotation),selected));
+        NSDictionary *renderedPassage=@{@"text":[[NSAttributedString alloc] initWithString:passage],@"selectableText":passage};
+        NSMutableDictionary *overlap=[annotation mutableCopy];overlap[@"start"]=@0;overlap[@"span"]=@3;overlap[@"quote"]=[passage substringWithRange:NSMakeRange(0,3)];
+        NSArray *merged=RBVerifiedAnnotationRanges(renderedPassage,chapter,@[annotation,overlap]);
+        checks[@"annotationOverlayVerifiesAndMerges"]=@(merged.count==1&&NSEqualRanges([merged[0] rangeValue],NSMakeRange(0,5))&&
+            !RBVerifiedAnnotationRanges(@{@"text":[[NSAttributedString alloc] initWithString:changedContext],@"selectableText":changedContext},chapter,@[annotation]).count);
+        NSMutableAttributedString *caps=[[NSMutableAttributedString alloc] initWithString:@"SMALL text"];
+        [caps addAttribute:@"RBSourceSmallCaps" value:@{@"source":@"small"} range:NSMakeRange(0,5)];
+        NSDictionary *capsRecord=@{@"chapter":chapter,@"start":@0,@"span":@5,@"quote":@"small",@"note":@"",@"fingerprint":RBAnnotationFingerprint(@"small text")};
+        NSMutableDictionary *unmapped=[capsRecord mutableCopy];unmapped[@"quote"]=@"other";unmapped[@"fingerprint"]=RBAnnotationFingerprint(@"other text");
+        checks[@"annotationOverlayProvesSmallCapsMapping"]=@(RBVerifiedAnnotationRanges(@{@"text":caps,@"selectableText":@"small text"},chapter,@[capsRecord]).count==1&&
+            !RBVerifiedAnnotationRanges(@{@"text":caps,@"selectableText":@"other text"},chapter,@[unmapped]).count&&
+            !RBVerifiedAnnotationRanges(@{@"text":caps,@"selectableText":@"small text!"},chapter,@[capsRecord]).count);
+        NSMutableArray *lines=[NSMutableArray array];
+        NSUInteger fixtureLineCount=RBAnnotationRectangleLimit+20;
+        for(NSUInteger i=0;i<fixtureLineCount;i++){RBAnnotationFixtureLine *line=[RBAnnotationFixtureLine new];line.frame=CGRectMake(0,i*20,100,20);line.stringRange=NSMakeRange(i*20,20);[lines addObject:line];}
+        RBAnnotationLayout *layout=[[RBAnnotationLayout alloc] initWithLines:lines];
+        NSArray *allRanges=@[[NSValue valueWithRange:NSMakeRange(0,fixtureLineCount*20)]];
+        NSArray *visible=[layout rectanglesForRanges:allRanges viewport:CGRectMake(0,1990,100,50)];
+        checks[@"annotationOverlayClipsToViewport"]=@(visible.count==3&&CGRectGetMinY([visible.firstObject CGRectValue])==1990&&CGRectGetMaxY([visible.lastObject CGRectValue])==2040);
+        checks[@"annotationOverlayBoundsLayerWork"]=@([layout rectanglesForRanges:allRanges viewport:CGRectMake(0,0,100,fixtureLineCount*20)].count==RBAnnotationRectangleLimit&&
+            ![[RBAnnotationLayout alloc] initWithLines:@[lines[1],lines[0]]]);
+        NSMutableDictionary *exportRecord=[annotation mutableCopy];exportRecord[@"note"]=@"A note\nwith \"quotes\", فارسی and 😀";
+        NSData *exportData=RBAnnotationExportData(@"unsaved",@"Unicode 😀 book",@[exportRecord],&error);
+        NSDictionary *exported=exportData?[NSJSONSerialization JSONObjectWithData:exportData options:0 error:&error]:nil;
+        NSDictionary *exportedRecord=[exported[@"annotations"] firstObject];
+        checks[@"annotationExportPreservesUnicodeAndLocalLocation"]=@(exported&&[exportedRecord[@"quote"] isEqual:quote]&&[exportedRecord[@"note"] isEqual:exportRecord[@"note"]]&&
+            [exported[@"book"][@"localKey"] isEqual:@"unsaved"]&&[exportedRecord[@"chapter"] isEqual:chapter]&&
+            [exportedRecord[@"location"][@"start"] integerValue]==1&&[exportedRecord[@"location"][@"length"] integerValue]==4&&[exported[@"locationScope"] length]);
         checks[@"annotationScopedEditAndDelete"]=@(![store changeAnnotation:annotation[@"id"] book:@"other" note:nil error:NULL] &&
             [store changeAnnotation:annotation[@"id"] book:@"unsaved" note:@"edited" error:&error] &&
             [[[[store annotationsForBook:@"unsaved" error:&error] firstObject] objectForKey:@"note"] isEqual:@"edited"] &&

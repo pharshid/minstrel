@@ -7,6 +7,8 @@
 #import "RBAnnotationSQL.h"
 #import <CommonCrypto/CommonDigest.h>
 
+NSString * const RBAnnotationsDidChangeNotification=@"RBAnnotationsDidChange";
+
 static NSError *RBDBError(sqlite3 *db,NSString *operation) {
     const char *reason=db?sqlite3_errmsg(db):"database unavailable";
     return [NSError errorWithDomain:@"Minstrel.ReadingStore" code:db?sqlite3_errcode(db):SQLITE_ERROR userInfo:@{NSLocalizedDescriptionKey:[NSString stringWithFormat:@"%@: %s",operation,reason]}];
@@ -311,6 +313,7 @@ static BOOL RBAnnotationInvalid(NSError **error) {
         else *error=RBDBError(_db,@"Save annotation");
     }
     sqlite3_finalize(stmt);
+    if(ok)[[NSNotificationCenter defaultCenter] postNotificationName:RBAnnotationsDidChangeNotification object:self userInfo:@{@"book":book}];
     return ok;
 }
 - (BOOL)changeAnnotation:(NSNumber *)identifier book:(NSString *)book note:(NSString *)note error:(NSError **)error {
@@ -326,6 +329,7 @@ static BOOL RBAnnotationInvalid(NSError **error) {
     if(!ok && error)*error=executed?[NSError errorWithDomain:@"Minstrel.ReadingStore" code:SQLITE_NOTFOUND
         userInfo:@{NSLocalizedDescriptionKey:@"This highlight is no longer available for this book"}]:RBDBError(_db,@"Change annotation");
     sqlite3_finalize(stmt);
+    if(ok)[[NSNotificationCenter defaultCenter] postNotificationName:RBAnnotationsDidChangeNotification object:self userInfo:@{@"book":book}];
     return ok;
 }
 @end

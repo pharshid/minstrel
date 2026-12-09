@@ -5,6 +5,8 @@
 #import "RBPlaybackSession.h"
 #import "RBReadingPositionCoordinator.h"
 #import "RBReadingStore.h"
+#import "RBAnnotationUI.h"
+#import "RBAnnotationPresentation.h"
 #import <objc/runtime.h>
 #import <mach/mach.h>
 #import <math.h>
@@ -53,7 +55,7 @@ static void CollectLabels(UIView *root,NSMutableArray *strings) {
 @property(nonatomic,weak) UIViewController *reader;
 @property(nonatomic,strong) NSTimer *timer;
 @property(nonatomic,strong) NSMutableDictionary *report;
-@property(nonatomic,strong) NSDictionary *chapter, *options, *noteLink, *localLink;
+@property(nonatomic,strong) NSDictionary *chapter, *options, *noteLink, *localLink, *annotation;
 @property(nonatomic,strong) NSDictionary *bookmark, *bookmarkListening, *bookmarkRejectedSnapshot;
 @property(nonatomic) NSUInteger step, anchor;
 @property(nonatomic) double began;
@@ -147,6 +149,16 @@ static void CollectLabels(UIView *root,NSMutableArray *strings) {
         BOOL accessible=elements.count>0;
         for(id element in elements)accessible=accessible&&[element accessibilityLabel].length>0;
         if(![self check:accessible name:@"visibleParagraphAccessibility"])return;
+        RBReadingStore *store=[r valueForKey:@"readingStore"];
+        NSString *book=[r valueForKey:@"readingKey"],*chapterPath=[r valueForKey:@"chapterPath"],*selectable=RBAnnotationText(self.chapter);
+        NSRange selected=[selectable rangeOfComposedCharacterSequencesForRange:NSMakeRange(self.anchor,MIN((NSUInteger)80,selectable.length-self.anchor))];
+        RBReadingPositionCoordinator *positions=[r valueForKey:@"positionCoordinator"];
+        NSDictionary *before=[positions.snapshot copy];NSArray *narrationLayers=[[r valueForKey:@"highlightLayers"] copy];
+        BOOL added=[store addAnnotationForBook:book chapter:chapterPath text:selectable range:selected quote:[selectable substringWithRange:selected] note:@"Reader UI annotation 😀" error:nil];
+        self.annotation=[[store annotationsForBook:book error:nil] firstObject];
+        NSUInteger layers=[[r valueForKey:@"annotationLayers"] count];
+        if(![self check:added&&self.annotation&&layers>0&&layers<=RBAnnotationLayerLimit name:@"persistentHighlightAppearsOnReadingSurface"])return;
+        if(![self check:[positions.snapshot isEqual:before]&&[[r valueForKey:@"highlightLayers"] isEqual:narrationLayers] name:@"annotationAddKeepsReadingListeningAndNarration"])return;
         NSMutableDictionary *options=[self.options mutableCopy];options[@"fontSize"]=@30;options[@"fontFamily"]=@"Helvetica";options[@"lineHeightMultiple"]=@1.6;
         [r applyTypographyOptions:options];[self advance];break;
     }
@@ -176,6 +188,7 @@ static void CollectLabels(UIView *root,NSMutableArray *strings) {
         BOOL portrait=[self pageContains:before]&&[[r valueForKey:@"reflowAnchor"] unsignedIntegerValue]==before;
         self.report[@"portraitPageCount"]=@(portraitPages);self.report[@"landscapePageCount"]=@(landscapePages);
         if(![self check:landscape&&portrait&&landscapePages>0 name:@"viewportReflowPreservesAnchor"])return;
+        if(![self check:[[r valueForKey:@"annotationLayers"] count]>0&&[[r valueForKey:@"annotationLayers"] count]<=RBAnnotationLayerLimit name:@"persistentHighlightSurvivesAppearanceAndRotation"])return;
         [r showSelectableText];[self advance];break;
     }
     case 2:{
@@ -186,8 +199,14 @@ static void CollectLabels(UIView *root,NSMutableArray *strings) {
         if(![self check:text.selectedRange.length==12&&[text.text substringWithRange:text.selectedRange].length==12 name:@"nativeTextSelectionRange"])return;
         self.report[@"selectionUsesNativeTextView"]=@YES;[self capture:@"selection"];[self dismiss];break;
     }
-    case 3:
+    case 3:{
+        RBReadingStore *store=[r valueForKey:@"readingStore"];
+        RBReadingPositionCoordinator *positions=[r valueForKey:@"positionCoordinator"];
+        NSDictionary *before=[positions.snapshot copy];
+        BOOL deleted=[store changeAnnotation:self.annotation[@"id"] book:[r valueForKey:@"readingKey"] note:nil error:nil];
+        if(![self check:deleted&&[[r valueForKey:@"annotationLayers"] count]==0&&[positions.snapshot isEqual:before] name:@"annotationDeleteRefreshesWithoutMovingPositions"])return;
         self.anchor=[r visibleTextAnchor];[r openReaderLink:self.noteLink];[self advance];break;
+    }
     case 4:{
         if(!r.presentedViewController)return;
         UITextView *text=FindView([self modalView],[UITextView class]);
