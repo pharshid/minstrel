@@ -47,7 +47,8 @@ tests/bookmark-sql.c exercises rollback, locking, ordering, persistence and
 book-scoped deletion. RBReadingPositionValidation includes native store checks
 for repeated adds, invalid offsets, reopen and repeated deletion.
 
-The UIKit actions, visible-text capture, staged jump and error handling described
-above remain to be implemented. Physical iOS 8 ARMv7 acceptance remains open,
+Contents now opens a native bookmark list. Add captures the visible text, and
+selecting a saved row offers jump, delete and cancel. Cross-chapter jumps check
+the excerpt before replacing the display. Physical iOS 8 ARMv7 acceptance remains open,
 including executing the native validation, verifying reflow and listening
 continuity, and exercising VoiceOver and the failure cases in steps 4 and 5.

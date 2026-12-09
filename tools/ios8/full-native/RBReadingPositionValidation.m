@@ -33,9 +33,11 @@
         checks[@"negativeBookmarkRejected"]=@(![store addBookmarkForBook:@"unsaved" chapter:chapter anchor:-1 excerpt:@"x" error:NULL]);
         store=[[RBReadingStore alloc] initWithPath:path error:&error];
         checks[@"bookmarkPersistsBeforePositionSave"]=@(first && [[store bookmarksForBook:@"unsaved" error:&error] isEqual:@[first]] && ![store positionForBook:@"unsaved" error:&error]);
+        NSDictionary *other=[store addBookmarkForBook:@"another book" chapter:chapter anchor:0 excerpt:@"other" error:&error];
         checks[@"bookmarkDeleteIsIdempotent"]=@([store deleteBookmarkForBook:@"unsaved" chapter:chapter anchor:0 error:&error] &&
             [store deleteBookmarkForBook:@"unsaved" chapter:chapter anchor:0 error:&error] &&
             [[store bookmarksForBook:@"unsaved" error:&error] isEqual:@[]]);
+        checks[@"bookmarkDeletePreservesOtherBook"]=@(other && [[store bookmarksForBook:@"another book" error:&error] isEqual:@[other]]);
         NSString *a=@"publication|renderer-v1|v1:16777219:77:1000:123:0";
         NSString *b=@"publication|renderer-v1|v1:16777220:77:1000:123:0";
         NSString *stable=RBStableBookKey(a);

@@ -494,9 +494,73 @@ static double RBListeningUptime(void){return [NSProcessInfo processInfo].systemU
     self.catalogObservationStarted=YES;
     dispatch_async(dispatch_get_main_queue(),^{[self showLibrary];});
 }
+static NSString *RBBookmarkExcerpt(NSString *text, NSUInteger anchor) {
+    if(anchor>=text.length)return nil;
+    NSRange range=NSMakeRange(anchor,MIN((NSUInteger)80,text.length-anchor));
+    return [text substringWithRange:[text rangeOfComposedCharacterSequencesForRange:range]];
+}
+- (void)jumpToBookmark:(NSDictionary *)bookmark {
+    NSUInteger index=[self.publication.chapterPaths indexOfObject:bookmark[@"chapter"]];
+    NSUInteger anchor=[bookmark[@"textAnchor"] unsignedIntegerValue];
+    NSString *excerpt=bookmark[@"excerpt"];
+    if(index==NSNotFound){self.status.text=@"Bookmark location unavailable";return;}
+    [self beginManualReading];
+    if(index!=(NSUInteger)self.chapterIndex){
+        [self displayChapter:index anchor:anchor intent:RBChapterDisplayExplicit expectedExcerpt:excerpt completion:nil];
+        return;
+    }
+    if(![RBBookmarkExcerpt([self.chapter[@"text"] string],anchor) isEqual:excerpt]){
+        self.status.text=@"Bookmark location unavailable";return;
+    }
+    [self rebuildPagesAtOffset:anchor];self.preservesReflowAnchor=YES;self.reflowAnchor=anchor;
+    [self savePosition];[self controls];
+}
+- (void)showBookmarks:(NSString *)message {
+    NSString *book=self.readingKey;
+    if(!book)return;
+    NSError *error=nil;
+    NSArray *records=[self.readingStore bookmarksForBook:book error:&error];
+    NSMutableArray *entries=[NSMutableArray array];
+    NSUInteger anchor=[self visibleTextAnchor];
+    NSString *path=self.chapterPath;
+    NSString *excerpt=RBBookmarkExcerpt([self.chapter[@"text"] string],anchor);
+    NSUInteger generation=self.chapterRequestGeneration;
+    if(!self.busy&&!self.displayLoading&&excerpt&&path)
+        [entries addObject:@{@"title":@"Add Bookmark",@"detail":excerpt,@"add":@YES}];
+    for(NSDictionary *record in records){
+        NSString *chapter=record[@"chapter"];
+        BOOL current=[chapter isEqual:path]&&[record[@"textAnchor"] unsignedIntegerValue]==anchor;
+        [entries addObject:@{@"title":self.publication.chapterTitles[chapter]?:chapter.lastPathComponent,
+            @"detail":record[@"excerpt"],@"selected":@(current),@"record":record}];
+    }
+    NSString *title=message?:error.localizedDescription?:(records.count?@"Bookmarks":@"No bookmarks yet");
+    [self presentSelection:title entries:entries action:^(NSDictionary *row){
+        if(![book isEqual:self.readingKey])return;
+        if(row[@"add"]){
+            NSError *failure=nil;
+            if(self.busy||generation!=self.chapterRequestGeneration){[self showBookmarks:@"Reading location changed"];return;}
+            [self.readingStore addBookmarkForBook:book chapter:path anchor:anchor excerpt:excerpt error:&failure];
+            [self showBookmarks:failure.localizedDescription];return;
+        }
+        NSDictionary *record=row[@"record"];
+        UIAlertController *alert=[UIAlertController alertControllerWithTitle:row[@"title"] message:record[@"excerpt"] preferredStyle:UIAlertControllerStyleAlert];
+        [alert addAction:[UIAlertAction actionWithTitle:@"Jump to Bookmark" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action){
+            if([book isEqual:self.readingKey]&&!self.busy)[self jumpToBookmark:record];
+        }]];
+        [alert addAction:[UIAlertAction actionWithTitle:@"Delete Bookmark" style:UIAlertActionStyleDestructive handler:^(UIAlertAction *action){
+            if(![book isEqual:self.readingKey])return;
+            NSError *failure=nil;
+            [self.readingStore deleteBookmarkForBook:book chapter:record[@"chapter"] anchor:[record[@"textAnchor"] integerValue] error:&failure];
+            [self showBookmarks:failure.localizedDescription];
+        }]];
+        [alert addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:^(UIAlertAction *action){[self showBookmarks:nil];}]];
+        [self presentViewController:alert animated:YES completion:nil];
+    }];
+}
 - (void)showContents {
     if(self.busy||!self.chapter||self.playback.state==RBPlaybackLoading)return;
     NSMutableArray *entries=[NSMutableArray array];
+    [entries addObject:@{@"title":@"Bookmarks",@"bookmarks":@YES}];
     for(NSDictionary *item in self.publication.navigationEntries){
         NSString *path=item[@"chapter"];
         NSUInteger index=[self.publication.chapterPaths indexOfObject:path];
@@ -507,7 +571,7 @@ static double RBListeningUptime(void){return [NSProcessInfo processInfo].systemU
         [entries addObject:@{@"title":[prefix stringByAppendingString:item[@"title"]],@"detail":detail,@"index":@(index),@"fragment":item[@"fragment"],@"selected":@(index==(NSUInteger)self.chapterIndex)}];
     }
     __weak RBReader *weakSelf=self;
-    [self presentSelection:@"Contents" entries:entries action:^(NSDictionary *row){[weakSelf navigateToChapter:[row[@"index"] integerValue] fragment:row[@"fragment"]];}];
+    [self presentSelection:@"Contents" entries:entries action:^(NSDictionary *row){if(row[@"bookmarks"]){[weakSelf showBookmarks:nil];return;}[weakSelf navigateToChapter:[row[@"index"] integerValue] fragment:row[@"fragment"]];}];
 }
 - (void)navigateToChapter:(NSInteger)index fragment:(NSString *)fragment {
     if(self.busy||index<0||index>=(NSInteger)self.publication.chapterPaths.count)return;
@@ -1170,6 +1234,9 @@ static double RBListeningUptime(void){return [NSProcessInfo processInfo].systemU
     [self displayChapter:index anchor:anchor intent:RBChapterDisplayExplicit completion:completion];
 }
 - (void)displayChapter:(NSInteger)index anchor:(NSUInteger)anchor intent:(RBChapterDisplayIntent)intent completion:(void(^)(void))completion {
+    [self displayChapter:index anchor:anchor intent:intent expectedExcerpt:nil completion:completion];
+}
+- (void)displayChapter:(NSInteger)index anchor:(NSUInteger)anchor intent:(RBChapterDisplayIntent)intent expectedExcerpt:(NSString *)excerpt completion:(void(^)(void))completion {
     if(index<0||index>=(NSInteger)self.publication.chapterPaths.count)return;
     [self savePosition];NSUInteger request=++self.chapterRequestGeneration;self.typographyRendering=NO;
     self.displayLoading=YES;self.busy=YES;[self controls];
@@ -1191,6 +1258,9 @@ static double RBListeningUptime(void){return [NSProcessInfo processInfo].systemU
         }
         if(intent==RBChapterDisplayFollow)self.pendingFollowChapterPath=nil;
         else if(intent==RBChapterDisplayStoppedReading)self.pendingStoppedReadingChapterPath=nil;
+        if(excerpt&&![RBBookmarkExcerpt([r[@"text"] string],anchor) isEqual:excerpt]){
+            self.busy=NO;self.status.text=error.localizedDescription?:@"Bookmark location unavailable";[self controls];return;
+        }
         if(!r){self.pendingNavFragment=nil;[self failure:error.localizedDescription?:@"Could not render chapter"];[self publishMedia];return;}
         if(!self.testStarted)self.testReport[@"chapterRenderSeconds"]=@([NSProcessInfo processInfo].systemUptime-start);
         self.chapterIndex=index;self.chapterPath=path;self.chapter=r;self.currentID=nil;self.reader.attributedString=r[@"text"];
