@@ -71,6 +71,13 @@ int main(int argc,char **argv){
     CHECK(!RBSMILResolveClip(NAN,true,5,true,10,&x));
     CHECK(!RBSMILResolveClip(0,true,INFINITY,false,0,&x));
     CHECK(!RBSMILResolveClip(0,false,0,true,NAN,&x));
+    CHECK(RBSMILPlayerSeek(1,2,.25,3,&x)&&x==1.25);
+    CHECK(RBSMILPlayerSeek(1,2,-1,3,&x)&&x==1);
+    CHECK(RBSMILPlayerSeek(1,2,1,1.005,&x)&&x==1);
+    CHECK(RBSMILPlayerSeek(1,2,1,1.5,&x)&&fabs(x-1.49)<1e-12);
+    CHECK(!RBSMILPlayerSeek(1,2,0,1,&x));
+    CHECK(!RBSMILPlayerSeek(1,2,0,.95,&x));
+    CHECK(!RBSMILPlayerSeek(1,2,NAN,3,&x));
     Capture capture={0};
     CHECK(parse(ROOT "<seq>" CLIP "<seq><par><text src=\"b.xhtml#two\"/><audio src=\"a.m4a\" clipEnd=\"3s\"/></par></seq></seq><par><text src=\"a.xhtml#three\"/><audio src=\"b.m4a\" clipBegin=\"2s\"/></par>" END,&capture,8)==RBSMILOK);
     CHECK(capture.count==3&&capture.begin[0]==1.5&&capture.end[0]==2&&capture.begin[1]==0&&capture.end[1]==3&&capture.begin[2]==2&&!capture.hasEnd[2]);

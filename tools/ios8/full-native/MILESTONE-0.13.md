@@ -102,3 +102,13 @@ Final candidate:
 
 SHA256:
     7ab2f7ebf619f52cb77631df4a6651ed0960467d8871475e8e01dfda3dc41737
+
+### Fallback player seek bounds
+
+The reused-player and newly loaded-player paths formerly allowed a cue beginning
+up to 200 ms past the decoded duration to seek back into the previous audio.
+Both now require a positive intersection between the cue and decoded media.
+The 10 ms seek margin stops at the cue start for shorter playable tails.
+The portable test-smil checks cover the position calculation. On hardware,
+exercise paused and autoplay seeks on reused and newly loaded files with a
+short final cue, and confirm the error state for a cue starting at EOF.

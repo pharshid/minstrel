@@ -81,4 +81,13 @@ static inline bool RBSMILResolveClip(double begin,bool hasEnd,double end,
     if(!RBSMILValidSeconds(resolved)||resolved<=begin)return false;
     *resolvedEnd=resolved;return true;
 }
+// Keep the fallback player seek inside the cue even for a sub-10ms tail.
+static inline bool RBSMILPlayerSeek(double begin,double end,double offset,
+                                    double duration,double *target) {
+    double resolved;
+    if(!target||!isfinite(offset)||
+       !RBSMILResolveClip(begin,true,end,true,duration,&resolved))return false;
+    *target=fmax(begin,fmin(begin+fmax(0,offset),resolved-0.01));
+    return true;
+}
 #endif

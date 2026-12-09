@@ -1,6 +1,6 @@
 #import "RBAudioPlayerBackend.h"
 #import "RBAudioSessionCoordinator.h"
-#import <math.h>
+#import "RBSMILTiming.h"
 
 static NSError *RBPlaybackError(NSString *text) {
     return [NSError errorWithDomain:@"Minstrel.NativePlayback" code:1 userInfo:@{NSLocalizedDescriptionKey:text?:@"Playback failed"}];
@@ -211,8 +211,9 @@ static NSError *RBPlaybackError(NSString *text) {
     if(!autoplay)self.boundaryStart=0;
     if(self.player&&[self.resource isEqual:member]){
         [self.player pause];
-        if(target>=self.player.duration+0.2){[self fail:RBPlaybackError(@"Clip begins beyond its audio file")];return;}
-        self.cueIndex=index;self.heldSourceTime=MIN(target,MAX(0,self.player.duration-0.01));
+        double position;
+        if(!RBSMILPlayerSeek(begin,end,offset,self.player.duration,&position)){[self fail:RBPlaybackError(@"No playable audio in this clip")];return;}
+        self.cueIndex=index;self.heldSourceTime=position;
         self.player.currentTime=self.heldSourceTime;
         [self announceCue];[self startOrPause];return;
     }
@@ -237,14 +238,15 @@ static NSError *RBPlaybackError(NSString *text) {
         if(!prepared)[s.preparedPlayer stop];
         s.preparedPlayer=nil;s.preparedResource=nil;s.preparedPath=nil;
         if(s.boundaryStart>0)s.lastHandoffPrepared=prepared;
-        if(!player||target>=player.duration+0.2){
-            [s fail:problem?:RBPlaybackError(@"Clip begins beyond its audio file")];return;
+        double position;
+        if(!player||!RBSMILPlayerSeek(begin,end,offset,player.duration,&position)){
+            [s fail:problem?:RBPlaybackError(@"No playable audio in this clip")];return;
         }
         s.player=player;player.delegate=s;player.volume=s.muted?0:1;
         if(!prepared)player.enableRate=YES;
         player.rate=s.playbackRate;
         s.resource=member;s.cueIndex=index;
-        s.heldSourceTime=MIN(target,MAX(0,player.duration-0.01));
+        s.heldSourceTime=position;
         player.currentTime=s.heldSourceTime;
         if(!prepared)[player prepareToPlay];
         [s announceCue];[s startOrPause];
