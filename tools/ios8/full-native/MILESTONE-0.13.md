@@ -1,5 +1,9 @@
 # Milestone 0.13 — SMIL timing compatibility candidate
 
+**Historical candidate report.** The cumulative 0.13 build has since been
+installed and validated. See [device acceptance and identity correction](MILESTONE-0.13-DEVICE.md)
+for current status.
+
 Baseline: 544b640 (0.12). Target: iPad mini 1, iOS 8.4.1.
 This is a host-validated build candidate, not an installed or accepted
 device release. The installed 0.11 application remains unchanged.

@@ -1,6 +1,9 @@
 #import "RBReadingPositionValidation.h"
 #import "RBReadingPositionCoordinator.h"
 #import "RBReadingStore.h"
+#import "RBBookIdentity.h"
+#import "RBBookAppearance.h"
+#import "RBReadingUI.h"
 #import <sqlite3.h>
 #import <math.h>
 
@@ -15,11 +18,36 @@
         int rc=sqlite3_open(path.fileSystemRepresentation,&legacy);
         const char *sql="CREATE TABLE reading_position(book TEXT PRIMARY KEY NOT NULL,chapter TEXT NOT NULL,fragment TEXT NOT NULL,resource TEXT NOT NULL,cue INTEGER NOT NULL,offset REAL NOT NULL,text_anchor INTEGER NOT NULL,updated REAL NOT NULL);"
           "INSERT INTO reading_position VALUES('timed','chapter-a.xhtml','a7','audio-a.m4a',7,1.25,2500,1);"
-          "INSERT INTO reading_position VALUES('plain','appendix.xhtml','','',0,0,500,1);";
+          "INSERT INTO reading_position VALUES('plain','appendix.xhtml','','',0,0,500,1);"
+          "INSERT INTO reading_position VALUES('publication|renderer-v1|v1:16777219:77:1000:123:0','chapter-a.xhtml','a7','audio-a.m4a',7,1.25,2500,1);"
+          "INSERT INTO reading_position VALUES('publication|renderer-v1|v1:16777220:77:1000:123:0','chapter-b.xhtml','a7','audio-a.m4a',7,1.25,4800,2);"
+          "INSERT INTO reading_position VALUES('publication|renderer-v1|v1:16777220:77:1001:123:0','different.xhtml','','',0,0,99,3);";
         if(rc!=SQLITE_OK||sqlite3_exec(legacy,sql,NULL,NULL,NULL)!=SQLITE_OK){report[@"error"]=@"Could not create legacy database fixture";return report;}
         sqlite3_close(legacy);legacy=NULL;
         NSError *error=nil;store=[[RBReadingStore alloc] initWithPath:path error:&error];
         if(!store){report[@"error"]=error.localizedDescription?:@"Migration failed";return report;}
+        NSString *a=@"publication|renderer-v1|v1:16777219:77:1000:123:0";
+        NSString *b=@"publication|renderer-v1|v1:16777220:77:1000:123:0";
+        NSString *stable=RBStableBookKey(a);
+        NSString *changed=RBStableBookKey(@"publication|renderer-v1|v1:16777220:77:1001:123:0");
+        checks[@"identitySurvivesMountNumberChange"]=@([stable isEqual:RBStableBookKey(b)]&&![stable isEqual:changed]);
+        NSDictionary *migrated=[store positionForBook:stable error:&error];
+        checks[@"durableMigrationUsesRecentLegacySnapshot"]=@([migrated[@"textAnchor"] integerValue]==4800&&[migrated[@"cue"] integerValue]==7&&[migrated[@"offset"] doubleValue]==1.25&&[migrated[@"listeningChapter"] isEqual:@"chapter-b.xhtml"]);
+        checks[@"legacyRowsRemainAvailable"]=@([[[store positionForBook:a error:nil] objectForKey:@"textAnchor"] integerValue]==2500&&[[[store positionForBook:b error:nil] objectForKey:@"textAnchor"] integerValue]==4800);
+        checks[@"replacementDoesNotReuseIdentity"]=@([[[store positionForBook:changed error:nil] objectForKey:@"chapter"] isEqual:@"different.xhtml"]);
+        NSDictionary *activities=[store libraryActivitiesForBooks:@[stable,changed] error:&error];
+        checks[@"catalogSeesMigratedPositionAndOriginalTimestamp"]=@([activities[stable][@"position"] isEqual:migrated]&&[activities[stable][@"updated"] doubleValue]==2);
+        NSMutableDictionary *updated=[migrated mutableCopy];updated[@"textAnchor"]=@5500;
+        BOOL stableSaved=[store savePosition:updated forBook:stable error:&error];store=nil;
+        store=[[RBReadingStore alloc] initWithPath:path error:&error];
+        checks[@"durableRecordNotOverwrittenOnReopen"]=@(stableSaved&&[[store positionForBook:stable error:nil] isEqual:updated]);
+        NSString *suite=[@"local.dev.minstreltext.identity-test." stringByAppendingString:runID];
+        NSUserDefaults *defaults=[[NSUserDefaults alloc] initWithSuiteName:suite];
+        NSDictionary *legacyOptions=RBValidatedReadingOptions(@{@"fontSize":@29,@"theme":@"night",@"horizontalMargin":@64});
+        [defaults setObject:legacyOptions forKey:[@"RBBookAppearance.v1." stringByAppendingString:a]];
+        RBBookAppearanceStore *appearance=[[RBBookAppearanceStore alloc] initWithDefaults:defaults fallback:nil];
+        checks[@"legacyAppearanceMigratesAcrossMountChange"]=@([[appearance optionsForBook:stable] isEqual:legacyOptions]&&[[defaults objectForKey:[@"RBBookAppearance.v1." stringByAppendingString:stable]] isEqual:legacyOptions]);
+        [defaults removePersistentDomainForName:suite];
         NSDictionary *old=[store positionForBook:@"timed" error:&error];
         checks[@"legacyTimedMigration"]=@([old[@"chapter"] isEqual:@"chapter-a.xhtml"]&&[old[@"listeningChapter"] isEqual:@"chapter-a.xhtml"]&&[old[@"textAnchor"] unsignedIntegerValue]==2500&&[old[@"listeningTextAnchor"] unsignedIntegerValue]==2500&&[old[@"cue"] unsignedIntegerValue]==7&&fabs([old[@"offset"] doubleValue]-1.25)<1e-12&&[old[@"resource"] isEqual:@"audio-a.m4a"]&&[old[@"fragment"] isEqual:@"a7"]);
         NSDictionary *plain=[store positionForBook:@"plain" error:&error];

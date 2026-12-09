@@ -1,6 +1,7 @@
 #import "RBLocalLibrary.h"
 #import <sys/stat.h>
 #import "RBArchiveService.h"
+#import "RBBookIdentity.h"
 @implementation RBLocalLibrary
 + (NSString *)legacyBookPath {
     return @"/var/mobile/Media/Downloads/Moby-Dick (Frank Muller, read-along).epub";
@@ -24,7 +25,7 @@
 }
 + (NSString *)readingKeyForPath:(NSString *)path identity:(NSString *)identity {
     if(!path.length||!identity.length)return nil;
-    return [([path isEqual:[self legacyBookPath]]?@"Moby-Dick|renderer-v1|":@"publication|renderer-v1|") stringByAppendingString:identity];
+    return RBStableBookKey([([path isEqual:[self legacyBookPath]]?@"Moby-Dick|renderer-v1|":@"publication|renderer-v1|") stringByAppendingString:identity]);
 }
 + (BOOL)containsPath:(NSString *)path {
     if(!path.length)return NO;

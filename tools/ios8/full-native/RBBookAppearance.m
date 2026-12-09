@@ -1,4 +1,5 @@
 #import "RBBookAppearance.h"
+#import "RBBookIdentity.h"
 #import "RBReadingUI.h"
 #import <math.h>
 
@@ -16,6 +17,23 @@
 }
 - (NSDictionary *)optionsForBook:(NSString *)book {
     NSString *key=[self keyForBook:book];id stored=key?[_defaults objectForKey:key]:nil;
+    if(!stored&&key){
+        // Old preferences lack a timestamp. Migrate only when all matching
+        // legacy aliases agree; retain conflicting originals for recovery.
+        NSString *prefix=@"RBBookAppearance.v1.";
+        NSDictionary *candidate=nil;BOOL conflict=NO;
+        NSDictionary *all=[_defaults dictionaryRepresentation];
+        for(NSString *old in all){
+            if(![old hasPrefix:prefix]||[old isEqual:key])continue;
+            NSString *identity=[old substringFromIndex:prefix.length];
+            NSString *stable=RBStableBookKey(identity);
+            if(![stable isEqual:book]||[identity isEqual:stable]||![all[old] isKindOfClass:[NSDictionary class]])continue;
+            NSDictionary *options=RBValidatedReadingOptions(all[old]);
+            if(candidate&&![candidate isEqual:options]){conflict=YES;break;}
+            candidate=options;
+        }
+        if(candidate&&!conflict){stored=candidate;[_defaults setObject:candidate forKey:key];}
+    }
     if(![stored isKindOfClass:[NSDictionary class]])return _defaultOptions;
     NSMutableDictionary *merged=[_defaultOptions mutableCopy];[merged addEntriesFromDictionary:stored];
     return RBValidatedReadingOptions(merged);

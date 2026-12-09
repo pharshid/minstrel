@@ -1,0 +1,4413 @@
+{
+  "milestone": "0.13",
+  "candidate": "reading-v13-identity",
+  "baseline": "09374b5",
+  "device": "iPad2,6 / iOS 8.4.1",
+  "ipaSha256": "e761c55479bb20f8d5a9235975f55f1c768049d519cbb008cddcae51639d197a",
+  "ipaBytes": 736070,
+  "identitySourceSHA256": {
+    "RBBookIdentity.h": "bcf7f027517105c2fc826b1c20781126e9e310bdef230603e5765ba2872d7dee",
+    "RBBookIdentity.m": "4f05fec7e12c116dc140e90dc80240c5d1ded2eac5535e3379d2b11ad7471922",
+    "RBBookAppearance.m": "bf72c4e08af0c805033f3c6170695c93f86b509dcf462e02cec7f2099b84b1fb",
+    "RBLocalLibrary.m": "8d014964dc58461454d35263569cd7c3660812f15f7d0e4362a9457a20270c4d",
+    "RBReadingStore.m": "1021665f5864bb5e09de63dd36fd2379ae54ae82a058766ca98969e396307954",
+    "RBReadingPositionValidation.m": "81cc15b87326448db7210d16f0ddb146e5d1162d79553740a507a33892bdf79c"
+  },
+  "reports": {
+    "engineReader": {
+      "runID": "72FE2803-6F2A-4218-8BA8-DE0EE2137E35",
+      "reportSHA256": "ef49ae9cba0b27b67033f4c42b5042c91ee621f2e14860e7bc10ae9df2ee5496",
+      "report": {
+        "actionMethod": "Programmatic reader action methods on physical device",
+        "backend": "AVAudioEngine",
+        "checkCount": 35,
+        "checks": {
+          "audioHandoffPreservesIndependentReading": true,
+          "databaseContainsDifferentReadingAndListeningChapters": true,
+          "explicitFollowAfterLegacyReadingReveal": true,
+          "followDoesNotRestartPausedAudio": true,
+          "followLayoutKeepsNarrationAndReadingAnchor": true,
+          "followRevealsCueAndKeepsReadingAnchor": true,
+          "foregroundFollowSuccessorAvailable": true,
+          "independentChapterAnchorsSaved": true,
+          "legacyPausedReadingAnchorRestored": true,
+          "legacyPausedReadingSnapshotSaved": true,
+          "legacyPausedReadingSurvivesForegroundAndCue": true,
+          "manualReadingAnchorVisible": true,
+          "manualReadingPositionSaved": true,
+          "nextLinearAudioChapterAvailable": true,
+          "playbackControlsAndHitTesting": true,
+          "positionStorageAndMigration": true,
+          "readingModeBeforeAudioHandoff": true,
+          "readingResumePreservesPausedAudio": true,
+          "readyAudioThenAutomaticForegroundFollow": true,
+          "reopenRestoresIndependentPausedAudio": true,
+          "reopenRestoresIndependentReading": true,
+          "reopenRetainsFollowAndResumeMode": true,
+          "reopenedListeningResumesAndFollows": true,
+          "resumeListeningRestoresAudioAndFollow": true,
+          "resumeReadingDoesNotPauseOrSeekAudio": true,
+          "resumeReadingRestoresManualAnchor": true,
+          "seekPreservesIndependentReading": true,
+          "seekUsesLogicalChapterTime": true,
+          "tapEnablesFollowWithoutOverwritingReading": true,
+          "tapStartsSelectedCue": true,
+          "tapTargetHasNarration": true,
+          "timedReaderAndPositionModelReady": true,
+          "untimedNavigationKeepsListeningSession": true,
+          "untimedReadingAnchorIsIndependent": true,
+          "untimedSectionAvailable": true
+        },
+        "diagnostics": {
+          "audioSession": {
+            "activationAttempts": 1,
+            "activationSuccesses": 1,
+            "invalidations": 0,
+            "ownsActivation": true,
+            "reusedActivations": 6
+          },
+          "backend": "AVAudioEngine",
+          "channels": 2,
+          "clampedEndFrames": 1412,
+          "clockDomain": "source-player-sample-frames",
+          "clockResetCount": 0,
+          "diagnosticTailDrainSeconds": 0.0,
+          "effectiveTimePitchRate": 1.0,
+          "endDrainFrames": 0,
+          "enqueuedFrames": 10716300,
+          "fallbackCount": 0,
+          "fallbackGraphPending": 0,
+          "fallbackGraphRunning": false,
+          "fallbackPositionPending": 0,
+          "fallbackReason": "",
+          "generation": 22,
+          "maxQueueDepth": 2,
+          "maxRetainedResources": 2,
+          "pendingResources": [],
+          "pitchCents": 0.0,
+          "playIntent": 0,
+          "playbackRate": 1.0,
+          "playerSampleFrames": 0,
+          "preference": 0,
+          "productionTailDrainSeconds": 0.0,
+          "queueDepth": 2,
+          "rebuildCount": 9,
+          "renderedFrames": 0,
+          "retainedResourceCount": 1,
+          "retainsRunningGraphForFallback": 0,
+          "sampleRate": 44100.0,
+          "scheduledFrames": 1323000,
+          "scheduledSegments": 18,
+          "seekCount": 10,
+          "timePitchBypassed": 1,
+          "timePitchLatencySeconds": 0.0,
+          "timePitchTailSeconds": 0.0,
+          "totalFrames": 33798592,
+          "underrunCount": 0
+        },
+        "displayChapter": "epub/text/chapter-1.xhtml",
+        "events": [
+          {
+            "chapterTime": 0.0,
+            "displayChapter": "epub/text/chapter-1.xhtml",
+            "listeningChapter": "epub/text/chapter-1.xhtml",
+            "phase": "waiting-for-active-reader",
+            "uptime": 763.5619578750001
+          },
+          {
+            "chapterTime": 0.0,
+            "displayChapter": "epub/text/chapter-1.xhtml",
+            "listeningChapter": "epub/text/chapter-1.xhtml",
+            "phase": "saving-independent-reading-anchor",
+            "uptime": 763.8399777916667
+          },
+          {
+            "chapterTime": 188.02,
+            "displayChapter": "epub/text/chapter-1.xhtml",
+            "listeningChapter": "epub/text/chapter-1.xhtml",
+            "phase": "tap-text-starts-narration",
+            "uptime": 763.9781166250001
+          },
+          {
+            "chapterTime": 188.02,
+            "displayChapter": "epub/text/chapter-1.xhtml",
+            "listeningChapter": "epub/text/chapter-1.xhtml",
+            "phase": "reading-resume-preserves-active-audio",
+            "uptime": 764.449042875
+          },
+          {
+            "chapterTime": 189.20421768707482,
+            "displayChapter": "epub/text/chapter-1.xhtml",
+            "listeningChapter": "epub/text/chapter-1.xhtml",
+            "phase": "reading-untimed-section-during-narration",
+            "uptime": 765.6693256666667
+          },
+          {
+            "chapterTime": 114.96120181405895,
+            "displayChapter": "epub/text/titlepage.xhtml",
+            "listeningChapter": "epub/text/chapter-1.xhtml",
+            "phase": "paused-seek-with-independent-text",
+            "uptime": 766.80070075
+          },
+          {
+            "chapterTime": 114.96120181405895,
+            "displayChapter": "epub/text/titlepage.xhtml",
+            "listeningChapter": "epub/text/chapter-1.xhtml",
+            "phase": "follow-reveals-cue-without-seek",
+            "uptime": 766.9796281666667
+          },
+          {
+            "chapterTime": 114.96120181405895,
+            "displayChapter": "epub/text/chapter-1.xhtml",
+            "listeningChapter": "epub/text/chapter-1.xhtml",
+            "phase": "returning-to-independent-text",
+            "uptime": 768.498230625
+          },
+          {
+            "chapterTime": 114.96120181405895,
+            "displayChapter": "epub/text/titlepage.xhtml",
+            "listeningChapter": "epub/text/chapter-1.xhtml",
+            "phase": "listening-resume-from-saved-audio",
+            "uptime": 768.8322737083333
+          },
+          {
+            "chapterTime": 117.63149659863946,
+            "displayChapter": "epub/text/chapter-1.xhtml",
+            "listeningChapter": "epub/text/chapter-1.xhtml",
+            "phase": "preparing-hidden-chapter-handoff",
+            "uptime": 771.5528127916667
+          },
+          {
+            "chapterTime": 764.9079818594105,
+            "displayChapter": "epub/text/titlepage.xhtml",
+            "listeningChapter": "epub/text/chapter-1.xhtml",
+            "phase": "audio-chapter-handoff-with-follow-off",
+            "uptime": 771.812614875
+          },
+          {
+            "chapterTime": 0.0,
+            "displayChapter": "epub/text/titlepage.xhtml",
+            "listeningChapter": "",
+            "phase": "reopening-independent-positions",
+            "uptime": 774.4425412500001
+          },
+          {
+            "chapterTime": 0.44117913832199546,
+            "displayChapter": "epub/text/titlepage.xhtml",
+            "listeningChapter": "epub/text/chapter-2.xhtml",
+            "phase": "resuming-listening-after-reopen",
+            "uptime": 784.9759075000001
+          },
+          {
+            "chapterTime": 479.0739909297052,
+            "displayChapter": "epub/text/chapter-2.xhtml",
+            "listeningChapter": "epub/text/chapter-2.xhtml",
+            "phase": "foreground-automatic-follow-handoff",
+            "uptime": 786.1367625416667
+          },
+          {
+            "chapterTime": 0.8126984126984127,
+            "displayChapter": "epub/text/chapter-3.xhtml",
+            "listeningChapter": "epub/text/chapter-3.xhtml",
+            "phase": "narration-continues-after-follow-layout",
+            "uptime": 800.76794325
+          },
+          {
+            "chapterTime": 0.0,
+            "displayChapter": "epub/text/chapter-3.xhtml",
+            "listeningChapter": "",
+            "phase": "legacy-paused-reading-restoration",
+            "uptime": 802.0386640833334
+          },
+          {
+            "chapterTime": 0.0,
+            "displayChapter": "epub/text/chapter-1.xhtml",
+            "listeningChapter": "epub/text/chapter-1.xhtml",
+            "phase": "legacy-reading-survives-foreground-and-cue",
+            "uptime": 805.9411495833334
+          },
+          {
+            "chapterTime": 0.0,
+            "displayChapter": "epub/text/chapter-1.xhtml",
+            "listeningChapter": "epub/text/chapter-1.xhtml",
+            "phase": "explicit-follow-after-legacy-reading-restore",
+            "uptime": 806.9759972083334
+          }
+        ],
+        "finishedAt": "2026-12-09T05:40:35",
+        "foregroundFollowHandoff": {
+          "chapter": "epub/text/chapter-3.xhtml",
+          "chapterTime": 0.8126984126984127,
+          "lastHandoffPrepared": true,
+          "lastHandoffSeconds": 1.7434360416667687
+        },
+        "headphoneButtonsTested": false,
+        "legacyForegroundActionProgrammatic": true,
+        "legacyPausedRestoreSnapshot": {
+          "chapter": "epub/text/chapter-1.xhtml",
+          "cue": 0,
+          "followPlayback": 1,
+          "fragment": "chapter-1.xhtml-s0",
+          "listeningChapter": "epub/text/chapter-1.xhtml",
+          "listeningTextAnchor": 1432,
+          "offset": 0.0,
+          "positionVersion": 2,
+          "resource": "epub/Audio/002-chapter-001.m4a",
+          "resumeMode": "reading",
+          "textAnchor": 1432
+        },
+        "listeningChapter": "epub/text/chapter-1.xhtml",
+        "mode": "p0-reader-integration",
+        "ok": true,
+        "peakResidentBytes": 31899648,
+        "phase": "explicit-follow-after-legacy-reading-restore",
+        "phaseIndex": 17,
+        "physicalRotationTested": false,
+        "playbackControlsValidation": {
+          "checks": {
+            "accessibilitySeekAdjustsAndClamps": 1,
+            "allActionsHaveAccessibilityLabels": true,
+            "failedWithoutListeningPositionDisablesPlay": 1,
+            "loadingAllowsPauseButNotSeekOrSkip": 1,
+            "portraitLandscapeCompactTargets": true,
+            "savedListeningAnchorRestoresBeforeTimelineTransport": true,
+            "scrubCancelRestoresLatestClock": 1,
+            "scrubCommitsOnceInSourceSeconds": 1,
+            "scrubDoesNotSeekOrFollowClock": 1,
+            "shortSectionKeepsExactSeekRange": 1,
+            "sleepCountdownAndRewindLabel": 1,
+            "sleepSectionModeLabel": 1,
+            "sourceSecondsUnaffectedByRate": 1,
+            "tapHitsNativeVisibleGlyph": 1,
+            "tapMapsNarrowestTimedRange": 1,
+            "tapRejectsMarginAndOffscreen": 1,
+            "tapRejectsNativeLink": 1,
+            "tapRejectsUntimedAndMissingText": 1,
+            "tapRejectsWhitespace": 1,
+            "tapTrailingGlyphStaysInCue": 1,
+            "transportAndPositionCallbacks": 1
+          },
+          "layoutDetails": [
+            {
+              "class": "UIButton",
+              "containerBounds": {
+                "height": 88.0,
+                "width": 768.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "controlBounds": {
+                "height": 44.0,
+                "width": 52.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "frame": {
+                "height": 44.0,
+                "width": 52.0,
+                "x": 8.0,
+                "y": 0.0
+              },
+              "index": 0,
+              "insideContainer": true,
+              "isAccessibilityElement": true,
+              "label": "Skip back 15 seconds",
+              "minimum44PointTarget": 1,
+              "overlappingFollowingIndices": [],
+              "viewportWidth": 768
+            },
+            {
+              "class": "UIButton",
+              "containerBounds": {
+                "height": 88.0,
+                "width": 768.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "controlBounds": {
+                "height": 44.0,
+                "width": 64.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "frame": {
+                "height": 44.0,
+                "width": 64.0,
+                "x": 60.0,
+                "y": 0.0
+              },
+              "index": 1,
+              "insideContainer": true,
+              "isAccessibilityElement": true,
+              "label": "Pause narration",
+              "minimum44PointTarget": 1,
+              "overlappingFollowingIndices": [],
+              "viewportWidth": 768
+            },
+            {
+              "class": "UIButton",
+              "containerBounds": {
+                "height": 88.0,
+                "width": 768.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "controlBounds": {
+                "height": 44.0,
+                "width": 52.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "frame": {
+                "height": 44.0,
+                "width": 52.0,
+                "x": 124.0,
+                "y": 0.0
+              },
+              "index": 2,
+              "insideContainer": true,
+              "isAccessibilityElement": true,
+              "label": "Skip forward 30 seconds",
+              "minimum44PointTarget": 1,
+              "overlappingFollowingIndices": [],
+              "viewportWidth": 768
+            },
+            {
+              "class": "UIButton",
+              "containerBounds": {
+                "height": 88.0,
+                "width": 768.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "controlBounds": {
+                "height": 44.0,
+                "width": 60.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "frame": {
+                "height": 44.0,
+                "width": 60.0,
+                "x": 176.0,
+                "y": 0.0
+              },
+              "index": 3,
+              "insideContainer": true,
+              "isAccessibilityElement": true,
+              "label": "Playback speed",
+              "minimum44PointTarget": 1,
+              "overlappingFollowingIndices": [],
+              "viewportWidth": 768
+            },
+            {
+              "class": "UIButton",
+              "containerBounds": {
+                "height": 88.0,
+                "width": 768.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "controlBounds": {
+                "height": 44.0,
+                "width": 78.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "frame": {
+                "height": 44.0,
+                "width": 78.0,
+                "x": 236.0,
+                "y": 0.0
+              },
+              "index": 4,
+              "insideContainer": true,
+              "isAccessibilityElement": true,
+              "label": "Sleep timer and automatic rewind",
+              "minimum44PointTarget": 1,
+              "overlappingFollowingIndices": [],
+              "viewportWidth": 768
+            },
+            {
+              "class": "UIButton",
+              "containerBounds": {
+                "height": 88.0,
+                "width": 768.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "controlBounds": {
+                "height": 44.0,
+                "width": 148.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "frame": {
+                "height": 44.0,
+                "width": 148.0,
+                "x": 314.0,
+                "y": 0.0
+              },
+              "index": 5,
+              "insideContainer": true,
+              "isAccessibilityElement": true,
+              "label": "Resume reading",
+              "minimum44PointTarget": 1,
+              "overlappingFollowingIndices": [],
+              "viewportWidth": 768
+            },
+            {
+              "class": "UIButton",
+              "containerBounds": {
+                "height": 88.0,
+                "width": 768.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "controlBounds": {
+                "height": 44.0,
+                "width": 149.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "frame": {
+                "height": 44.0,
+                "width": 149.0,
+                "x": 462.0,
+                "y": 0.0
+              },
+              "index": 6,
+              "insideContainer": true,
+              "isAccessibilityElement": true,
+              "label": "Resume listening",
+              "minimum44PointTarget": 1,
+              "overlappingFollowingIndices": [],
+              "viewportWidth": 768
+            },
+            {
+              "class": "UIButton",
+              "containerBounds": {
+                "height": 88.0,
+                "width": 768.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "controlBounds": {
+                "height": 44.0,
+                "width": 149.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "frame": {
+                "height": 44.0,
+                "width": 149.0,
+                "x": 611.0,
+                "y": 0.0
+              },
+              "index": 7,
+              "insideContainer": true,
+              "isAccessibilityElement": true,
+              "label": "Follow narration",
+              "minimum44PointTarget": 1,
+              "overlappingFollowingIndices": [],
+              "viewportWidth": 768
+            },
+            {
+              "class": "RBChapterSeekSlider",
+              "containerBounds": {
+                "height": 88.0,
+                "width": 768.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "controlBounds": {
+                "height": 44.0,
+                "width": 612.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "frame": {
+                "height": 44.0,
+                "width": 612.0,
+                "x": 78.0,
+                "y": 44.0
+              },
+              "index": 8,
+              "insideContainer": true,
+              "isAccessibilityElement": true,
+              "label": "Position in listening section",
+              "minimum44PointTarget": 1,
+              "overlappingFollowingIndices": [],
+              "viewportWidth": 768
+            },
+            {
+              "class": "UIButton",
+              "containerBounds": {
+                "height": 88.0,
+                "width": 1024.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "controlBounds": {
+                "height": 44.0,
+                "width": 52.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "frame": {
+                "height": 44.0,
+                "width": 52.0,
+                "x": 8.0,
+                "y": 0.0
+              },
+              "index": 0,
+              "insideContainer": true,
+              "isAccessibilityElement": true,
+              "label": "Skip back 15 seconds",
+              "minimum44PointTarget": 1,
+              "overlappingFollowingIndices": [],
+              "viewportWidth": 1024
+            },
+            {
+              "class": "UIButton",
+              "containerBounds": {
+                "height": 88.0,
+                "width": 1024.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "controlBounds": {
+                "height": 44.0,
+                "width": 64.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "frame": {
+                "height": 44.0,
+                "width": 64.0,
+                "x": 60.0,
+                "y": 0.0
+              },
+              "index": 1,
+              "insideContainer": true,
+              "isAccessibilityElement": true,
+              "label": "Pause narration",
+              "minimum44PointTarget": 1,
+              "overlappingFollowingIndices": [],
+              "viewportWidth": 1024
+            },
+            {
+              "class": "UIButton",
+              "containerBounds": {
+                "height": 88.0,
+                "width": 1024.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "controlBounds": {
+                "height": 44.0,
+                "width": 52.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "frame": {
+                "height": 44.0,
+                "width": 52.0,
+                "x": 124.0,
+                "y": 0.0
+              },
+              "index": 2,
+              "insideContainer": true,
+              "isAccessibilityElement": true,
+              "label": "Skip forward 30 seconds",
+              "minimum44PointTarget": 1,
+              "overlappingFollowingIndices": [],
+              "viewportWidth": 1024
+            },
+            {
+              "class": "UIButton",
+              "containerBounds": {
+                "height": 88.0,
+                "width": 1024.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "controlBounds": {
+                "height": 44.0,
+                "width": 60.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "frame": {
+                "height": 44.0,
+                "width": 60.0,
+                "x": 176.0,
+                "y": 0.0
+              },
+              "index": 3,
+              "insideContainer": true,
+              "isAccessibilityElement": true,
+              "label": "Playback speed",
+              "minimum44PointTarget": 1,
+              "overlappingFollowingIndices": [],
+              "viewportWidth": 1024
+            },
+            {
+              "class": "UIButton",
+              "containerBounds": {
+                "height": 88.0,
+                "width": 1024.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "controlBounds": {
+                "height": 44.0,
+                "width": 78.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "frame": {
+                "height": 44.0,
+                "width": 78.0,
+                "x": 236.0,
+                "y": 0.0
+              },
+              "index": 4,
+              "insideContainer": true,
+              "isAccessibilityElement": true,
+              "label": "Sleep timer and automatic rewind",
+              "minimum44PointTarget": 1,
+              "overlappingFollowingIndices": [],
+              "viewportWidth": 1024
+            },
+            {
+              "class": "UIButton",
+              "containerBounds": {
+                "height": 88.0,
+                "width": 1024.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "controlBounds": {
+                "height": 44.0,
+                "width": 234.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "frame": {
+                "height": 44.0,
+                "width": 234.0,
+                "x": 314.0,
+                "y": 0.0
+              },
+              "index": 5,
+              "insideContainer": true,
+              "isAccessibilityElement": true,
+              "label": "Resume reading",
+              "minimum44PointTarget": 1,
+              "overlappingFollowingIndices": [],
+              "viewportWidth": 1024
+            },
+            {
+              "class": "UIButton",
+              "containerBounds": {
+                "height": 88.0,
+                "width": 1024.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "controlBounds": {
+                "height": 44.0,
+                "width": 234.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "frame": {
+                "height": 44.0,
+                "width": 234.0,
+                "x": 548.0,
+                "y": 0.0
+              },
+              "index": 6,
+              "insideContainer": true,
+              "isAccessibilityElement": true,
+              "label": "Resume listening",
+              "minimum44PointTarget": 1,
+              "overlappingFollowingIndices": [],
+              "viewportWidth": 1024
+            },
+            {
+              "class": "UIButton",
+              "containerBounds": {
+                "height": 88.0,
+                "width": 1024.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "controlBounds": {
+                "height": 44.0,
+                "width": 234.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "frame": {
+                "height": 44.0,
+                "width": 234.0,
+                "x": 782.0,
+                "y": 0.0
+              },
+              "index": 7,
+              "insideContainer": true,
+              "isAccessibilityElement": true,
+              "label": "Follow narration",
+              "minimum44PointTarget": 1,
+              "overlappingFollowingIndices": [],
+              "viewportWidth": 1024
+            },
+            {
+              "class": "RBChapterSeekSlider",
+              "containerBounds": {
+                "height": 88.0,
+                "width": 1024.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "controlBounds": {
+                "height": 44.0,
+                "width": 868.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "frame": {
+                "height": 44.0,
+                "width": 868.0,
+                "x": 78.0,
+                "y": 44.0
+              },
+              "index": 8,
+              "insideContainer": true,
+              "isAccessibilityElement": true,
+              "label": "Position in listening section",
+              "minimum44PointTarget": 1,
+              "overlappingFollowingIndices": [],
+              "viewportWidth": 1024
+            },
+            {
+              "class": "UIButton",
+              "containerBounds": {
+                "height": 132.0,
+                "width": 320.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "controlBounds": {
+                "height": 44.0,
+                "width": 60.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "frame": {
+                "height": 44.0,
+                "width": 60.0,
+                "x": 8.0,
+                "y": 0.0
+              },
+              "index": 0,
+              "insideContainer": true,
+              "isAccessibilityElement": true,
+              "label": "Skip back 15 seconds",
+              "minimum44PointTarget": 1,
+              "overlappingFollowingIndices": [],
+              "viewportWidth": 320
+            },
+            {
+              "class": "UIButton",
+              "containerBounds": {
+                "height": 132.0,
+                "width": 320.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "controlBounds": {
+                "height": 44.0,
+                "width": 61.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "frame": {
+                "height": 44.0,
+                "width": 61.0,
+                "x": 68.0,
+                "y": 0.0
+              },
+              "index": 1,
+              "insideContainer": true,
+              "isAccessibilityElement": true,
+              "label": "Pause narration",
+              "minimum44PointTarget": 1,
+              "overlappingFollowingIndices": [],
+              "viewportWidth": 320
+            },
+            {
+              "class": "UIButton",
+              "containerBounds": {
+                "height": 132.0,
+                "width": 320.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "controlBounds": {
+                "height": 44.0,
+                "width": 61.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "frame": {
+                "height": 44.0,
+                "width": 61.0,
+                "x": 129.0,
+                "y": 0.0
+              },
+              "index": 2,
+              "insideContainer": true,
+              "isAccessibilityElement": true,
+              "label": "Skip forward 30 seconds",
+              "minimum44PointTarget": 1,
+              "overlappingFollowingIndices": [],
+              "viewportWidth": 320
+            },
+            {
+              "class": "UIButton",
+              "containerBounds": {
+                "height": 132.0,
+                "width": 320.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "controlBounds": {
+                "height": 44.0,
+                "width": 61.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "frame": {
+                "height": 44.0,
+                "width": 61.0,
+                "x": 190.0,
+                "y": 0.0
+              },
+              "index": 3,
+              "insideContainer": true,
+              "isAccessibilityElement": true,
+              "label": "Playback speed",
+              "minimum44PointTarget": 1,
+              "overlappingFollowingIndices": [],
+              "viewportWidth": 320
+            },
+            {
+              "class": "UIButton",
+              "containerBounds": {
+                "height": 132.0,
+                "width": 320.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "controlBounds": {
+                "height": 44.0,
+                "width": 61.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "frame": {
+                "height": 44.0,
+                "width": 61.0,
+                "x": 251.0,
+                "y": 0.0
+              },
+              "index": 4,
+              "insideContainer": true,
+              "isAccessibilityElement": true,
+              "label": "Sleep timer and automatic rewind",
+              "minimum44PointTarget": 1,
+              "overlappingFollowingIndices": [],
+              "viewportWidth": 320
+            },
+            {
+              "class": "UIButton",
+              "containerBounds": {
+                "height": 132.0,
+                "width": 320.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "controlBounds": {
+                "height": 44.0,
+                "width": 101.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "frame": {
+                "height": 44.0,
+                "width": 101.0,
+                "x": 8.0,
+                "y": 44.0
+              },
+              "index": 5,
+              "insideContainer": true,
+              "isAccessibilityElement": true,
+              "label": "Resume reading",
+              "minimum44PointTarget": 1,
+              "overlappingFollowingIndices": [],
+              "viewportWidth": 320
+            },
+            {
+              "class": "UIButton",
+              "containerBounds": {
+                "height": 132.0,
+                "width": 320.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "controlBounds": {
+                "height": 44.0,
+                "width": 101.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "frame": {
+                "height": 44.0,
+                "width": 101.0,
+                "x": 109.0,
+                "y": 44.0
+              },
+              "index": 6,
+              "insideContainer": true,
+              "isAccessibilityElement": true,
+              "label": "Resume listening",
+              "minimum44PointTarget": 1,
+              "overlappingFollowingIndices": [],
+              "viewportWidth": 320
+            },
+            {
+              "class": "UIButton",
+              "containerBounds": {
+                "height": 132.0,
+                "width": 320.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "controlBounds": {
+                "height": 44.0,
+                "width": 102.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "frame": {
+                "height": 44.0,
+                "width": 102.0,
+                "x": 210.0,
+                "y": 44.0
+              },
+              "index": 7,
+              "insideContainer": true,
+              "isAccessibilityElement": true,
+              "label": "Follow narration",
+              "minimum44PointTarget": 1,
+              "overlappingFollowingIndices": [],
+              "viewportWidth": 320
+            },
+            {
+              "class": "RBChapterSeekSlider",
+              "containerBounds": {
+                "height": 132.0,
+                "width": 320.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "controlBounds": {
+                "height": 44.0,
+                "width": 192.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "frame": {
+                "height": 44.0,
+                "width": 192.0,
+                "x": 64.0,
+                "y": 88.0
+              },
+              "index": 8,
+              "insideContainer": true,
+              "isAccessibilityElement": true,
+              "label": "Position in listening section",
+              "minimum44PointTarget": 1,
+              "overlappingFollowingIndices": [],
+              "viewportWidth": 320
+            }
+          ],
+          "ok": true,
+          "scope": "Native controls and programmatic accessibility actions; no physical rotation, headphone button events, VoiceOver speech or gestures"
+        },
+        "playbackRate": 1,
+        "positionSnapshot": {
+          "chapter": "epub/text/chapter-1.xhtml",
+          "cue": 0,
+          "followPlayback": 1,
+          "fragment": "chapter-1.xhtml-s0",
+          "listeningChapter": "epub/text/chapter-1.xhtml",
+          "listeningTextAnchor": 0,
+          "offset": 0.0,
+          "positionVersion": 2,
+          "resource": "epub/Audio/002-chapter-001.m4a",
+          "resumeMode": "listening",
+          "textAnchor": 1432
+        },
+        "positionStorageValidation": {
+          "checkCount": 23,
+          "checks": {
+            "catalogSeesMigratedPositionAndOriginalTimestamp": 1,
+            "durableMigrationUsesRecentLegacySnapshot": 1,
+            "durableRecordNotOverwrittenOnReopen": 1,
+            "followDoesNotSeekOrRewriteAnchors": 1,
+            "freshBookHasReadingAnchorWithoutAudio": 1,
+            "identitySurvivesMountNumberChange": 1,
+            "independentAnchorsPersistAcrossReopen": 1,
+            "invalidRecordIsAtomic": 1,
+            "invalidSaveDoesNotOverwrite": 1,
+            "legacyAppearanceMigratesAcrossMountChange": 1,
+            "legacyPlainMigration": 1,
+            "legacyRowsRemainAvailable": 1,
+            "legacyTimedMigration": 1,
+            "listeningDoesNotMoveReading": 1,
+            "malformedOffsetRejected": 1,
+            "negativeAnchorRejected": 1,
+            "offsetClampedToCue": 1,
+            "readingDoesNotMoveListening": 1,
+            "replacementDoesNotReuseIdentity": true,
+            "resumeListeningPreservesReading": 1,
+            "resumeModePersists": 1,
+            "resumeReadingPreservesAudio": 1,
+            "snapshotIsImmutable": true
+          },
+          "mode": "independent-reading-positions",
+          "ok": true,
+          "runID": "55892990-67BB-41FB-9778-97F37C743EB8",
+          "savedSnapshot": {
+            "chapter": "chapter-b.xhtml",
+            "cue": 8,
+            "followPlayback": true,
+            "fragment": "a8",
+            "listeningChapter": "chapter-a.xhtml",
+            "listeningTextAnchor": 2800,
+            "offset": 2.5,
+            "positionVersion": 2,
+            "resource": "audio-a.m4a",
+            "resumeMode": "listening",
+            "textAnchor": 9000
+          },
+          "startedAt": "2026-12-09T05:39:51"
+        },
+        "runID": "72FE2803-6F2A-4218-8BA8-DE0EE2137E35",
+        "savedIndependentSnapshot": {
+          "chapter": "epub/text/titlepage.xhtml",
+          "cue": 0,
+          "followPlayback": 0,
+          "fragment": "chapter-2.xhtml-s0",
+          "listeningChapter": "epub/text/chapter-2.xhtml",
+          "listeningTextAnchor": 0,
+          "offset": 0.44117913832199546,
+          "positionVersion": 2,
+          "resource": "epub/Audio/003-chapter-002.m4a",
+          "resumeMode": "reading",
+          "textAnchor": 0
+        },
+        "startedAt": "2026-12-09T05:39:51",
+        "touchDeliveryTested": false,
+        "voiceOverGesturesTested": false
+      }
+    },
+    "playerReader": {
+      "runID": "48D04162-71E0-4317-8625-2E7D8E44A95A",
+      "reportSHA256": "33ca468c5ab8f274c1090caa1186dacc1e815787d21f6ecbe1a689be2578ebb4",
+      "report": {
+        "actionMethod": "Programmatic reader action methods on physical device",
+        "backend": "AVAudioPlayer",
+        "checkCount": 35,
+        "checks": {
+          "audioHandoffPreservesIndependentReading": true,
+          "databaseContainsDifferentReadingAndListeningChapters": true,
+          "explicitFollowAfterLegacyReadingReveal": true,
+          "followDoesNotRestartPausedAudio": true,
+          "followLayoutKeepsNarrationAndReadingAnchor": true,
+          "followRevealsCueAndKeepsReadingAnchor": true,
+          "foregroundFollowSuccessorAvailable": true,
+          "independentChapterAnchorsSaved": true,
+          "legacyPausedReadingAnchorRestored": true,
+          "legacyPausedReadingSnapshotSaved": true,
+          "legacyPausedReadingSurvivesForegroundAndCue": true,
+          "manualReadingAnchorVisible": true,
+          "manualReadingPositionSaved": true,
+          "nextLinearAudioChapterAvailable": true,
+          "playbackControlsAndHitTesting": true,
+          "positionStorageAndMigration": true,
+          "readingModeBeforeAudioHandoff": true,
+          "readingResumePreservesPausedAudio": true,
+          "readyAudioThenAutomaticForegroundFollow": true,
+          "reopenRestoresIndependentPausedAudio": true,
+          "reopenRestoresIndependentReading": true,
+          "reopenRetainsFollowAndResumeMode": true,
+          "reopenedListeningResumesAndFollows": true,
+          "resumeListeningRestoresAudioAndFollow": true,
+          "resumeReadingDoesNotPauseOrSeekAudio": true,
+          "resumeReadingRestoresManualAnchor": true,
+          "seekPreservesIndependentReading": true,
+          "seekUsesLogicalChapterTime": true,
+          "tapEnablesFollowWithoutOverwritingReading": true,
+          "tapStartsSelectedCue": true,
+          "tapTargetHasNarration": true,
+          "timedReaderAndPositionModelReady": true,
+          "untimedNavigationKeepsListeningSession": true,
+          "untimedReadingAnchorIsIndependent": true,
+          "untimedSectionAvailable": true
+        },
+        "diagnostics": {
+          "audioSession": {
+            "activationAttempts": 1,
+            "activationSuccesses": 1,
+            "invalidations": 0,
+            "ownsActivation": true,
+            "reusedActivations": 6
+          },
+          "backend": "AVAudioPlayer",
+          "diagnosticTailDrainSeconds": 0.0,
+          "effectivePlayerRate": 1.0,
+          "fallbackCount": 0,
+          "fallbackGraphPending": 0,
+          "fallbackGraphRunning": false,
+          "fallbackPositionPending": 0,
+          "fallbackReason": "",
+          "generation": 17,
+          "maximumSourceClockCorrectionSeconds": 0.0,
+          "pitchPreservation": "AVAudioPlayer.enableRate/rate",
+          "playbackRate": 1.0,
+          "positionHeldWithoutDecoder": 0,
+          "preference": 1,
+          "productionTailDrainSeconds": 0,
+          "queueDepth": 1,
+          "rateEnabled": 1,
+          "rebuildCount": 0,
+          "renderedFrames": 0,
+          "retainedResourceCount": 1,
+          "sampleRate": 44100.0,
+          "scheduledFrames": 0,
+          "underrunCount": 0
+        },
+        "displayChapter": "epub/text/chapter-1.xhtml",
+        "events": [
+          {
+            "chapterTime": 0.0,
+            "displayChapter": "epub/text/chapter-1.xhtml",
+            "listeningChapter": "epub/text/chapter-1.xhtml",
+            "phase": "waiting-for-active-reader",
+            "uptime": 1114.6540742916668
+          },
+          {
+            "chapterTime": 0.0,
+            "displayChapter": "epub/text/chapter-1.xhtml",
+            "listeningChapter": "epub/text/chapter-1.xhtml",
+            "phase": "saving-independent-reading-anchor",
+            "uptime": 1114.934655
+          },
+          {
+            "chapterTime": 188.02,
+            "displayChapter": "epub/text/chapter-1.xhtml",
+            "listeningChapter": "epub/text/chapter-1.xhtml",
+            "phase": "tap-text-starts-narration",
+            "uptime": 1115.3565027916668
+          },
+          {
+            "chapterTime": 188.09294784580499,
+            "displayChapter": "epub/text/chapter-1.xhtml",
+            "listeningChapter": "epub/text/chapter-1.xhtml",
+            "phase": "reading-resume-preserves-active-audio",
+            "uptime": 1115.4655645416667
+          },
+          {
+            "chapterTime": 189.39219954648527,
+            "displayChapter": "epub/text/chapter-1.xhtml",
+            "listeningChapter": "epub/text/chapter-1.xhtml",
+            "phase": "reading-untimed-section-during-narration",
+            "uptime": 1116.764287875
+          },
+          {
+            "chapterTime": 114.96600907029479,
+            "displayChapter": "epub/text/titlepage.xhtml",
+            "listeningChapter": "epub/text/chapter-1.xhtml",
+            "phase": "paused-seek-with-independent-text",
+            "uptime": 1117.9345685
+          },
+          {
+            "chapterTime": 114.96600907029479,
+            "displayChapter": "epub/text/titlepage.xhtml",
+            "listeningChapter": "epub/text/chapter-1.xhtml",
+            "phase": "follow-reveals-cue-without-seek",
+            "uptime": 1118.0640547916666
+          },
+          {
+            "chapterTime": 114.96600907029479,
+            "displayChapter": "epub/text/chapter-1.xhtml",
+            "listeningChapter": "epub/text/chapter-1.xhtml",
+            "phase": "returning-to-independent-text",
+            "uptime": 1119.60127325
+          },
+          {
+            "chapterTime": 114.99414965986395,
+            "displayChapter": "epub/text/titlepage.xhtml",
+            "listeningChapter": "epub/text/chapter-1.xhtml",
+            "phase": "listening-resume-from-saved-audio",
+            "uptime": 1119.9030479583334
+          },
+          {
+            "chapterTime": 117.73244897959184,
+            "displayChapter": "epub/text/chapter-1.xhtml",
+            "listeningChapter": "epub/text/chapter-1.xhtml",
+            "phase": "preparing-hidden-chapter-handoff",
+            "uptime": 1122.6518271250002
+          },
+          {
+            "chapterTime": 764.9760770975057,
+            "displayChapter": "epub/text/titlepage.xhtml",
+            "listeningChapter": "epub/text/chapter-1.xhtml",
+            "phase": "audio-chapter-handoff-with-follow-off",
+            "uptime": 1123.0632607916668
+          },
+          {
+            "chapterTime": 0.0,
+            "displayChapter": "epub/text/titlepage.xhtml",
+            "listeningChapter": "",
+            "phase": "reopening-independent-positions",
+            "uptime": 1125.2643817916667
+          },
+          {
+            "chapterTime": 0.4556916099773243,
+            "displayChapter": "epub/text/titlepage.xhtml",
+            "listeningChapter": "epub/text/chapter-2.xhtml",
+            "phase": "resuming-listening-after-reopen",
+            "uptime": 1135.7147972916666
+          },
+          {
+            "chapterTime": 479.12333333333333,
+            "displayChapter": "epub/text/chapter-2.xhtml",
+            "listeningChapter": "epub/text/chapter-2.xhtml",
+            "phase": "foreground-automatic-follow-handoff",
+            "uptime": 1136.9956685
+          },
+          {
+            "chapterTime": 11.456984126984127,
+            "displayChapter": "epub/text/chapter-3.xhtml",
+            "listeningChapter": "epub/text/chapter-3.xhtml",
+            "phase": "narration-continues-after-follow-layout",
+            "uptime": 1158.9660208750001
+          },
+          {
+            "chapterTime": 0.0,
+            "displayChapter": "epub/text/chapter-3.xhtml",
+            "listeningChapter": "",
+            "phase": "legacy-paused-reading-restoration",
+            "uptime": 1160.248260625
+          },
+          {
+            "chapterTime": 0.0,
+            "displayChapter": "epub/text/chapter-1.xhtml",
+            "listeningChapter": "epub/text/chapter-1.xhtml",
+            "phase": "legacy-reading-survives-foreground-and-cue",
+            "uptime": 1164.3999405416666
+          },
+          {
+            "chapterTime": 0.0,
+            "displayChapter": "epub/text/chapter-1.xhtml",
+            "listeningChapter": "epub/text/chapter-1.xhtml",
+            "phase": "explicit-follow-after-legacy-reading-restore",
+            "uptime": 1165.4705099166667
+          }
+        ],
+        "finishedAt": "2026-12-09T05:46:34",
+        "foregroundFollowHandoff": {
+          "chapter": "epub/text/chapter-3.xhtml",
+          "chapterTime": 11.45639455782313,
+          "lastHandoffPrepared": true,
+          "lastHandoffSeconds": 8.86219558333346
+        },
+        "headphoneButtonsTested": false,
+        "legacyForegroundActionProgrammatic": true,
+        "legacyPausedRestoreSnapshot": {
+          "chapter": "epub/text/chapter-1.xhtml",
+          "cue": 0,
+          "followPlayback": 1,
+          "fragment": "chapter-1.xhtml-s0",
+          "listeningChapter": "epub/text/chapter-1.xhtml",
+          "listeningTextAnchor": 1432,
+          "offset": 0.0,
+          "positionVersion": 2,
+          "resource": "epub/Audio/002-chapter-001.m4a",
+          "resumeMode": "reading",
+          "textAnchor": 1432
+        },
+        "listeningChapter": "epub/text/chapter-1.xhtml",
+        "mode": "p0-reader-integration",
+        "ok": true,
+        "peakResidentBytes": 30228480,
+        "phase": "explicit-follow-after-legacy-reading-restore",
+        "phaseIndex": 17,
+        "physicalRotationTested": false,
+        "playbackControlsValidation": {
+          "checks": {
+            "accessibilitySeekAdjustsAndClamps": 1,
+            "allActionsHaveAccessibilityLabels": true,
+            "failedWithoutListeningPositionDisablesPlay": 1,
+            "loadingAllowsPauseButNotSeekOrSkip": 1,
+            "portraitLandscapeCompactTargets": true,
+            "savedListeningAnchorRestoresBeforeTimelineTransport": true,
+            "scrubCancelRestoresLatestClock": 1,
+            "scrubCommitsOnceInSourceSeconds": 1,
+            "scrubDoesNotSeekOrFollowClock": 1,
+            "shortSectionKeepsExactSeekRange": 1,
+            "sleepCountdownAndRewindLabel": 1,
+            "sleepSectionModeLabel": 1,
+            "sourceSecondsUnaffectedByRate": 1,
+            "tapHitsNativeVisibleGlyph": 1,
+            "tapMapsNarrowestTimedRange": 1,
+            "tapRejectsMarginAndOffscreen": 1,
+            "tapRejectsNativeLink": 1,
+            "tapRejectsUntimedAndMissingText": 1,
+            "tapRejectsWhitespace": 1,
+            "tapTrailingGlyphStaysInCue": 1,
+            "transportAndPositionCallbacks": 1
+          },
+          "layoutDetails": [
+            {
+              "class": "UIButton",
+              "containerBounds": {
+                "height": 88.0,
+                "width": 768.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "controlBounds": {
+                "height": 44.0,
+                "width": 52.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "frame": {
+                "height": 44.0,
+                "width": 52.0,
+                "x": 8.0,
+                "y": 0.0
+              },
+              "index": 0,
+              "insideContainer": true,
+              "isAccessibilityElement": true,
+              "label": "Skip back 15 seconds",
+              "minimum44PointTarget": 1,
+              "overlappingFollowingIndices": [],
+              "viewportWidth": 768
+            },
+            {
+              "class": "UIButton",
+              "containerBounds": {
+                "height": 88.0,
+                "width": 768.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "controlBounds": {
+                "height": 44.0,
+                "width": 64.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "frame": {
+                "height": 44.0,
+                "width": 64.0,
+                "x": 60.0,
+                "y": 0.0
+              },
+              "index": 1,
+              "insideContainer": true,
+              "isAccessibilityElement": true,
+              "label": "Pause narration",
+              "minimum44PointTarget": 1,
+              "overlappingFollowingIndices": [],
+              "viewportWidth": 768
+            },
+            {
+              "class": "UIButton",
+              "containerBounds": {
+                "height": 88.0,
+                "width": 768.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "controlBounds": {
+                "height": 44.0,
+                "width": 52.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "frame": {
+                "height": 44.0,
+                "width": 52.0,
+                "x": 124.0,
+                "y": 0.0
+              },
+              "index": 2,
+              "insideContainer": true,
+              "isAccessibilityElement": true,
+              "label": "Skip forward 30 seconds",
+              "minimum44PointTarget": 1,
+              "overlappingFollowingIndices": [],
+              "viewportWidth": 768
+            },
+            {
+              "class": "UIButton",
+              "containerBounds": {
+                "height": 88.0,
+                "width": 768.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "controlBounds": {
+                "height": 44.0,
+                "width": 60.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "frame": {
+                "height": 44.0,
+                "width": 60.0,
+                "x": 176.0,
+                "y": 0.0
+              },
+              "index": 3,
+              "insideContainer": true,
+              "isAccessibilityElement": true,
+              "label": "Playback speed",
+              "minimum44PointTarget": 1,
+              "overlappingFollowingIndices": [],
+              "viewportWidth": 768
+            },
+            {
+              "class": "UIButton",
+              "containerBounds": {
+                "height": 88.0,
+                "width": 768.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "controlBounds": {
+                "height": 44.0,
+                "width": 78.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "frame": {
+                "height": 44.0,
+                "width": 78.0,
+                "x": 236.0,
+                "y": 0.0
+              },
+              "index": 4,
+              "insideContainer": true,
+              "isAccessibilityElement": true,
+              "label": "Sleep timer and automatic rewind",
+              "minimum44PointTarget": 1,
+              "overlappingFollowingIndices": [],
+              "viewportWidth": 768
+            },
+            {
+              "class": "UIButton",
+              "containerBounds": {
+                "height": 88.0,
+                "width": 768.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "controlBounds": {
+                "height": 44.0,
+                "width": 148.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "frame": {
+                "height": 44.0,
+                "width": 148.0,
+                "x": 314.0,
+                "y": 0.0
+              },
+              "index": 5,
+              "insideContainer": true,
+              "isAccessibilityElement": true,
+              "label": "Resume reading",
+              "minimum44PointTarget": 1,
+              "overlappingFollowingIndices": [],
+              "viewportWidth": 768
+            },
+            {
+              "class": "UIButton",
+              "containerBounds": {
+                "height": 88.0,
+                "width": 768.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "controlBounds": {
+                "height": 44.0,
+                "width": 149.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "frame": {
+                "height": 44.0,
+                "width": 149.0,
+                "x": 462.0,
+                "y": 0.0
+              },
+              "index": 6,
+              "insideContainer": true,
+              "isAccessibilityElement": true,
+              "label": "Resume listening",
+              "minimum44PointTarget": 1,
+              "overlappingFollowingIndices": [],
+              "viewportWidth": 768
+            },
+            {
+              "class": "UIButton",
+              "containerBounds": {
+                "height": 88.0,
+                "width": 768.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "controlBounds": {
+                "height": 44.0,
+                "width": 149.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "frame": {
+                "height": 44.0,
+                "width": 149.0,
+                "x": 611.0,
+                "y": 0.0
+              },
+              "index": 7,
+              "insideContainer": true,
+              "isAccessibilityElement": true,
+              "label": "Follow narration",
+              "minimum44PointTarget": 1,
+              "overlappingFollowingIndices": [],
+              "viewportWidth": 768
+            },
+            {
+              "class": "RBChapterSeekSlider",
+              "containerBounds": {
+                "height": 88.0,
+                "width": 768.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "controlBounds": {
+                "height": 44.0,
+                "width": 612.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "frame": {
+                "height": 44.0,
+                "width": 612.0,
+                "x": 78.0,
+                "y": 44.0
+              },
+              "index": 8,
+              "insideContainer": true,
+              "isAccessibilityElement": true,
+              "label": "Position in listening section",
+              "minimum44PointTarget": 1,
+              "overlappingFollowingIndices": [],
+              "viewportWidth": 768
+            },
+            {
+              "class": "UIButton",
+              "containerBounds": {
+                "height": 88.0,
+                "width": 1024.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "controlBounds": {
+                "height": 44.0,
+                "width": 52.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "frame": {
+                "height": 44.0,
+                "width": 52.0,
+                "x": 8.0,
+                "y": 0.0
+              },
+              "index": 0,
+              "insideContainer": true,
+              "isAccessibilityElement": true,
+              "label": "Skip back 15 seconds",
+              "minimum44PointTarget": 1,
+              "overlappingFollowingIndices": [],
+              "viewportWidth": 1024
+            },
+            {
+              "class": "UIButton",
+              "containerBounds": {
+                "height": 88.0,
+                "width": 1024.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "controlBounds": {
+                "height": 44.0,
+                "width": 64.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "frame": {
+                "height": 44.0,
+                "width": 64.0,
+                "x": 60.0,
+                "y": 0.0
+              },
+              "index": 1,
+              "insideContainer": true,
+              "isAccessibilityElement": true,
+              "label": "Pause narration",
+              "minimum44PointTarget": 1,
+              "overlappingFollowingIndices": [],
+              "viewportWidth": 1024
+            },
+            {
+              "class": "UIButton",
+              "containerBounds": {
+                "height": 88.0,
+                "width": 1024.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "controlBounds": {
+                "height": 44.0,
+                "width": 52.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "frame": {
+                "height": 44.0,
+                "width": 52.0,
+                "x": 124.0,
+                "y": 0.0
+              },
+              "index": 2,
+              "insideContainer": true,
+              "isAccessibilityElement": true,
+              "label": "Skip forward 30 seconds",
+              "minimum44PointTarget": 1,
+              "overlappingFollowingIndices": [],
+              "viewportWidth": 1024
+            },
+            {
+              "class": "UIButton",
+              "containerBounds": {
+                "height": 88.0,
+                "width": 1024.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "controlBounds": {
+                "height": 44.0,
+                "width": 60.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "frame": {
+                "height": 44.0,
+                "width": 60.0,
+                "x": 176.0,
+                "y": 0.0
+              },
+              "index": 3,
+              "insideContainer": true,
+              "isAccessibilityElement": true,
+              "label": "Playback speed",
+              "minimum44PointTarget": 1,
+              "overlappingFollowingIndices": [],
+              "viewportWidth": 1024
+            },
+            {
+              "class": "UIButton",
+              "containerBounds": {
+                "height": 88.0,
+                "width": 1024.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "controlBounds": {
+                "height": 44.0,
+                "width": 78.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "frame": {
+                "height": 44.0,
+                "width": 78.0,
+                "x": 236.0,
+                "y": 0.0
+              },
+              "index": 4,
+              "insideContainer": true,
+              "isAccessibilityElement": true,
+              "label": "Sleep timer and automatic rewind",
+              "minimum44PointTarget": 1,
+              "overlappingFollowingIndices": [],
+              "viewportWidth": 1024
+            },
+            {
+              "class": "UIButton",
+              "containerBounds": {
+                "height": 88.0,
+                "width": 1024.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "controlBounds": {
+                "height": 44.0,
+                "width": 234.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "frame": {
+                "height": 44.0,
+                "width": 234.0,
+                "x": 314.0,
+                "y": 0.0
+              },
+              "index": 5,
+              "insideContainer": true,
+              "isAccessibilityElement": true,
+              "label": "Resume reading",
+              "minimum44PointTarget": 1,
+              "overlappingFollowingIndices": [],
+              "viewportWidth": 1024
+            },
+            {
+              "class": "UIButton",
+              "containerBounds": {
+                "height": 88.0,
+                "width": 1024.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "controlBounds": {
+                "height": 44.0,
+                "width": 234.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "frame": {
+                "height": 44.0,
+                "width": 234.0,
+                "x": 548.0,
+                "y": 0.0
+              },
+              "index": 6,
+              "insideContainer": true,
+              "isAccessibilityElement": true,
+              "label": "Resume listening",
+              "minimum44PointTarget": 1,
+              "overlappingFollowingIndices": [],
+              "viewportWidth": 1024
+            },
+            {
+              "class": "UIButton",
+              "containerBounds": {
+                "height": 88.0,
+                "width": 1024.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "controlBounds": {
+                "height": 44.0,
+                "width": 234.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "frame": {
+                "height": 44.0,
+                "width": 234.0,
+                "x": 782.0,
+                "y": 0.0
+              },
+              "index": 7,
+              "insideContainer": true,
+              "isAccessibilityElement": true,
+              "label": "Follow narration",
+              "minimum44PointTarget": 1,
+              "overlappingFollowingIndices": [],
+              "viewportWidth": 1024
+            },
+            {
+              "class": "RBChapterSeekSlider",
+              "containerBounds": {
+                "height": 88.0,
+                "width": 1024.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "controlBounds": {
+                "height": 44.0,
+                "width": 868.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "frame": {
+                "height": 44.0,
+                "width": 868.0,
+                "x": 78.0,
+                "y": 44.0
+              },
+              "index": 8,
+              "insideContainer": true,
+              "isAccessibilityElement": true,
+              "label": "Position in listening section",
+              "minimum44PointTarget": 1,
+              "overlappingFollowingIndices": [],
+              "viewportWidth": 1024
+            },
+            {
+              "class": "UIButton",
+              "containerBounds": {
+                "height": 132.0,
+                "width": 320.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "controlBounds": {
+                "height": 44.0,
+                "width": 60.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "frame": {
+                "height": 44.0,
+                "width": 60.0,
+                "x": 8.0,
+                "y": 0.0
+              },
+              "index": 0,
+              "insideContainer": true,
+              "isAccessibilityElement": true,
+              "label": "Skip back 15 seconds",
+              "minimum44PointTarget": 1,
+              "overlappingFollowingIndices": [],
+              "viewportWidth": 320
+            },
+            {
+              "class": "UIButton",
+              "containerBounds": {
+                "height": 132.0,
+                "width": 320.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "controlBounds": {
+                "height": 44.0,
+                "width": 61.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "frame": {
+                "height": 44.0,
+                "width": 61.0,
+                "x": 68.0,
+                "y": 0.0
+              },
+              "index": 1,
+              "insideContainer": true,
+              "isAccessibilityElement": true,
+              "label": "Pause narration",
+              "minimum44PointTarget": 1,
+              "overlappingFollowingIndices": [],
+              "viewportWidth": 320
+            },
+            {
+              "class": "UIButton",
+              "containerBounds": {
+                "height": 132.0,
+                "width": 320.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "controlBounds": {
+                "height": 44.0,
+                "width": 61.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "frame": {
+                "height": 44.0,
+                "width": 61.0,
+                "x": 129.0,
+                "y": 0.0
+              },
+              "index": 2,
+              "insideContainer": true,
+              "isAccessibilityElement": true,
+              "label": "Skip forward 30 seconds",
+              "minimum44PointTarget": 1,
+              "overlappingFollowingIndices": [],
+              "viewportWidth": 320
+            },
+            {
+              "class": "UIButton",
+              "containerBounds": {
+                "height": 132.0,
+                "width": 320.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "controlBounds": {
+                "height": 44.0,
+                "width": 61.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "frame": {
+                "height": 44.0,
+                "width": 61.0,
+                "x": 190.0,
+                "y": 0.0
+              },
+              "index": 3,
+              "insideContainer": true,
+              "isAccessibilityElement": true,
+              "label": "Playback speed",
+              "minimum44PointTarget": 1,
+              "overlappingFollowingIndices": [],
+              "viewportWidth": 320
+            },
+            {
+              "class": "UIButton",
+              "containerBounds": {
+                "height": 132.0,
+                "width": 320.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "controlBounds": {
+                "height": 44.0,
+                "width": 61.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "frame": {
+                "height": 44.0,
+                "width": 61.0,
+                "x": 251.0,
+                "y": 0.0
+              },
+              "index": 4,
+              "insideContainer": true,
+              "isAccessibilityElement": true,
+              "label": "Sleep timer and automatic rewind",
+              "minimum44PointTarget": 1,
+              "overlappingFollowingIndices": [],
+              "viewportWidth": 320
+            },
+            {
+              "class": "UIButton",
+              "containerBounds": {
+                "height": 132.0,
+                "width": 320.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "controlBounds": {
+                "height": 44.0,
+                "width": 101.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "frame": {
+                "height": 44.0,
+                "width": 101.0,
+                "x": 8.0,
+                "y": 44.0
+              },
+              "index": 5,
+              "insideContainer": true,
+              "isAccessibilityElement": true,
+              "label": "Resume reading",
+              "minimum44PointTarget": 1,
+              "overlappingFollowingIndices": [],
+              "viewportWidth": 320
+            },
+            {
+              "class": "UIButton",
+              "containerBounds": {
+                "height": 132.0,
+                "width": 320.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "controlBounds": {
+                "height": 44.0,
+                "width": 101.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "frame": {
+                "height": 44.0,
+                "width": 101.0,
+                "x": 109.0,
+                "y": 44.0
+              },
+              "index": 6,
+              "insideContainer": true,
+              "isAccessibilityElement": true,
+              "label": "Resume listening",
+              "minimum44PointTarget": 1,
+              "overlappingFollowingIndices": [],
+              "viewportWidth": 320
+            },
+            {
+              "class": "UIButton",
+              "containerBounds": {
+                "height": 132.0,
+                "width": 320.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "controlBounds": {
+                "height": 44.0,
+                "width": 102.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "frame": {
+                "height": 44.0,
+                "width": 102.0,
+                "x": 210.0,
+                "y": 44.0
+              },
+              "index": 7,
+              "insideContainer": true,
+              "isAccessibilityElement": true,
+              "label": "Follow narration",
+              "minimum44PointTarget": 1,
+              "overlappingFollowingIndices": [],
+              "viewportWidth": 320
+            },
+            {
+              "class": "RBChapterSeekSlider",
+              "containerBounds": {
+                "height": 132.0,
+                "width": 320.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "controlBounds": {
+                "height": 44.0,
+                "width": 192.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "frame": {
+                "height": 44.0,
+                "width": 192.0,
+                "x": 64.0,
+                "y": 88.0
+              },
+              "index": 8,
+              "insideContainer": true,
+              "isAccessibilityElement": true,
+              "label": "Position in listening section",
+              "minimum44PointTarget": 1,
+              "overlappingFollowingIndices": [],
+              "viewportWidth": 320
+            }
+          ],
+          "ok": true,
+          "scope": "Native controls and programmatic accessibility actions; no physical rotation, headphone button events, VoiceOver speech or gestures"
+        },
+        "playbackRate": 1,
+        "positionSnapshot": {
+          "chapter": "epub/text/chapter-1.xhtml",
+          "cue": 0,
+          "followPlayback": 1,
+          "fragment": "chapter-1.xhtml-s0",
+          "listeningChapter": "epub/text/chapter-1.xhtml",
+          "listeningTextAnchor": 0,
+          "offset": 0.0,
+          "positionVersion": 2,
+          "resource": "epub/Audio/002-chapter-001.m4a",
+          "resumeMode": "listening",
+          "textAnchor": 1432
+        },
+        "positionStorageValidation": {
+          "checkCount": 23,
+          "checks": {
+            "catalogSeesMigratedPositionAndOriginalTimestamp": 1,
+            "durableMigrationUsesRecentLegacySnapshot": 1,
+            "durableRecordNotOverwrittenOnReopen": 1,
+            "followDoesNotSeekOrRewriteAnchors": 1,
+            "freshBookHasReadingAnchorWithoutAudio": 1,
+            "identitySurvivesMountNumberChange": 1,
+            "independentAnchorsPersistAcrossReopen": 1,
+            "invalidRecordIsAtomic": 1,
+            "invalidSaveDoesNotOverwrite": 1,
+            "legacyAppearanceMigratesAcrossMountChange": 1,
+            "legacyPlainMigration": 1,
+            "legacyRowsRemainAvailable": 1,
+            "legacyTimedMigration": 1,
+            "listeningDoesNotMoveReading": 1,
+            "malformedOffsetRejected": 1,
+            "negativeAnchorRejected": 1,
+            "offsetClampedToCue": 1,
+            "readingDoesNotMoveListening": 1,
+            "replacementDoesNotReuseIdentity": true,
+            "resumeListeningPreservesReading": 1,
+            "resumeModePersists": 1,
+            "resumeReadingPreservesAudio": 1,
+            "snapshotIsImmutable": true
+          },
+          "mode": "independent-reading-positions",
+          "ok": true,
+          "runID": "44D430FF-A5E0-4235-8A96-15577964DD5F",
+          "savedSnapshot": {
+            "chapter": "chapter-b.xhtml",
+            "cue": 8,
+            "followPlayback": true,
+            "fragment": "a8",
+            "listeningChapter": "chapter-a.xhtml",
+            "listeningTextAnchor": 2800,
+            "offset": 2.5,
+            "positionVersion": 2,
+            "resource": "audio-a.m4a",
+            "resumeMode": "listening",
+            "textAnchor": 9000
+          },
+          "startedAt": "2026-12-09T05:45:42"
+        },
+        "runID": "48D04162-71E0-4317-8625-2E7D8E44A95A",
+        "savedIndependentSnapshot": {
+          "chapter": "epub/text/titlepage.xhtml",
+          "cue": 0,
+          "followPlayback": 0,
+          "fragment": "chapter-2.xhtml-s0",
+          "listeningChapter": "epub/text/chapter-2.xhtml",
+          "listeningTextAnchor": 0,
+          "offset": 0.4556916099773243,
+          "positionVersion": 2,
+          "resource": "epub/Audio/003-chapter-002.m4a",
+          "resumeMode": "reading",
+          "textAnchor": 0
+        },
+        "startedAt": "2026-12-09T05:45:42",
+        "touchDeliveryTested": false,
+        "voiceOverGesturesTested": false
+      }
+    },
+    "engineListening": {
+      "runID": "2BDEB1DB-A1FB-4DD5-9DC7-F687E3BEF621",
+      "reportSHA256": "6987b2fb46d269c680bab4edcccd4714aa911bbacc61f7a0e0a54e56cf644d88",
+      "report": {
+        "backend": "AVAudioEngine",
+        "backgroundObserved": true,
+        "backgroundRequested": true,
+        "backgroundSeconds": 7.948902010917664,
+        "backgroundSourceAdvance": 3.111473922902494,
+        "backgroundStartSourceSeconds": 12.538775510204081,
+        "checks": {
+          "automaticRewindResumesCorrectly": true,
+          "backgroundTimerArmed": true,
+          "canceledTimerDoesNotPause": true,
+          "controlsLayoutAndAccessibility": true,
+          "countdownArmed": true,
+          "manualSeekAfterPause": true,
+          "manualSeekCancelsRewind": true,
+          "pausedSourceSeek": true,
+          "preparedEndOfSection": true,
+          "realBackgroundTimerPausedBeforeReturn": true,
+          "resumeAfterSectionEndAdvances": true,
+          "sectionTimerArmed": true,
+          "sectionTimerPreventsHandoff": true,
+          "sleepPauseRemainsPaused": true,
+          "timedChapterReady": true,
+          "timedPauseAtDoubleSpeed": true,
+          "timerCancellationAccepted": true
+        },
+        "controls": {
+          "checks": {
+            "accessibilitySeekAdjustsAndClamps": 1,
+            "allActionsHaveAccessibilityLabels": true,
+            "failedWithoutListeningPositionDisablesPlay": 1,
+            "loadingAllowsPauseButNotSeekOrSkip": 1,
+            "portraitLandscapeCompactTargets": true,
+            "savedListeningAnchorRestoresBeforeTimelineTransport": true,
+            "scrubCancelRestoresLatestClock": 1,
+            "scrubCommitsOnceInSourceSeconds": 1,
+            "scrubDoesNotSeekOrFollowClock": 1,
+            "shortSectionKeepsExactSeekRange": 1,
+            "sleepCountdownAndRewindLabel": 1,
+            "sleepSectionModeLabel": 1,
+            "sourceSecondsUnaffectedByRate": 1,
+            "tapHitsNativeVisibleGlyph": 1,
+            "tapMapsNarrowestTimedRange": 1,
+            "tapRejectsMarginAndOffscreen": 1,
+            "tapRejectsNativeLink": 1,
+            "tapRejectsUntimedAndMissingText": 1,
+            "tapRejectsWhitespace": 1,
+            "tapTrailingGlyphStaysInCue": 1,
+            "transportAndPositionCallbacks": 1
+          },
+          "layoutDetails": [
+            {
+              "class": "UIButton",
+              "containerBounds": {
+                "height": 88.0,
+                "width": 768.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "controlBounds": {
+                "height": 44.0,
+                "width": 52.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "frame": {
+                "height": 44.0,
+                "width": 52.0,
+                "x": 8.0,
+                "y": 0.0
+              },
+              "index": 0,
+              "insideContainer": true,
+              "isAccessibilityElement": true,
+              "label": "Skip back 15 seconds",
+              "minimum44PointTarget": 1,
+              "overlappingFollowingIndices": [],
+              "viewportWidth": 768
+            },
+            {
+              "class": "UIButton",
+              "containerBounds": {
+                "height": 88.0,
+                "width": 768.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "controlBounds": {
+                "height": 44.0,
+                "width": 64.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "frame": {
+                "height": 44.0,
+                "width": 64.0,
+                "x": 60.0,
+                "y": 0.0
+              },
+              "index": 1,
+              "insideContainer": true,
+              "isAccessibilityElement": true,
+              "label": "Pause narration",
+              "minimum44PointTarget": 1,
+              "overlappingFollowingIndices": [],
+              "viewportWidth": 768
+            },
+            {
+              "class": "UIButton",
+              "containerBounds": {
+                "height": 88.0,
+                "width": 768.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "controlBounds": {
+                "height": 44.0,
+                "width": 52.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "frame": {
+                "height": 44.0,
+                "width": 52.0,
+                "x": 124.0,
+                "y": 0.0
+              },
+              "index": 2,
+              "insideContainer": true,
+              "isAccessibilityElement": true,
+              "label": "Skip forward 30 seconds",
+              "minimum44PointTarget": 1,
+              "overlappingFollowingIndices": [],
+              "viewportWidth": 768
+            },
+            {
+              "class": "UIButton",
+              "containerBounds": {
+                "height": 88.0,
+                "width": 768.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "controlBounds": {
+                "height": 44.0,
+                "width": 60.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "frame": {
+                "height": 44.0,
+                "width": 60.0,
+                "x": 176.0,
+                "y": 0.0
+              },
+              "index": 3,
+              "insideContainer": true,
+              "isAccessibilityElement": true,
+              "label": "Playback speed",
+              "minimum44PointTarget": 1,
+              "overlappingFollowingIndices": [],
+              "viewportWidth": 768
+            },
+            {
+              "class": "UIButton",
+              "containerBounds": {
+                "height": 88.0,
+                "width": 768.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "controlBounds": {
+                "height": 44.0,
+                "width": 78.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "frame": {
+                "height": 44.0,
+                "width": 78.0,
+                "x": 236.0,
+                "y": 0.0
+              },
+              "index": 4,
+              "insideContainer": true,
+              "isAccessibilityElement": true,
+              "label": "Sleep timer and automatic rewind",
+              "minimum44PointTarget": 1,
+              "overlappingFollowingIndices": [],
+              "viewportWidth": 768
+            },
+            {
+              "class": "UIButton",
+              "containerBounds": {
+                "height": 88.0,
+                "width": 768.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "controlBounds": {
+                "height": 44.0,
+                "width": 148.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "frame": {
+                "height": 44.0,
+                "width": 148.0,
+                "x": 314.0,
+                "y": 0.0
+              },
+              "index": 5,
+              "insideContainer": true,
+              "isAccessibilityElement": true,
+              "label": "Resume reading",
+              "minimum44PointTarget": 1,
+              "overlappingFollowingIndices": [],
+              "viewportWidth": 768
+            },
+            {
+              "class": "UIButton",
+              "containerBounds": {
+                "height": 88.0,
+                "width": 768.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "controlBounds": {
+                "height": 44.0,
+                "width": 149.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "frame": {
+                "height": 44.0,
+                "width": 149.0,
+                "x": 462.0,
+                "y": 0.0
+              },
+              "index": 6,
+              "insideContainer": true,
+              "isAccessibilityElement": true,
+              "label": "Resume listening",
+              "minimum44PointTarget": 1,
+              "overlappingFollowingIndices": [],
+              "viewportWidth": 768
+            },
+            {
+              "class": "UIButton",
+              "containerBounds": {
+                "height": 88.0,
+                "width": 768.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "controlBounds": {
+                "height": 44.0,
+                "width": 149.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "frame": {
+                "height": 44.0,
+                "width": 149.0,
+                "x": 611.0,
+                "y": 0.0
+              },
+              "index": 7,
+              "insideContainer": true,
+              "isAccessibilityElement": true,
+              "label": "Follow narration",
+              "minimum44PointTarget": 1,
+              "overlappingFollowingIndices": [],
+              "viewportWidth": 768
+            },
+            {
+              "class": "RBChapterSeekSlider",
+              "containerBounds": {
+                "height": 88.0,
+                "width": 768.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "controlBounds": {
+                "height": 44.0,
+                "width": 612.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "frame": {
+                "height": 44.0,
+                "width": 612.0,
+                "x": 78.0,
+                "y": 44.0
+              },
+              "index": 8,
+              "insideContainer": true,
+              "isAccessibilityElement": true,
+              "label": "Position in listening section",
+              "minimum44PointTarget": 1,
+              "overlappingFollowingIndices": [],
+              "viewportWidth": 768
+            },
+            {
+              "class": "UIButton",
+              "containerBounds": {
+                "height": 88.0,
+                "width": 1024.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "controlBounds": {
+                "height": 44.0,
+                "width": 52.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "frame": {
+                "height": 44.0,
+                "width": 52.0,
+                "x": 8.0,
+                "y": 0.0
+              },
+              "index": 0,
+              "insideContainer": true,
+              "isAccessibilityElement": true,
+              "label": "Skip back 15 seconds",
+              "minimum44PointTarget": 1,
+              "overlappingFollowingIndices": [],
+              "viewportWidth": 1024
+            },
+            {
+              "class": "UIButton",
+              "containerBounds": {
+                "height": 88.0,
+                "width": 1024.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "controlBounds": {
+                "height": 44.0,
+                "width": 64.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "frame": {
+                "height": 44.0,
+                "width": 64.0,
+                "x": 60.0,
+                "y": 0.0
+              },
+              "index": 1,
+              "insideContainer": true,
+              "isAccessibilityElement": true,
+              "label": "Pause narration",
+              "minimum44PointTarget": 1,
+              "overlappingFollowingIndices": [],
+              "viewportWidth": 1024
+            },
+            {
+              "class": "UIButton",
+              "containerBounds": {
+                "height": 88.0,
+                "width": 1024.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "controlBounds": {
+                "height": 44.0,
+                "width": 52.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "frame": {
+                "height": 44.0,
+                "width": 52.0,
+                "x": 124.0,
+                "y": 0.0
+              },
+              "index": 2,
+              "insideContainer": true,
+              "isAccessibilityElement": true,
+              "label": "Skip forward 30 seconds",
+              "minimum44PointTarget": 1,
+              "overlappingFollowingIndices": [],
+              "viewportWidth": 1024
+            },
+            {
+              "class": "UIButton",
+              "containerBounds": {
+                "height": 88.0,
+                "width": 1024.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "controlBounds": {
+                "height": 44.0,
+                "width": 60.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "frame": {
+                "height": 44.0,
+                "width": 60.0,
+                "x": 176.0,
+                "y": 0.0
+              },
+              "index": 3,
+              "insideContainer": true,
+              "isAccessibilityElement": true,
+              "label": "Playback speed",
+              "minimum44PointTarget": 1,
+              "overlappingFollowingIndices": [],
+              "viewportWidth": 1024
+            },
+            {
+              "class": "UIButton",
+              "containerBounds": {
+                "height": 88.0,
+                "width": 1024.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "controlBounds": {
+                "height": 44.0,
+                "width": 78.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "frame": {
+                "height": 44.0,
+                "width": 78.0,
+                "x": 236.0,
+                "y": 0.0
+              },
+              "index": 4,
+              "insideContainer": true,
+              "isAccessibilityElement": true,
+              "label": "Sleep timer and automatic rewind",
+              "minimum44PointTarget": 1,
+              "overlappingFollowingIndices": [],
+              "viewportWidth": 1024
+            },
+            {
+              "class": "UIButton",
+              "containerBounds": {
+                "height": 88.0,
+                "width": 1024.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "controlBounds": {
+                "height": 44.0,
+                "width": 234.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "frame": {
+                "height": 44.0,
+                "width": 234.0,
+                "x": 314.0,
+                "y": 0.0
+              },
+              "index": 5,
+              "insideContainer": true,
+              "isAccessibilityElement": true,
+              "label": "Resume reading",
+              "minimum44PointTarget": 1,
+              "overlappingFollowingIndices": [],
+              "viewportWidth": 1024
+            },
+            {
+              "class": "UIButton",
+              "containerBounds": {
+                "height": 88.0,
+                "width": 1024.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "controlBounds": {
+                "height": 44.0,
+                "width": 234.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "frame": {
+                "height": 44.0,
+                "width": 234.0,
+                "x": 548.0,
+                "y": 0.0
+              },
+              "index": 6,
+              "insideContainer": true,
+              "isAccessibilityElement": true,
+              "label": "Resume listening",
+              "minimum44PointTarget": 1,
+              "overlappingFollowingIndices": [],
+              "viewportWidth": 1024
+            },
+            {
+              "class": "UIButton",
+              "containerBounds": {
+                "height": 88.0,
+                "width": 1024.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "controlBounds": {
+                "height": 44.0,
+                "width": 234.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "frame": {
+                "height": 44.0,
+                "width": 234.0,
+                "x": 782.0,
+                "y": 0.0
+              },
+              "index": 7,
+              "insideContainer": true,
+              "isAccessibilityElement": true,
+              "label": "Follow narration",
+              "minimum44PointTarget": 1,
+              "overlappingFollowingIndices": [],
+              "viewportWidth": 1024
+            },
+            {
+              "class": "RBChapterSeekSlider",
+              "containerBounds": {
+                "height": 88.0,
+                "width": 1024.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "controlBounds": {
+                "height": 44.0,
+                "width": 868.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "frame": {
+                "height": 44.0,
+                "width": 868.0,
+                "x": 78.0,
+                "y": 44.0
+              },
+              "index": 8,
+              "insideContainer": true,
+              "isAccessibilityElement": true,
+              "label": "Position in listening section",
+              "minimum44PointTarget": 1,
+              "overlappingFollowingIndices": [],
+              "viewportWidth": 1024
+            },
+            {
+              "class": "UIButton",
+              "containerBounds": {
+                "height": 132.0,
+                "width": 320.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "controlBounds": {
+                "height": 44.0,
+                "width": 60.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "frame": {
+                "height": 44.0,
+                "width": 60.0,
+                "x": 8.0,
+                "y": 0.0
+              },
+              "index": 0,
+              "insideContainer": true,
+              "isAccessibilityElement": true,
+              "label": "Skip back 15 seconds",
+              "minimum44PointTarget": 1,
+              "overlappingFollowingIndices": [],
+              "viewportWidth": 320
+            },
+            {
+              "class": "UIButton",
+              "containerBounds": {
+                "height": 132.0,
+                "width": 320.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "controlBounds": {
+                "height": 44.0,
+                "width": 61.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "frame": {
+                "height": 44.0,
+                "width": 61.0,
+                "x": 68.0,
+                "y": 0.0
+              },
+              "index": 1,
+              "insideContainer": true,
+              "isAccessibilityElement": true,
+              "label": "Pause narration",
+              "minimum44PointTarget": 1,
+              "overlappingFollowingIndices": [],
+              "viewportWidth": 320
+            },
+            {
+              "class": "UIButton",
+              "containerBounds": {
+                "height": 132.0,
+                "width": 320.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "controlBounds": {
+                "height": 44.0,
+                "width": 61.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "frame": {
+                "height": 44.0,
+                "width": 61.0,
+                "x": 129.0,
+                "y": 0.0
+              },
+              "index": 2,
+              "insideContainer": true,
+              "isAccessibilityElement": true,
+              "label": "Skip forward 30 seconds",
+              "minimum44PointTarget": 1,
+              "overlappingFollowingIndices": [],
+              "viewportWidth": 320
+            },
+            {
+              "class": "UIButton",
+              "containerBounds": {
+                "height": 132.0,
+                "width": 320.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "controlBounds": {
+                "height": 44.0,
+                "width": 61.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "frame": {
+                "height": 44.0,
+                "width": 61.0,
+                "x": 190.0,
+                "y": 0.0
+              },
+              "index": 3,
+              "insideContainer": true,
+              "isAccessibilityElement": true,
+              "label": "Playback speed",
+              "minimum44PointTarget": 1,
+              "overlappingFollowingIndices": [],
+              "viewportWidth": 320
+            },
+            {
+              "class": "UIButton",
+              "containerBounds": {
+                "height": 132.0,
+                "width": 320.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "controlBounds": {
+                "height": 44.0,
+                "width": 61.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "frame": {
+                "height": 44.0,
+                "width": 61.0,
+                "x": 251.0,
+                "y": 0.0
+              },
+              "index": 4,
+              "insideContainer": true,
+              "isAccessibilityElement": true,
+              "label": "Sleep timer and automatic rewind",
+              "minimum44PointTarget": 1,
+              "overlappingFollowingIndices": [],
+              "viewportWidth": 320
+            },
+            {
+              "class": "UIButton",
+              "containerBounds": {
+                "height": 132.0,
+                "width": 320.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "controlBounds": {
+                "height": 44.0,
+                "width": 101.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "frame": {
+                "height": 44.0,
+                "width": 101.0,
+                "x": 8.0,
+                "y": 44.0
+              },
+              "index": 5,
+              "insideContainer": true,
+              "isAccessibilityElement": true,
+              "label": "Resume reading",
+              "minimum44PointTarget": 1,
+              "overlappingFollowingIndices": [],
+              "viewportWidth": 320
+            },
+            {
+              "class": "UIButton",
+              "containerBounds": {
+                "height": 132.0,
+                "width": 320.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "controlBounds": {
+                "height": 44.0,
+                "width": 101.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "frame": {
+                "height": 44.0,
+                "width": 101.0,
+                "x": 109.0,
+                "y": 44.0
+              },
+              "index": 6,
+              "insideContainer": true,
+              "isAccessibilityElement": true,
+              "label": "Resume listening",
+              "minimum44PointTarget": 1,
+              "overlappingFollowingIndices": [],
+              "viewportWidth": 320
+            },
+            {
+              "class": "UIButton",
+              "containerBounds": {
+                "height": 132.0,
+                "width": 320.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "controlBounds": {
+                "height": 44.0,
+                "width": 102.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "frame": {
+                "height": 44.0,
+                "width": 102.0,
+                "x": 210.0,
+                "y": 44.0
+              },
+              "index": 7,
+              "insideContainer": true,
+              "isAccessibilityElement": true,
+              "label": "Follow narration",
+              "minimum44PointTarget": 1,
+              "overlappingFollowingIndices": [],
+              "viewportWidth": 320
+            },
+            {
+              "class": "RBChapterSeekSlider",
+              "containerBounds": {
+                "height": 132.0,
+                "width": 320.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "controlBounds": {
+                "height": 44.0,
+                "width": 192.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "frame": {
+                "height": 44.0,
+                "width": 192.0,
+                "x": 64.0,
+                "y": 88.0
+              },
+              "index": 8,
+              "insideContainer": true,
+              "isAccessibilityElement": true,
+              "label": "Position in listening section",
+              "minimum44PointTarget": 1,
+              "overlappingFollowingIndices": [],
+              "viewportWidth": 320
+            }
+          ],
+          "ok": true,
+          "scope": "Native controls and programmatic accessibility actions; no physical rotation, headphone button events, VoiceOver speech or gestures"
+        },
+        "countdownSourceSeconds": 4.2724716553288005,
+        "countdownWallSeconds": 2.2001909166666564,
+        "diagnostics": {
+          "audioSession": {
+            "activationAttempts": 1,
+            "activationSuccesses": 1,
+            "invalidations": 0,
+            "ownsActivation": true,
+            "reusedActivations": 4
+          },
+          "backend": "AVAudioEngine",
+          "channels": 2,
+          "clampedEndFrames": 1147,
+          "clockDomain": "source-player-sample-frames",
+          "clockResetCount": 0,
+          "diagnosticTailDrainSeconds": 0.0,
+          "effectiveTimePitchRate": 1.0,
+          "endDrainFrames": 5183,
+          "enqueuedFrames": 7452904,
+          "fallbackCount": 0,
+          "fallbackGraphPending": 0,
+          "fallbackGraphRunning": false,
+          "fallbackPositionPending": 0,
+          "fallbackReason": "",
+          "generation": 9,
+          "maxQueueDepth": 3,
+          "maxRetainedResources": 2,
+          "pendingResources": [],
+          "pitchCents": 0.0,
+          "playIntent": 0,
+          "playbackRate": 1.0,
+          "playerSampleFrames": 690176,
+          "preference": 0,
+          "productionTailDrainSeconds": 0.1175283438037308,
+          "queueDepth": 3,
+          "rebuildCount": 5,
+          "renderedFrames": 690176,
+          "retainedResourceCount": 2,
+          "retainsRunningGraphForFallback": 0,
+          "sampleRate": 44100.0,
+          "scheduledFrames": 1984504,
+          "scheduledSegments": 13,
+          "seekCount": 6,
+          "timePitchBypassed": 0,
+          "timePitchLatencySeconds": 0.06965986394557823,
+          "timePitchTailSeconds": 0.0,
+          "totalFrames": 21193313,
+          "underrunCount": 0
+        },
+        "finishedAt": "2026-12-09T05:42:44",
+        "mode": "listening-policy",
+        "observedRewindSourceSeconds": 10.000000000000004,
+        "ok": true,
+        "phase": 13,
+        "readyForBackground": false,
+        "runID": "2BDEB1DB-A1FB-4DD5-9DC7-F687E3BEF621",
+        "startedAt": "2026-12-09T05:42:03"
+      }
+    },
+    "playerListening": {
+      "runID": "43DD68A2-B7A4-42C2-8C87-BB2CEE5AD836",
+      "reportSHA256": "fa0211cc3521fe2591dbb8f2c30d68fa58c3d7c7dd97a20417b6000c74270e5a",
+      "report": {
+        "backend": "AVAudioPlayer",
+        "backgroundObserved": true,
+        "backgroundRequested": true,
+        "backgroundSeconds": 10.05538809299469,
+        "backgroundSourceAdvance": 3.0146712018140533,
+        "backgroundStartSourceSeconds": 82.19643990929706,
+        "checks": {
+          "automaticRewindResumesCorrectly": true,
+          "backgroundTimerArmed": true,
+          "canceledTimerDoesNotPause": true,
+          "controlsLayoutAndAccessibility": true,
+          "countdownArmed": true,
+          "manualSeekAfterPause": true,
+          "manualSeekCancelsRewind": true,
+          "pausedSourceSeek": true,
+          "preparedEndOfSection": true,
+          "realBackgroundTimerPausedBeforeReturn": true,
+          "resumeAfterSectionEndAdvances": true,
+          "sectionTimerArmed": true,
+          "sectionTimerPreventsHandoff": true,
+          "sleepPauseRemainsPaused": true,
+          "timedChapterReady": true,
+          "timedPauseAtDoubleSpeed": true,
+          "timerCancellationAccepted": true
+        },
+        "controls": {
+          "checks": {
+            "accessibilitySeekAdjustsAndClamps": 1,
+            "allActionsHaveAccessibilityLabels": true,
+            "failedWithoutListeningPositionDisablesPlay": 1,
+            "loadingAllowsPauseButNotSeekOrSkip": 1,
+            "portraitLandscapeCompactTargets": true,
+            "savedListeningAnchorRestoresBeforeTimelineTransport": true,
+            "scrubCancelRestoresLatestClock": 1,
+            "scrubCommitsOnceInSourceSeconds": 1,
+            "scrubDoesNotSeekOrFollowClock": 1,
+            "shortSectionKeepsExactSeekRange": 1,
+            "sleepCountdownAndRewindLabel": 1,
+            "sleepSectionModeLabel": 1,
+            "sourceSecondsUnaffectedByRate": 1,
+            "tapHitsNativeVisibleGlyph": 1,
+            "tapMapsNarrowestTimedRange": 1,
+            "tapRejectsMarginAndOffscreen": 1,
+            "tapRejectsNativeLink": 1,
+            "tapRejectsUntimedAndMissingText": 1,
+            "tapRejectsWhitespace": 1,
+            "tapTrailingGlyphStaysInCue": 1,
+            "transportAndPositionCallbacks": 1
+          },
+          "layoutDetails": [
+            {
+              "class": "UIButton",
+              "containerBounds": {
+                "height": 88.0,
+                "width": 768.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "controlBounds": {
+                "height": 44.0,
+                "width": 52.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "frame": {
+                "height": 44.0,
+                "width": 52.0,
+                "x": 8.0,
+                "y": 0.0
+              },
+              "index": 0,
+              "insideContainer": true,
+              "isAccessibilityElement": true,
+              "label": "Skip back 15 seconds",
+              "minimum44PointTarget": 1,
+              "overlappingFollowingIndices": [],
+              "viewportWidth": 768
+            },
+            {
+              "class": "UIButton",
+              "containerBounds": {
+                "height": 88.0,
+                "width": 768.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "controlBounds": {
+                "height": 44.0,
+                "width": 64.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "frame": {
+                "height": 44.0,
+                "width": 64.0,
+                "x": 60.0,
+                "y": 0.0
+              },
+              "index": 1,
+              "insideContainer": true,
+              "isAccessibilityElement": true,
+              "label": "Pause narration",
+              "minimum44PointTarget": 1,
+              "overlappingFollowingIndices": [],
+              "viewportWidth": 768
+            },
+            {
+              "class": "UIButton",
+              "containerBounds": {
+                "height": 88.0,
+                "width": 768.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "controlBounds": {
+                "height": 44.0,
+                "width": 52.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "frame": {
+                "height": 44.0,
+                "width": 52.0,
+                "x": 124.0,
+                "y": 0.0
+              },
+              "index": 2,
+              "insideContainer": true,
+              "isAccessibilityElement": true,
+              "label": "Skip forward 30 seconds",
+              "minimum44PointTarget": 1,
+              "overlappingFollowingIndices": [],
+              "viewportWidth": 768
+            },
+            {
+              "class": "UIButton",
+              "containerBounds": {
+                "height": 88.0,
+                "width": 768.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "controlBounds": {
+                "height": 44.0,
+                "width": 60.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "frame": {
+                "height": 44.0,
+                "width": 60.0,
+                "x": 176.0,
+                "y": 0.0
+              },
+              "index": 3,
+              "insideContainer": true,
+              "isAccessibilityElement": true,
+              "label": "Playback speed",
+              "minimum44PointTarget": 1,
+              "overlappingFollowingIndices": [],
+              "viewportWidth": 768
+            },
+            {
+              "class": "UIButton",
+              "containerBounds": {
+                "height": 88.0,
+                "width": 768.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "controlBounds": {
+                "height": 44.0,
+                "width": 78.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "frame": {
+                "height": 44.0,
+                "width": 78.0,
+                "x": 236.0,
+                "y": 0.0
+              },
+              "index": 4,
+              "insideContainer": true,
+              "isAccessibilityElement": true,
+              "label": "Sleep timer and automatic rewind",
+              "minimum44PointTarget": 1,
+              "overlappingFollowingIndices": [],
+              "viewportWidth": 768
+            },
+            {
+              "class": "UIButton",
+              "containerBounds": {
+                "height": 88.0,
+                "width": 768.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "controlBounds": {
+                "height": 44.0,
+                "width": 148.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "frame": {
+                "height": 44.0,
+                "width": 148.0,
+                "x": 314.0,
+                "y": 0.0
+              },
+              "index": 5,
+              "insideContainer": true,
+              "isAccessibilityElement": true,
+              "label": "Resume reading",
+              "minimum44PointTarget": 1,
+              "overlappingFollowingIndices": [],
+              "viewportWidth": 768
+            },
+            {
+              "class": "UIButton",
+              "containerBounds": {
+                "height": 88.0,
+                "width": 768.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "controlBounds": {
+                "height": 44.0,
+                "width": 149.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "frame": {
+                "height": 44.0,
+                "width": 149.0,
+                "x": 462.0,
+                "y": 0.0
+              },
+              "index": 6,
+              "insideContainer": true,
+              "isAccessibilityElement": true,
+              "label": "Resume listening",
+              "minimum44PointTarget": 1,
+              "overlappingFollowingIndices": [],
+              "viewportWidth": 768
+            },
+            {
+              "class": "UIButton",
+              "containerBounds": {
+                "height": 88.0,
+                "width": 768.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "controlBounds": {
+                "height": 44.0,
+                "width": 149.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "frame": {
+                "height": 44.0,
+                "width": 149.0,
+                "x": 611.0,
+                "y": 0.0
+              },
+              "index": 7,
+              "insideContainer": true,
+              "isAccessibilityElement": true,
+              "label": "Follow narration",
+              "minimum44PointTarget": 1,
+              "overlappingFollowingIndices": [],
+              "viewportWidth": 768
+            },
+            {
+              "class": "RBChapterSeekSlider",
+              "containerBounds": {
+                "height": 88.0,
+                "width": 768.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "controlBounds": {
+                "height": 44.0,
+                "width": 612.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "frame": {
+                "height": 44.0,
+                "width": 612.0,
+                "x": 78.0,
+                "y": 44.0
+              },
+              "index": 8,
+              "insideContainer": true,
+              "isAccessibilityElement": true,
+              "label": "Position in listening section",
+              "minimum44PointTarget": 1,
+              "overlappingFollowingIndices": [],
+              "viewportWidth": 768
+            },
+            {
+              "class": "UIButton",
+              "containerBounds": {
+                "height": 88.0,
+                "width": 1024.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "controlBounds": {
+                "height": 44.0,
+                "width": 52.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "frame": {
+                "height": 44.0,
+                "width": 52.0,
+                "x": 8.0,
+                "y": 0.0
+              },
+              "index": 0,
+              "insideContainer": true,
+              "isAccessibilityElement": true,
+              "label": "Skip back 15 seconds",
+              "minimum44PointTarget": 1,
+              "overlappingFollowingIndices": [],
+              "viewportWidth": 1024
+            },
+            {
+              "class": "UIButton",
+              "containerBounds": {
+                "height": 88.0,
+                "width": 1024.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "controlBounds": {
+                "height": 44.0,
+                "width": 64.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "frame": {
+                "height": 44.0,
+                "width": 64.0,
+                "x": 60.0,
+                "y": 0.0
+              },
+              "index": 1,
+              "insideContainer": true,
+              "isAccessibilityElement": true,
+              "label": "Pause narration",
+              "minimum44PointTarget": 1,
+              "overlappingFollowingIndices": [],
+              "viewportWidth": 1024
+            },
+            {
+              "class": "UIButton",
+              "containerBounds": {
+                "height": 88.0,
+                "width": 1024.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "controlBounds": {
+                "height": 44.0,
+                "width": 52.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "frame": {
+                "height": 44.0,
+                "width": 52.0,
+                "x": 124.0,
+                "y": 0.0
+              },
+              "index": 2,
+              "insideContainer": true,
+              "isAccessibilityElement": true,
+              "label": "Skip forward 30 seconds",
+              "minimum44PointTarget": 1,
+              "overlappingFollowingIndices": [],
+              "viewportWidth": 1024
+            },
+            {
+              "class": "UIButton",
+              "containerBounds": {
+                "height": 88.0,
+                "width": 1024.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "controlBounds": {
+                "height": 44.0,
+                "width": 60.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "frame": {
+                "height": 44.0,
+                "width": 60.0,
+                "x": 176.0,
+                "y": 0.0
+              },
+              "index": 3,
+              "insideContainer": true,
+              "isAccessibilityElement": true,
+              "label": "Playback speed",
+              "minimum44PointTarget": 1,
+              "overlappingFollowingIndices": [],
+              "viewportWidth": 1024
+            },
+            {
+              "class": "UIButton",
+              "containerBounds": {
+                "height": 88.0,
+                "width": 1024.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "controlBounds": {
+                "height": 44.0,
+                "width": 78.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "frame": {
+                "height": 44.0,
+                "width": 78.0,
+                "x": 236.0,
+                "y": 0.0
+              },
+              "index": 4,
+              "insideContainer": true,
+              "isAccessibilityElement": true,
+              "label": "Sleep timer and automatic rewind",
+              "minimum44PointTarget": 1,
+              "overlappingFollowingIndices": [],
+              "viewportWidth": 1024
+            },
+            {
+              "class": "UIButton",
+              "containerBounds": {
+                "height": 88.0,
+                "width": 1024.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "controlBounds": {
+                "height": 44.0,
+                "width": 234.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "frame": {
+                "height": 44.0,
+                "width": 234.0,
+                "x": 314.0,
+                "y": 0.0
+              },
+              "index": 5,
+              "insideContainer": true,
+              "isAccessibilityElement": true,
+              "label": "Resume reading",
+              "minimum44PointTarget": 1,
+              "overlappingFollowingIndices": [],
+              "viewportWidth": 1024
+            },
+            {
+              "class": "UIButton",
+              "containerBounds": {
+                "height": 88.0,
+                "width": 1024.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "controlBounds": {
+                "height": 44.0,
+                "width": 234.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "frame": {
+                "height": 44.0,
+                "width": 234.0,
+                "x": 548.0,
+                "y": 0.0
+              },
+              "index": 6,
+              "insideContainer": true,
+              "isAccessibilityElement": true,
+              "label": "Resume listening",
+              "minimum44PointTarget": 1,
+              "overlappingFollowingIndices": [],
+              "viewportWidth": 1024
+            },
+            {
+              "class": "UIButton",
+              "containerBounds": {
+                "height": 88.0,
+                "width": 1024.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "controlBounds": {
+                "height": 44.0,
+                "width": 234.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "frame": {
+                "height": 44.0,
+                "width": 234.0,
+                "x": 782.0,
+                "y": 0.0
+              },
+              "index": 7,
+              "insideContainer": true,
+              "isAccessibilityElement": true,
+              "label": "Follow narration",
+              "minimum44PointTarget": 1,
+              "overlappingFollowingIndices": [],
+              "viewportWidth": 1024
+            },
+            {
+              "class": "RBChapterSeekSlider",
+              "containerBounds": {
+                "height": 88.0,
+                "width": 1024.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "controlBounds": {
+                "height": 44.0,
+                "width": 868.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "frame": {
+                "height": 44.0,
+                "width": 868.0,
+                "x": 78.0,
+                "y": 44.0
+              },
+              "index": 8,
+              "insideContainer": true,
+              "isAccessibilityElement": true,
+              "label": "Position in listening section",
+              "minimum44PointTarget": 1,
+              "overlappingFollowingIndices": [],
+              "viewportWidth": 1024
+            },
+            {
+              "class": "UIButton",
+              "containerBounds": {
+                "height": 132.0,
+                "width": 320.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "controlBounds": {
+                "height": 44.0,
+                "width": 60.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "frame": {
+                "height": 44.0,
+                "width": 60.0,
+                "x": 8.0,
+                "y": 0.0
+              },
+              "index": 0,
+              "insideContainer": true,
+              "isAccessibilityElement": true,
+              "label": "Skip back 15 seconds",
+              "minimum44PointTarget": 1,
+              "overlappingFollowingIndices": [],
+              "viewportWidth": 320
+            },
+            {
+              "class": "UIButton",
+              "containerBounds": {
+                "height": 132.0,
+                "width": 320.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "controlBounds": {
+                "height": 44.0,
+                "width": 61.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "frame": {
+                "height": 44.0,
+                "width": 61.0,
+                "x": 68.0,
+                "y": 0.0
+              },
+              "index": 1,
+              "insideContainer": true,
+              "isAccessibilityElement": true,
+              "label": "Pause narration",
+              "minimum44PointTarget": 1,
+              "overlappingFollowingIndices": [],
+              "viewportWidth": 320
+            },
+            {
+              "class": "UIButton",
+              "containerBounds": {
+                "height": 132.0,
+                "width": 320.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "controlBounds": {
+                "height": 44.0,
+                "width": 61.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "frame": {
+                "height": 44.0,
+                "width": 61.0,
+                "x": 129.0,
+                "y": 0.0
+              },
+              "index": 2,
+              "insideContainer": true,
+              "isAccessibilityElement": true,
+              "label": "Skip forward 30 seconds",
+              "minimum44PointTarget": 1,
+              "overlappingFollowingIndices": [],
+              "viewportWidth": 320
+            },
+            {
+              "class": "UIButton",
+              "containerBounds": {
+                "height": 132.0,
+                "width": 320.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "controlBounds": {
+                "height": 44.0,
+                "width": 61.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "frame": {
+                "height": 44.0,
+                "width": 61.0,
+                "x": 190.0,
+                "y": 0.0
+              },
+              "index": 3,
+              "insideContainer": true,
+              "isAccessibilityElement": true,
+              "label": "Playback speed",
+              "minimum44PointTarget": 1,
+              "overlappingFollowingIndices": [],
+              "viewportWidth": 320
+            },
+            {
+              "class": "UIButton",
+              "containerBounds": {
+                "height": 132.0,
+                "width": 320.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "controlBounds": {
+                "height": 44.0,
+                "width": 61.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "frame": {
+                "height": 44.0,
+                "width": 61.0,
+                "x": 251.0,
+                "y": 0.0
+              },
+              "index": 4,
+              "insideContainer": true,
+              "isAccessibilityElement": true,
+              "label": "Sleep timer and automatic rewind",
+              "minimum44PointTarget": 1,
+              "overlappingFollowingIndices": [],
+              "viewportWidth": 320
+            },
+            {
+              "class": "UIButton",
+              "containerBounds": {
+                "height": 132.0,
+                "width": 320.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "controlBounds": {
+                "height": 44.0,
+                "width": 101.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "frame": {
+                "height": 44.0,
+                "width": 101.0,
+                "x": 8.0,
+                "y": 44.0
+              },
+              "index": 5,
+              "insideContainer": true,
+              "isAccessibilityElement": true,
+              "label": "Resume reading",
+              "minimum44PointTarget": 1,
+              "overlappingFollowingIndices": [],
+              "viewportWidth": 320
+            },
+            {
+              "class": "UIButton",
+              "containerBounds": {
+                "height": 132.0,
+                "width": 320.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "controlBounds": {
+                "height": 44.0,
+                "width": 101.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "frame": {
+                "height": 44.0,
+                "width": 101.0,
+                "x": 109.0,
+                "y": 44.0
+              },
+              "index": 6,
+              "insideContainer": true,
+              "isAccessibilityElement": true,
+              "label": "Resume listening",
+              "minimum44PointTarget": 1,
+              "overlappingFollowingIndices": [],
+              "viewportWidth": 320
+            },
+            {
+              "class": "UIButton",
+              "containerBounds": {
+                "height": 132.0,
+                "width": 320.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "controlBounds": {
+                "height": 44.0,
+                "width": 102.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "frame": {
+                "height": 44.0,
+                "width": 102.0,
+                "x": 210.0,
+                "y": 44.0
+              },
+              "index": 7,
+              "insideContainer": true,
+              "isAccessibilityElement": true,
+              "label": "Follow narration",
+              "minimum44PointTarget": 1,
+              "overlappingFollowingIndices": [],
+              "viewportWidth": 320
+            },
+            {
+              "class": "RBChapterSeekSlider",
+              "containerBounds": {
+                "height": 132.0,
+                "width": 320.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "controlBounds": {
+                "height": 44.0,
+                "width": 192.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "frame": {
+                "height": 44.0,
+                "width": 192.0,
+                "x": 64.0,
+                "y": 88.0
+              },
+              "index": 8,
+              "insideContainer": true,
+              "isAccessibilityElement": true,
+              "label": "Position in listening section",
+              "minimum44PointTarget": 1,
+              "overlappingFollowingIndices": [],
+              "viewportWidth": 320
+            }
+          ],
+          "ok": true,
+          "scope": "Native controls and programmatic accessibility actions; no physical rotation, headphone button events, VoiceOver speech or gestures"
+        },
+        "countdownSourceSeconds": 4.446893424036283,
+        "countdownWallSeconds": 2.30066362499997,
+        "diagnostics": {
+          "audioSession": {
+            "activationAttempts": 1,
+            "activationSuccesses": 1,
+            "invalidations": 0,
+            "ownsActivation": true,
+            "reusedActivations": 4
+          },
+          "backend": "AVAudioPlayer",
+          "diagnosticTailDrainSeconds": 0.0,
+          "effectivePlayerRate": 1.0,
+          "fallbackCount": 0,
+          "fallbackGraphPending": 0,
+          "fallbackGraphRunning": false,
+          "fallbackPositionPending": 0,
+          "fallbackReason": "",
+          "generation": 5,
+          "maximumSourceClockCorrectionSeconds": 0.0,
+          "pitchPreservation": "AVAudioPlayer.enableRate/rate",
+          "playbackRate": 1.0,
+          "positionHeldWithoutDecoder": 0,
+          "preference": 1,
+          "productionTailDrainSeconds": 0,
+          "queueDepth": 1,
+          "rateEnabled": 1,
+          "rebuildCount": 0,
+          "renderedFrames": 0,
+          "retainedResourceCount": 2,
+          "sampleRate": 44100.0,
+          "scheduledFrames": 0,
+          "underrunCount": 0
+        },
+        "finishedAt": "2026-12-09T05:45:09",
+        "mode": "listening-policy",
+        "observedRewindSourceSeconds": 9.795351473922906,
+        "ok": true,
+        "phase": 13,
+        "readyForBackground": false,
+        "runID": "43DD68A2-B7A4-42C2-8C87-BB2CEE5AD836",
+        "startedAt": "2026-12-09T05:43:16"
+      }
+    },
+    "smil": {
+      "runID": "DBC04A3D-EF35-4BA1-8326-D8F5612E552E",
+      "reportSHA256": "9d4d7094cf05d879a4e6bf17bd1feedf2b012ce43c993128417d09b6b17fd731",
+      "report": {
+        "checks": {
+          "bothEndpointsOmitted": 1,
+          "defaultBeginAndMilliseconds": 1,
+          "empty-end": 1,
+          "empty-endProbeCleanup": true,
+          "invalid-clock": 1,
+          "invalid-clockProbeCleanup": true,
+          "knownDurationClampsExplicitEnd": 1,
+          "nativeTextMapping": 1,
+          "nestedDocumentOrderAndRole": 1,
+          "omittedEndUsesSourceDuration": 1,
+          "past-eof": 1,
+          "past-eofProbeCleanup": true,
+          "singleTimedSpine": 1,
+          "twoUniqueDurationProbes": 1,
+          "undeclared": 1,
+          "undeclaredProbeCleanup": true,
+          "validPrepared": true,
+          "validProbeCleanup": true,
+          "warmIndexNoDurationProbes": 1,
+          "warmProbeDirectoryAbsent": 1
+        },
+        "details": {
+          "empty-end": {
+            "durationProbeBytes": 0,
+            "durationProbeCount": 0,
+            "error": "Book/reader.smil: Invalid SMIL clock or clip interval"
+          },
+          "invalid-clock": {
+            "durationProbeBytes": 0,
+            "durationProbeCount": 0,
+            "error": "Book/reader.smil: Invalid SMIL clock or clip interval"
+          },
+          "past-eof": {
+            "durationProbeBytes": 9259,
+            "durationProbeCount": 1,
+            "error": "Book/reader.xhtml: invalid resolved audio interval"
+          },
+          "undeclared": {
+            "durationProbeBytes": 0,
+            "durationProbeCount": 0,
+            "error": "Book/reader.smil: Unsupported or invalid timed audio reference"
+          },
+          "valid": {
+            "cues": [
+              {
+                "audio": "Book/audio/a-44100.m4a",
+                "begin": 0.0,
+                "end": 0.25,
+                "fragment": "cue-1",
+                "role": ""
+              },
+              {
+                "audio": "Book/audio/a-44100.m4a",
+                "begin": 0.25,
+                "end": 1.0,
+                "fragment": "cue-2",
+                "role": "footnote"
+              },
+              {
+                "audio": "Book/audio/b-48000.m4a",
+                "begin": 0.0,
+                "end": 1.0,
+                "fragment": "cue-3",
+                "role": ""
+              },
+              {
+                "audio": "Book/audio/b-48000.m4a",
+                "begin": 0.5,
+                "end": 1.0,
+                "fragment": "cue-4",
+                "role": ""
+              }
+            ],
+            "durationProbeBytes": 18293,
+            "durationProbeCount": 2
+          }
+        },
+        "finishedAt": "2026-12-09T05:41:15",
+        "mode": "smil-compatibility",
+        "ok": true,
+        "runID": "DBC04A3D-EF35-4BA1-8326-D8F5612E552E"
+      }
+    },
+    "content": {
+      "runID": "B00510DC-18CC-43F4-9F1D-C6BE4CBE85C8",
+      "reportSHA256": "3df8643eb28005af4158c3c2639d6330231fd75e06d9e6da673f160741e4d464",
+      "report": {
+        "SVGGeometryAndColorPixels": true,
+        "anchorAfterTypography": 5666,
+        "anchorBefore": 6053,
+        "crossChapterFragmentNavigation": true,
+        "exactReflowAnchorRetained": true,
+        "finishedAt": "2026-12-09T05:47:44",
+        "fontFamilyAndSizeApplied": true,
+        "footnoteAndLocalLinks": true,
+        "footnoteKeepsReadingPosition": true,
+        "imagePixels": [
+          600.0,
+          240.0
+        ],
+        "landscapePageCount": 44,
+        "longTextAndFragmentIndex": true,
+        "nativeFootnoteText": true,
+        "nativeSVGImageDetail": true,
+        "nativeSelectableText": true,
+        "nativeTableContent": true,
+        "nativeTextSelectionRange": true,
+        "naturalTimedToUntimedTransition": true,
+        "ok": true,
+        "ordinaryFootnoteTailRetained": true,
+        "ordinaryTableRowRetained": true,
+        "orientationTest": "Programmatic view bounds; physical rotation not exercised",
+        "oversizedTableCaptionMarked": true,
+        "oversizedTableCellMarked": true,
+        "peakResidentBytes": 28667904,
+        "portraitPageCount": 31,
+        "rasterAndSVGMetadata": true,
+        "readableLimitDetails": {
+          "largeFootnoteError": "This note is too long for the popup; open its section instead",
+          "ordinaryFootnoteTailRetained": true,
+          "ordinaryNoteCharacters": 34,
+          "ordinaryTableRowRetained": true,
+          "oversizedTableCaptionMarked": true,
+          "oversizedTableCellMarked": true,
+          "tableCount": 2,
+          "tableError": "",
+          "whitespaceHeavyFootnoteRejected": true
+        },
+        "readableLimitPublicationUnchanged": true,
+        "readableLimitWorkerAvailable": true,
+        "runID": "B00510DC-18CC-43F4-9F1D-C6BE4CBE85C8",
+        "selectionUsesNativeTextView": true,
+        "startedAt": "2026-12-09T05:47:29",
+        "step": 14,
+        "tableRowsAndHeaders": true,
+        "timedToTextFixtureReady": true,
+        "timedToUntimedRetainsListeningResume": true,
+        "typographyControlsAvailable": true,
+        "typographyPreservesReadingAnchor": true,
+        "typographyPreservesText": true,
+        "viewportReflowPreservesAnchor": true,
+        "visibleParagraphAccessibility": true,
+        "whitespaceHeavyFootnoteRejected": true
+      }
+    },
+    "appearanceEarlierCandidate": {
+      "runID": "FFC65148-C5F5-4675-99A1-E9D9B9CD9522",
+      "reportSHA256": "c048c550056a5f200cdb3411dbc0fd2db5d531e450f1c97eade85047fb735b09",
+      "report": {
+        "audioAfterDisplayChange": 3.111473922902494,
+        "audioBeforeDisplayChange": 0.023219954648526078,
+        "bookAOptions": {
+          "brightness": 0.42801517248153687,
+          "brightnessMode": "system",
+          "fontFamily": "Palatino",
+          "fontSize": 28.0,
+          "fullscreen": 0,
+          "horizontalMargin": 80.0,
+          "lineHeightMultiple": 1.4,
+          "rotationLocked": 0,
+          "theme": "night",
+          "verticalMargin": 32.0
+        },
+        "checks": {
+          "appearanceDoesNotChangeStoredPositions": true,
+          "appearanceWhileNarrationContinues": true,
+          "appliedBookAppearanceAndMargins": true,
+          "boundedOptions": true,
+          "brightnessOwnershipAndExternalChange": true,
+          "cancelLeavesSavedBookAppearance": true,
+          "fixtureBooksAvailable": true,
+          "foregroundBrightnessReapplied": true,
+          "fullscreenExitAndAnchor": true,
+          "fullscreenExitRestoresLayout": true,
+          "fullscreenHidesChromeAndExpandsPage": true,
+          "longTextFixture": true,
+          "marginReflowPreservesTextAnchor": true,
+          "nativeContentWidthChanged": true,
+          "nativeDisplayControlsAvailable": true,
+          "nativeSettingsSections": true,
+          "perBookIsolation": true,
+          "persistentAppearanceRepository": true,
+          "physicalScreenBrightnessApplied": true,
+          "physicalScreenBrightnessRestored": true,
+          "publicOrientationMaskPolicy": true,
+          "readerUsesLockedOrientationMask": true,
+          "reopenedBookAppearanceAndAnchor": true,
+          "resetDefaultsPreservesAnchor": true,
+          "secondBookOwnAppearance": true,
+          "secondBookUsesLegacyDefaults": true,
+          "settingsDraftChanged": true,
+          "unlockAndSystemBrightness": true
+        },
+        "finishedAt": "2026-12-09T05:34:18",
+        "fullscreenHeight": 980.0,
+        "mode": "appearance",
+        "newTextWidth": 608.0,
+        "normalHeight": 712.0,
+        "ok": true,
+        "orientationScope": "Public masks and programmatic layout; no physical rotation",
+        "originalTextWidth": 696.0,
+        "peakResidentBytes": 28127232,
+        "resetBrightness": 0.348015159368515,
+        "resetExpectedAnchor": 6053,
+        "resetOptionsMatch": true,
+        "resetPageContainsAnchor": true,
+        "resetVisibleAnchor": 6053,
+        "runID": "FFC65148-C5F5-4675-99A1-E9D9B9CD9522",
+        "screenBrightnessAfter": 0.348015159368515,
+        "screenBrightnessBefore": 0.348015159368515,
+        "startedAt": "2026-12-09T05:33:55",
+        "step": 12
+      }
+    },
+    "contentEarlierCandidate": {
+      "runID": "BD6ACC4A-C69E-4908-A7A9-79787187B492",
+      "reportSHA256": "209f1fcba1db7f697129fef938e3c4d2deeaa737390be0bd83dabfae3d4f4850",
+      "report": {
+        "SVGGeometryAndColorPixels": true,
+        "anchorAfterTypography": 5666,
+        "anchorBefore": 6053,
+        "crossChapterFragmentNavigation": true,
+        "exactReflowAnchorRetained": true,
+        "finishedAt": "2026-12-09T05:33:31",
+        "fontFamilyAndSizeApplied": true,
+        "footnoteAndLocalLinks": true,
+        "footnoteKeepsReadingPosition": true,
+        "imagePixels": [
+          600.0,
+          240.0
+        ],
+        "landscapePageCount": 44,
+        "longTextAndFragmentIndex": true,
+        "nativeFootnoteText": true,
+        "nativeSVGImageDetail": true,
+        "nativeSelectableText": true,
+        "nativeTableContent": true,
+        "nativeTextSelectionRange": true,
+        "naturalTimedToUntimedTransition": true,
+        "ok": true,
+        "ordinaryFootnoteTailRetained": true,
+        "ordinaryTableRowRetained": true,
+        "orientationTest": "Programmatic view bounds; physical rotation not exercised",
+        "oversizedTableCaptionMarked": true,
+        "oversizedTableCellMarked": true,
+        "peakResidentBytes": 28254208,
+        "portraitPageCount": 31,
+        "rasterAndSVGMetadata": true,
+        "readableLimitDetails": {
+          "largeFootnoteError": "This note is too long for the popup; open its section instead",
+          "ordinaryFootnoteTailRetained": true,
+          "ordinaryNoteCharacters": 34,
+          "ordinaryTableRowRetained": true,
+          "oversizedTableCaptionMarked": true,
+          "oversizedTableCellMarked": true,
+          "tableCount": 2,
+          "tableError": "",
+          "whitespaceHeavyFootnoteRejected": true
+        },
+        "readableLimitPublicationUnchanged": true,
+        "readableLimitWorkerAvailable": true,
+        "runID": "BD6ACC4A-C69E-4908-A7A9-79787187B492",
+        "selectionUsesNativeTextView": true,
+        "startedAt": "2026-12-09T05:33:16",
+        "step": 14,
+        "tableRowsAndHeaders": true,
+        "timedToTextFixtureReady": true,
+        "timedToUntimedRetainsListeningResume": true,
+        "typographyControlsAvailable": true,
+        "typographyPreservesReadingAnchor": true,
+        "typographyPreservesText": true,
+        "viewportReflowPreservesAnchor": true,
+        "visibleParagraphAccessibility": true,
+        "whitespaceHeavyFootnoteRejected": true
+      }
+    },
+    "coldLaunch": {
+      "runID": "F6DF4B36-DA64-4EFC-840F-70094100BF2A",
+      "reportSHA256": "fefc45eab7939869de785b5492bd6162e57a91e2de480c6e262090bcefb5bfee",
+      "report": {
+        "audioCacheHit": false,
+        "backend": "AVAudioEngine",
+        "chapter": "epub/text/chapter-1.xhtml",
+        "chapterCues": 106,
+        "chapterIssues": [],
+        "chapterMatches": 106,
+        "chapterRenderSeconds": 1.3429284583335175,
+        "diagnostics": {
+          "audioSession": {
+            "activationAttempts": 0,
+            "activationSuccesses": 0,
+            "invalidations": 0,
+            "ownsActivation": false,
+            "reusedActivations": 0
+          },
+          "backend": "AVAudioEngine",
+          "channels": 2,
+          "clampedEndFrames": 1412,
+          "clockDomain": "source-player-sample-frames",
+          "clockResetCount": 0,
+          "diagnosticTailDrainSeconds": 0.0,
+          "effectiveTimePitchRate": 1.0,
+          "endDrainFrames": 0,
+          "enqueuedFrames": 1323000,
+          "fallbackCount": 0,
+          "fallbackGraphPending": 0,
+          "fallbackGraphRunning": false,
+          "fallbackPositionPending": 0,
+          "fallbackReason": "",
+          "generation": 2,
+          "maxQueueDepth": 2,
+          "maxRetainedResources": 1,
+          "pendingResources": [],
+          "pitchCents": 0.0,
+          "playIntent": 0,
+          "playbackRate": 1.0,
+          "playerSampleFrames": 0,
+          "preference": 0,
+          "productionTailDrainSeconds": 0.0,
+          "queueDepth": 2,
+          "rebuildCount": 0,
+          "renderedFrames": 0,
+          "retainedResourceCount": 1,
+          "retainsRunningGraphForFallback": 0,
+          "sampleRate": 44100.0,
+          "scheduledFrames": 1323000,
+          "scheduledSegments": 2,
+          "seekCount": 1,
+          "timePitchBypassed": 1,
+          "timePitchLatencySeconds": 0.0,
+          "timePitchTailSeconds": 0.0,
+          "totalFrames": 33798592,
+          "underrunCount": 0
+        },
+        "indexCacheHit": false,
+        "indexSeconds": 7.636487041666669,
+        "layoutLines": 218,
+        "memory": {
+          "peakResidentBytes": 23957504,
+          "residentBytes": 18743296
+        },
+        "pageCount": 8,
+        "readySeconds": 10.057285500000035,
+        "renderedCharacters": 12194,
+        "runID": "F6DF4B36-DA64-4EFC-840F-70094100BF2A",
+        "startedAt": "2026-12-09T05:48:24",
+        "structureCacheHit": false
+      }
+    },
+    "warmLaunch": {
+      "runID": "410A6F2B-7F66-4A6B-B98D-18B7891409EE",
+      "reportSHA256": "d7ae9dac1e41b48a2967b33bf711559b844d8da3d97581ebac1c0ea762ad1e59",
+      "report": {
+        "audioCacheHit": true,
+        "backend": "AVAudioEngine",
+        "chapter": "epub/text/chapter-1.xhtml",
+        "chapterCues": 106,
+        "chapterIssues": [],
+        "chapterMatches": 106,
+        "chapterRenderSeconds": 1.332570916666782,
+        "diagnostics": {
+          "audioSession": {
+            "activationAttempts": 0,
+            "activationSuccesses": 0,
+            "invalidations": 0,
+            "ownsActivation": false,
+            "reusedActivations": 0
+          },
+          "backend": "AVAudioEngine",
+          "channels": 2,
+          "clampedEndFrames": 1412,
+          "clockDomain": "source-player-sample-frames",
+          "clockResetCount": 0,
+          "diagnosticTailDrainSeconds": 0.0,
+          "effectiveTimePitchRate": 1.0,
+          "endDrainFrames": 0,
+          "enqueuedFrames": 1323000,
+          "fallbackCount": 0,
+          "fallbackGraphPending": 0,
+          "fallbackGraphRunning": false,
+          "fallbackPositionPending": 0,
+          "fallbackReason": "",
+          "generation": 2,
+          "maxQueueDepth": 2,
+          "maxRetainedResources": 1,
+          "pendingResources": [],
+          "pitchCents": 0.0,
+          "playIntent": 0,
+          "playbackRate": 1.0,
+          "playerSampleFrames": 0,
+          "preference": 0,
+          "productionTailDrainSeconds": 0.0,
+          "queueDepth": 2,
+          "rebuildCount": 0,
+          "renderedFrames": 0,
+          "retainedResourceCount": 1,
+          "retainsRunningGraphForFallback": 0,
+          "sampleRate": 44100.0,
+          "scheduledFrames": 1323000,
+          "scheduledSegments": 2,
+          "seekCount": 1,
+          "timePitchBypassed": 1,
+          "timePitchLatencySeconds": 0.0,
+          "timePitchTailSeconds": 0.0,
+          "totalFrames": 33798592,
+          "underrunCount": 0
+        },
+        "indexCacheHit": true,
+        "indexSeconds": 1.2627587083331946,
+        "layoutLines": 218,
+        "memory": {
+          "peakResidentBytes": 21966848,
+          "residentBytes": 16834560
+        },
+        "pageCount": 8,
+        "readySeconds": 3.2751405416665875,
+        "renderedCharacters": 12194,
+        "runID": "410A6F2B-7F66-4A6B-B98D-18B7891409EE",
+        "startedAt": "2026-12-09T05:49:35",
+        "structureCacheHit": true
+      }
+    }
+  },
+  "indexVerification": {
+    "format": 4,
+    "clockAttributes": 20362,
+    "doubleDifferences": 130,
+    "maximumAbsoluteClockError": 1.7763568394002505e-15,
+    "roundedFrameDifferences": 0,
+    "cueReferences": 10181,
+    "sections": 145
+  },
+  "resourceDigestsVerified": 293,
+  "ordinaryRecovery": {
+    "bothLegacyRowsRetained": true,
+    "canonicalRecordRecovered": true,
+    "isolatedTestsDidNotModifyDatabase": true,
+    "allPositionFieldsPreservedAcrossTwoNormalLaunches": true,
+    "backupSHA256": {
+      "before-identity-fix.sqlite": "0b364966f6b3077b30dab3610b655caf4f3fc9763fe90c3b6480024a7bd2d286",
+      "recovered-reading.sqlite": "4d9151903bbf02f66ce72fea8908a2af625c15e28ca9898b989caadedaaf9bea",
+      "recovery-readback.sqlite": "4d9151903bbf02f66ce72fea8908a2af625c15e28ca9898b989caadedaaf9bea"
+    }
+  },
+  "originalBookBytes": 1235991820,
+  "remainingAcceptance": [
+    "subsequent physical reboot with stable identity",
+    "cross-process appearance restoration and actual background brightness lifecycle",
+    "physical rotation, headphone controls and live VoiceOver interaction",
+    "broader EPUB/SMIL visual and format compatibility"
+  ]
+}

@@ -1,4 +1,5 @@
 #import "RBReadingStore.h"
+#import "RBBookIdentity.h"
 #import "RBReadingPositionCoordinator.h"
 #import <sqlite3.h>
 #import <math.h>
@@ -38,6 +39,42 @@ static BOOL RBDBMigratePositions(sqlite3 *db,NSError **error) {
     if(!ok){NSError *failure=RBDBError(db,@"Migrate independent reading positions");sqlite3_exec(db,"ROLLBACK",NULL,NULL,NULL);if(error)*error=failure;}
     return ok;
 }
+// Migrate the durable key only, retaining the original rows for recovery.
+static BOOL RBDBMigrateStableKeys(sqlite3 *db,NSError **error) {
+    sqlite3_stmt *version=NULL;
+    int rc=sqlite3_prepare_v2(db,"PRAGMA user_version",-1,&version,NULL);
+    if(rc==SQLITE_OK)rc=sqlite3_step(version);
+    int current=rc==SQLITE_ROW?sqlite3_column_int(version,0):-1;
+    sqlite3_finalize(version);
+    if(current<0){if(error)*error=RBDBError(db,@"Read identity schema version");return NO;}
+    if(current>=3)return YES;
+    if(sqlite3_exec(db,"BEGIN IMMEDIATE",NULL,NULL,NULL)!=SQLITE_OK){
+        if(error)*error=RBDBError(db,@"Begin durable identity migration");return NO;
+    }
+    NSMutableDictionary *sources=[NSMutableDictionary dictionary];
+    sqlite3_stmt *scan=NULL;
+    rc=sqlite3_prepare_v2(db,"SELECT book FROM reading_position ORDER BY updated DESC, book ASC",-1,&scan,NULL);
+    if(rc==SQLITE_OK)while((rc=sqlite3_step(scan))==SQLITE_ROW){
+        NSString *old=RBDBText(scan,0),*stable=RBStableBookKey(old);
+        if(![stable isEqual:old]&&!sources[stable])sources[stable]=old;
+    }
+    sqlite3_finalize(scan);BOOL ok=rc==SQLITE_DONE;
+    // Keep an existing durable record, otherwise copy the most recent
+    // legacy snapshot without changing its saved timestamp or offsets.
+    const char *sql="INSERT OR IGNORE INTO reading_position(book,chapter,fragment,resource,cue,offset,text_anchor,updated,listening_chapter,listening_text_anchor,follow_playback,resume_mode) SELECT ?,chapter,fragment,resource,cue,offset,text_anchor,updated,listening_chapter,listening_text_anchor,follow_playback,resume_mode FROM reading_position WHERE book=?";
+    sqlite3_stmt *copy=NULL;
+    if(ok)ok=sqlite3_prepare_v2(db,sql,-1,&copy,NULL)==SQLITE_OK;
+    for(NSString *stable in sources){
+        if(!ok)break;
+        sqlite3_reset(copy);sqlite3_clear_bindings(copy);
+        ok=RBDBBind(copy,1,stable)&&RBDBBind(copy,2,sources[stable])&&sqlite3_step(copy)==SQLITE_DONE;
+    }
+    sqlite3_finalize(copy);
+    if(ok)ok=sqlite3_exec(db,"PRAGMA user_version=3",NULL,NULL,NULL)==SQLITE_OK;
+    if(ok)ok=sqlite3_exec(db,"COMMIT",NULL,NULL,NULL)==SQLITE_OK;
+    if(!ok){NSError *failure=RBDBError(db,@"Migrate durable book identities");sqlite3_exec(db,"ROLLBACK",NULL,NULL,NULL);if(error)*error=failure;}
+    return ok;
+}
 @implementation RBReadingStore {
     sqlite3 *_db;
 }
@@ -55,7 +92,7 @@ static BOOL RBDBMigratePositions(sqlite3 *db,NSError **error) {
     if(sqlite3_exec(_db,schema,NULL,NULL,NULL)!=SQLITE_OK){
         if(error)*error=RBDBError(_db,@"Initialize reading database");return nil;
     }
-    if(!RBDBMigratePositions(_db,error))return nil;
+    if(!RBDBMigratePositions(_db,error)||!RBDBMigrateStableKeys(_db,error))return nil;
     return self;
 }
 - (void)dealloc { if(_db)sqlite3_close(_db); }
