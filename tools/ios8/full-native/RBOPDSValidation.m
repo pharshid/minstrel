@@ -1,5 +1,6 @@
 #import "RBOPDSCatalog.h"
 #import "RBOPDSController.h"
+#import "RBStorytellerLogin.h"
 
 static NSDictionary *Parse(NSString *source) {
     return RBOPDSParseCatalog([source dataUsingEncoding:NSUTF8StringEncoding],
@@ -40,6 +41,7 @@ NSDictionary *RBOPDSNativeValidation(void) {
     NSString *package=@"<package xmlns='http://www.idpf.org/2007/opf'><metadata/><manifest><item id='chapter' href='chapter.xhtml' media-type='application/xhtml+xml'/></manifest><spine><itemref idref='chapter'/></spine></package>";
     checks[@"opdsEPUBPackageStructure"]=@(RBOPDSIsPackageDocument([package dataUsingEncoding:NSUTF8StringEncoding]));
     checks[@"opdsEPUBRejectsMissingSpineTarget"]=@(!RBOPDSIsPackageDocument([[package stringByReplacingOccurrencesOfString:@"idref='chapter'" withString:@"idref='absent'"] dataUsingEncoding:NSUTF8StringEncoding]));
+    [checks addEntriesFromDictionary:RBStorytellerLoginNativeValidation()];
     [checks addEntriesFromDictionary:RBOPDSTransferNativeValidation()];
     BOOL ok=YES;for(NSNumber *value in checks.allValues)ok=ok&&value.boolValue;
     checks[@"ok"]=@(ok);return checks;

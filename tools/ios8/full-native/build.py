@@ -14,6 +14,7 @@ parser.add_argument("--refs",type=Path,default=Path.home()/"tools/minstrel-ios8-
 parser.add_argument("--toolchain",type=Path,default=Path.home()/"tools/ipad-reader-build/toolchain/linux/iphone")
 parser.add_argument("--sdk",type=Path,default=Path.home()/"tools/ipad-reader-build/sdk/iPhoneOS10.3.sdk")
 parser.add_argument("--signer",type=Path,default=Path.home()/"tools/ipad-reader-build/ldid")
+parser.add_argument("--validation-bundle",action="store_true",help="package an isolated test app; never replaces the ordinary reader")
 a=parser.parse_args()
 here=Path(__file__).resolve().parent
 repo=here.parents[2]
@@ -161,7 +162,9 @@ for attempt in range(3):
     if r.returncode == 0 or "Segmentation fault" not in r.stdout:
         break
 if r.returncode:print(r.stdout[-10000:]);raise SystemExit("Link failed")
-info={"CFBundleExecutable":"NativeText","CFBundleIdentifier":"local.dev.minstreltext","CFBundleName":"MinstrelText","CFBundleDisplayName":"Minstrel Text","CFBundleVersion":"14","CFBundleShortVersionString":"0.14","CFBundlePackageType":"APPL","MinimumOSVersion":"8.0","UIDeviceFamily":[2],"UIFileSharingEnabled":True,"UIBackgroundModes":["audio"],"UISupportedInterfaceOrientations":["UIInterfaceOrientationPortrait","UIInterfaceOrientationPortraitUpsideDown","UIInterfaceOrientationLandscapeLeft","UIInterfaceOrientationLandscapeRight"]}
+info={"CFBundleExecutable":"NativeText","CFBundleIdentifier":"local.dev.minstreltext","CFBundleName":"MinstrelText","CFBundleDisplayName":"Minstrel Text","CFBundleVersion":"15","CFBundleShortVersionString":"0.15","CFBundlePackageType":"APPL","MinimumOSVersion":"8.0","UIDeviceFamily":[2],"UIFileSharingEnabled":True,"UIBackgroundModes":["audio"],"UISupportedInterfaceOrientations":["UIInterfaceOrientationPortrait","UIInterfaceOrientationPortraitUpsideDown","UIInterfaceOrientationLandscapeLeft","UIInterfaceOrientationLandscapeRight"]}
+if a.validation_bundle:
+    info.update(CFBundleIdentifier="local.dev.minstreltext.validation",CFBundleName="MinstrelValidation",CFBundleDisplayName="Minstrel Checks")
 (app/"Info.plist").write_bytes(plistlib.dumps(info))
 def write_ipa(ipa):
     with zipfile.ZipFile(ipa, "w") as archive:

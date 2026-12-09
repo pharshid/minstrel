@@ -1,5 +1,6 @@
 #import "RBOPDSController.h"
 #import "RBOPDSCatalog.h"
+#import "RBStorytellerLogin.h"
 #import <fcntl.h>
 #import <unistd.h>
 #import <sys/stat.h>
@@ -53,6 +54,7 @@ static NSString *SafeFilename(NSString *title) {
 }
 @interface RBOPDSTransfer : NSObject <NSURLSessionDataDelegate,NSURLSessionTaskDelegate>
 @property(nonatomic,strong) NSURL *URL;
+@property(nonatomic,strong) RBStorytellerSession *storytellerSession;
 @property(nonatomic) RBOPDSKind kind;
 @property(nonatomic,copy) NSString *directory,*title,*temporary;
 @property(nonatomic,strong) NSMutableData *feed;
@@ -82,6 +84,11 @@ static bool CommitTransfer(void *context) {return [(__bridge RBOPDSTransfer *)co
     request.HTTPMethod=@"GET";request.HTTPShouldHandleCookies=NO;
     [request setValue:self.kind==RBOPDSCatalog?@"application/opds+json, application/atom+xml, application/opds-publication+json":@"application/epub+zip, audio/mpeg, audio/mp4, application/octet-stream" forHTTPHeaderField:@"Accept"];
     [request setValue:@"identity" forHTTPHeaderField:@"Accept-Encoding"];
+    if(self.storytellerSession){
+        NSString *authorization=[self.storytellerSession authorizationForURL:url];
+        if(!authorization)return nil;
+        [request setValue:authorization forHTTPHeaderField:@"Authorization"];
+    }
     return request;
 }
 - (BOOL)cancellationRequested {@synchronized(self){return _cancellationIntent;}}
@@ -108,8 +115,10 @@ static bool CommitTransfer(void *context) {return [(__bridge RBOPDSTransfer *)co
     configuration.HTTPCookieStorage=nil;configuration.HTTPShouldSetCookies=NO;
     configuration.URLCredentialStorage=nil;configuration.URLCache=nil;
     configuration.timeoutIntervalForResource=60*60;
+    NSMutableURLRequest *request=[self requestForURL:self.URL];
+    if(!request){[self finish:nil error:TransferError(@"Sign in again or open an address on the same HTTPS Storyteller server.")];return;}
     self.session=[NSURLSession sessionWithConfiguration:configuration delegate:self delegateQueue:TransferQueue()];
-    self.task=[self.session dataTaskWithRequest:[self requestForURL:self.URL]];
+    self.task=[self.session dataTaskWithRequest:request];
     if([self stopIfCancelled])return;
     [self.task resume];
 }
@@ -135,7 +144,7 @@ static bool CommitTransfer(void *context) {return [(__bridge RBOPDSTransfer *)co
         if(!cleaned)error=TransferError(@"The transfer stopped, but temporary-file cleanup could not be confirmed. Reopen Minstrel to retry cleanup.");
         [ActivePartials removeObject:self.temporary];self.temporary=nil;
     }
-    self.task=nil;self.session=nil;
+    self.task=nil;self.session=nil;self.storytellerSession=nil;
     [ActiveTransfers removeObject:self];
     void(^completion)(NSDictionary *,NSError *)=[self.completion copy];
     self.completion=nil;self.progress=nil;self.feed=nil;
@@ -174,29 +183,35 @@ static bool CommitTransfer(void *context) {return [(__bridge RBOPDSTransfer *)co
     completionHandler:(void (^)(NSURLRequest *))completionHandler {
     NSURL *url=RBOPDSURL(request.URL.absoluteString,nil);
     BOOL allowed=!self.finished&&![self cancellationRequested]&&url&&RBOPDSRedirectAllowed(self.URL.absoluteString.UTF8String,url.absoluteString.UTF8String,(unsigned)self.redirects);
-    if(!allowed){
+    // Build a fresh request, including only a same-origin bearer when signed in.
+    // An authenticated transfer never follows an external redirect, even anonymously.
+    NSMutableURLRequest *next=allowed?[self requestForURL:url]:nil;
+    if(!next){
         completionHandler(nil);
-        if(!self.finished&&![self stopIfCancelled])[self finish:nil error:TransferError(@"The catalog redirected to an unsupported address, downgraded HTTPS, or exceeded five redirects.")];
+        if(!self.finished&&![self stopIfCancelled])[self finish:nil error:TransferError(@"The catalog redirected outside its permitted HTTPS origin or exceeded the redirect limit.")];
         return;
     }
-    self.redirects++;self.URL=url;
-    // A fresh GET carries no credentials, cookies, referrer or caller headers.
-    completionHandler([self requestForURL:url]);
+    self.redirects++;self.URL=url;completionHandler(next);
+}
+- (void)handleAuthenticationChallenge:(NSURLAuthenticationChallenge *)challenge completion:(void (^)(NSURLSessionAuthChallengeDisposition,NSURLCredential *))completion {
+    if(self.finished||[self cancellationRequested]){completion(NSURLSessionAuthChallengeCancelAuthenticationChallenge,nil);return;}
+    if([challenge.protectionSpace.authenticationMethod isEqual:NSURLAuthenticationMethodServerTrust]){
+        completion(NSURLSessionAuthChallengePerformDefaultHandling,nil);return;
+    }
+    completion(NSURLSessionAuthChallengeCancelAuthenticationChallenge,nil);
+    NSHTTPURLResponse *http=[challenge.failureResponse isKindOfClass:[NSHTTPURLResponse class]]?(NSHTTPURLResponse *)challenge.failureResponse:nil;
+    if(self.storytellerSession&&http.statusCode==401&&RBStorytellerSameOrigin(self.storytellerSession.origin,http.URL)){
+        [self.storytellerSession invalidate];[self finish:nil error:TransferError(@"The Storyteller session expired or was rejected. Sign in again.")];
+    }
 }
 - (void)URLSession:(NSURLSession *)session task:(NSURLSessionTask *)task
     didReceiveChallenge:(NSURLAuthenticationChallenge *)challenge
     completionHandler:(void (^)(NSURLSessionAuthChallengeDisposition,NSURLCredential *))completionHandler {
-    if(self.finished||[self cancellationRequested])completionHandler(NSURLSessionAuthChallengeCancelAuthenticationChallenge,nil);
-    else if([challenge.protectionSpace.authenticationMethod isEqual:NSURLAuthenticationMethodServerTrust])
-        completionHandler(NSURLSessionAuthChallengePerformDefaultHandling,nil);
-    else completionHandler(NSURLSessionAuthChallengeCancelAuthenticationChallenge,nil);
+    [self handleAuthenticationChallenge:challenge completion:completionHandler];
 }
 - (void)URLSession:(NSURLSession *)session didReceiveChallenge:(NSURLAuthenticationChallenge *)challenge
     completionHandler:(void (^)(NSURLSessionAuthChallengeDisposition,NSURLCredential *))completionHandler {
-    if(self.finished||[self cancellationRequested])completionHandler(NSURLSessionAuthChallengeCancelAuthenticationChallenge,nil);
-    else if([challenge.protectionSpace.authenticationMethod isEqual:NSURLAuthenticationMethodServerTrust])
-        completionHandler(NSURLSessionAuthChallengePerformDefaultHandling,nil);
-    else completionHandler(NSURLSessionAuthChallengeCancelAuthenticationChallenge,nil);
+    [self handleAuthenticationChallenge:challenge completion:completionHandler];
 }
 - (void)URLSession:(NSURLSession *)session dataTask:(NSURLSessionDataTask *)task
     didReceiveResponse:(NSURLResponse *)response completionHandler:(void (^)(NSURLSessionResponseDisposition))completionHandler {
@@ -205,8 +220,12 @@ static bool CommitTransfer(void *context) {return [(__bridge RBOPDSTransfer *)co
     NSString *failure=nil;
     if(self.finished||[self cancellationRequested]){completionHandler(NSURLSessionResponseCancel);[self stopIfCancelled];return;}
     if(!http||!url||self.receivedResponse)failure=@"The server did not return a supported HTTP response.";
-    else if(http.statusCode!=200)
-        failure=http.statusCode==401||http.statusCode==403?@"This catalog requires access or authentication that Minstrel does not support.":[NSString stringWithFormat:@"The server returned HTTP %ld.",(long)http.statusCode];
+    else if(self.storytellerSession&&!RBStorytellerSameOrigin(self.storytellerSession.origin,response.URL))failure=@"The response came from outside the signed-in HTTPS server.";
+    else if(http.statusCode==401){
+        if(self.storytellerSession){[self.storytellerSession invalidate];failure=@"The Storyteller session expired or was rejected. Sign in again.";}
+        else failure=@"This catalog requires authentication. For Storyteller, use its Sign In action.";
+    }else if(http.statusCode==403)failure=@"The account does not have permission for this catalog or publication.";
+    else if(http.statusCode!=200)failure=[NSString stringWithFormat:@"The server returned HTTP %ld.",(long)http.statusCode];
     uint64_t limit=self.kind==RBOPDSCatalog?RBOPDSFeedLimit:RBOPDSDownloadLimit;
     self.expected=response.expectedContentLength;
     // NSURLSession may decode a response even though identity was requested.
@@ -302,7 +321,7 @@ static bool CommitTransfer(void *context) {return [(__bridge RBOPDSTransfer *)co
 @property(nonatomic,strong) RBOPDSTransfer *transfer;
 @property(nonatomic,strong) UILabel *messageLabel;
 @property(nonatomic,copy) void(^importCompletion)(NSString *);
-@property(nonatomic) BOOL appeared;
+@property(nonatomic,strong) RBStorytellerSession *storytellerSession;
 @end
 @implementation RBOPDSController
 - (instancetype)init {return [self initWithImportCompletion:nil];}
@@ -322,7 +341,10 @@ static bool CommitTransfer(void *context) {return [(__bridge RBOPDSTransfer *)co
 }
 - (void)viewDidAppear:(BOOL)animated {
     [super viewDidAppear:animated];
-    if(!self.appeared){self.appeared=YES;if(self.initialURL)[self loadCatalog:self.initialURL];}
+    if(self.storytellerSession&&!self.storytellerSession.isValid)[self clearStorytellerCatalog];
+    NSURL *pending=self.initialURL;self.initialURL=nil;
+    if(pending&&!self.transfer)[self loadCatalog:pending];
+    [self updateButton];
 }
 - (void)viewWillDisappear:(BOOL)animated {
     [super viewWillDisappear:animated];
@@ -330,9 +352,58 @@ static bool CommitTransfer(void *context) {return [(__bridge RBOPDSTransfer *)co
 }
 - (void)dealloc {[[NSNotificationCenter defaultCenter] removeObserver:self];[self.transfer cancel];}
 - (void)backgrounded:(NSNotification *)note {[self.transfer cancel];}
+- (void)clearStorytellerCatalog {
+    self.storytellerSession=nil;self.catalog=nil;self.initialURL=nil;self.title=@"Online Catalogs";
+    self.navigationItem.prompt=nil;self.messageLabel.text=@"Open an anonymous catalog or sign in to a Storyteller server.";
+    [self.tableView reloadData];[self updateButton];
+}
+- (void)signOutStoryteller {
+    if(self.transfer||!self.storytellerSession)return;
+    RBStorytellerSession *session=self.storytellerSession;[session invalidate];
+    RBOPDSController *root=nil;
+    for(UIViewController *controller in self.navigationController.viewControllers){
+        if(![controller isKindOfClass:[RBOPDSController class]])continue;
+        RBOPDSController *catalog=(RBOPDSController *)controller;
+        if(catalog.storytellerSession==session){
+            if(!root)root=catalog;
+            [catalog clearStorytellerCatalog];
+        }
+    }
+    if(root&&root!=self)[self.navigationController popToViewController:root animated:YES];
+}
 - (void)updateButton {
-    self.navigationItem.rightBarButtonItem=[[UIBarButtonItem alloc] initWithTitle:self.transfer?@"Stop":@"URL"
-        style:UIBarButtonItemStylePlain target:self action:self.transfer?@selector(stop):@selector(enterURL)];
+    if(self.transfer){
+        self.navigationItem.rightBarButtonItems=@[[[UIBarButtonItem alloc] initWithTitle:@"Stop" style:UIBarButtonItemStylePlain target:self action:@selector(stop)]];
+    }else if(self.storytellerSession){
+        self.navigationItem.rightBarButtonItems=@[[[UIBarButtonItem alloc] initWithTitle:@"Sign Out" style:UIBarButtonItemStylePlain target:self action:@selector(signOutStoryteller)]];
+    }else{
+        self.navigationItem.rightBarButtonItems=@[
+            [[UIBarButtonItem alloc] initWithTitle:@"URL" style:UIBarButtonItemStylePlain target:self action:@selector(enterURL)],
+            [[UIBarButtonItem alloc] initWithTitle:@"Storyteller" style:UIBarButtonItemStylePlain target:self action:@selector(enterStoryteller)]];
+    }
+}
+- (void)enterStoryteller {
+    if(self.transfer||self.storytellerSession||self.navigationController.viewControllers.count>=12)return;
+    UIAlertController *alert=[UIAlertController alertControllerWithTitle:@"Storyteller Sign In" message:@"Enter the server's HTTPS origin. A browser approval is required; Minstrel never asks for your password." preferredStyle:UIAlertControllerStyleAlert];
+    [alert addTextFieldWithConfigurationHandler:^(UITextField *field){
+        field.placeholder=@"https://storyteller.example";field.keyboardType=UIKeyboardTypeURL;
+        field.autocapitalizationType=UITextAutocapitalizationTypeNone;field.autocorrectionType=UITextAutocorrectionTypeNo;
+    }];
+    UITextField *field=alert.textFields.firstObject;__weak RBOPDSController *weakSelf=self;
+    [alert addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:nil]];
+    [alert addAction:[UIAlertAction actionWithTitle:@"Continue" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action){
+        RBOPDSController *owner=weakSelf;if(!owner||owner.transfer||owner.storytellerSession)return;
+        NSURL *origin=RBStorytellerOrigin([field.text stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]]);
+        if(!origin){[owner showMessage:@"Enter an HTTPS origin without a path, query, username or password." title:@"Storyteller address"];return;}
+        RBStorytellerLoginController *login=[[RBStorytellerLoginController alloc] initWithOrigin:origin completion:^(RBStorytellerSession *session){
+            RBOPDSController *catalog=weakSelf;
+            if(!catalog||![catalog.navigationController.viewControllers containsObject:catalog]){[session invalidate];return;}
+            catalog.storytellerSession=session;catalog.catalog=nil;catalog.initialURL=[NSURL URLWithString:@"/opds/v2" relativeToURL:session.origin].absoluteURL;
+            [catalog.navigationController popToViewController:catalog animated:YES];
+        }];
+        [owner.navigationController pushViewController:login animated:YES];
+    }]];
+    [self presentViewController:alert animated:YES completion:nil];
 }
 - (void)stop {
     if(!self.transfer)return;
@@ -341,8 +412,8 @@ static bool CommitTransfer(void *context) {return [(__bridge RBOPDSTransfer *)co
     [self.transfer cancel];
 }
 - (void)enterURL {
-    if(self.transfer)return;
-    UIAlertController *alert=[UIAlertController alertControllerWithTitle:@"Open OPDS Catalog" message:@"Enter an HTTP or HTTPS catalog address. Account sign-in and DRM downloads are not supported." preferredStyle:UIAlertControllerStyleAlert];
+    if(self.transfer||self.storytellerSession)return;
+    UIAlertController *alert=[UIAlertController alertControllerWithTitle:@"Open OPDS Catalog" message:@"Enter an anonymous HTTP or HTTPS catalog address. Storyteller sign-in is a separate action; DRM downloads are not supported." preferredStyle:UIAlertControllerStyleAlert];
     [alert addTextFieldWithConfigurationHandler:^(UITextField *field){
         field.placeholder=@"https://example.org/catalog";field.keyboardType=UIKeyboardTypeURL;
         field.autocapitalizationType=UITextAutocapitalizationTypeNone;field.autocorrectionType=UITextAutocorrectionTypeNo;
@@ -367,7 +438,11 @@ static bool CommitTransfer(void *context) {return [(__bridge RBOPDSTransfer *)co
 }
 - (void)beginURL:(NSURL *)url kind:(RBOPDSKind)kind title:(NSString *)title {
     if(self.transfer)return;
+    if(self.storytellerSession&&![self.storytellerSession authorizationForURL:url]){
+        [self showMessage:@"Sign-in credentials cannot be sent outside the selected HTTPS server. Sign out to browse another catalog anonymously." title:@"Storyteller origin"];return;
+    }
     RBOPDSTransfer *transfer=[RBOPDSTransfer new];transfer.URL=url;transfer.kind=kind;transfer.title=title;
+    transfer.storytellerSession=self.storytellerSession;
     transfer.directory=[NSSearchPathForDirectoriesInDomains(NSDocumentDirectory,NSUserDomainMask,YES) firstObject];
     __weak RBOPDSController *weakSelf=self;__weak RBOPDSTransfer *weakTransfer=transfer;
     transfer.progress=^(uint64_t bytes,int64_t expected){
@@ -381,7 +456,9 @@ static bool CommitTransfer(void *context) {return [(__bridge RBOPDSTransfer *)co
     transfer.completion=^(NSDictionary *result,NSError *error){
         RBOPDSController *owner=weakSelf;
         if(!owner||owner.transfer!=weakTransfer)return;
-        owner.transfer=nil;[owner updateButton];[owner.tableView reloadData];
+        owner.transfer=nil;
+        if(owner.storytellerSession&&!owner.storytellerSession.isValid)[owner clearStorytellerCatalog];
+        [owner updateButton];[owner.tableView reloadData];
         if(error){[owner showMessage:error.localizedDescription title:@"Transfer stopped"];return;}
         if(kind==RBOPDSCatalog){
             owner.catalog=result;owner.title=result[@"title"];
@@ -394,7 +471,8 @@ static bool CommitTransfer(void *context) {return [(__bridge RBOPDSTransfer *)co
             [owner showMessage:[NSString stringWithFormat:@"%@ is ready in %@.",path.lastPathComponent,kind==RBOPDSEPUB?@"Library":@"Audiobooks"] title:@"Download saved"];
         }
     };
-    self.messageLabel.text=kind==RBOPDSCatalog?@"Catalog links open when selected. Downloads require confirmation.":@"Keep this screen open while downloading. Stop removes the unfinished file.";
+    NSString *message=kind==RBOPDSCatalog?@"Catalog links open when selected. Downloads require confirmation.":@"Keep this screen open while downloading. Stop removes the unfinished file.";
+    self.messageLabel.text=self.storytellerSession?[NSString stringWithFormat:@"Storyteller: %@ at %@.\n%@",self.storytellerSession.username,self.storytellerSession.origin.host,message]:message;
     self.transfer=transfer;self.navigationItem.prompt=kind==RBOPDSCatalog?@"Loading catalog…":@"Starting download…";
     [self updateButton];[self.tableView reloadData];[transfer start];
 }
@@ -406,7 +484,7 @@ static bool CommitTransfer(void *context) {return [(__bridge RBOPDSTransfer *)co
     UITableViewCell *cell=[tableView dequeueReusableCellWithIdentifier:@"opds"];
     if(!cell)cell=[[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:@"opds"];
     cell.textLabel.numberOfLines=2;cell.detailTextLabel.numberOfLines=1;
-    if(!self.catalog){cell.textLabel.text=@"Enter catalog URL";cell.detailTextLabel.text=@"Browse an OPDS 1.2 or OPDS 2.0 catalog";cell.accessoryType=UITableViewCellAccessoryDisclosureIndicator;}
+    if(!self.catalog){cell.textLabel.text=self.storytellerSession?@"Open signed-in Storyteller catalog":@"Enter catalog URL";cell.detailTextLabel.text=self.storytellerSession?@"Retry this account's catalog":@"Browse an OPDS 1.2 or OPDS 2.0 catalog";cell.accessoryType=UITableViewCellAccessoryDisclosureIndicator;}
     else{
         NSDictionary *row=self.catalog[@"rows"][indexPath.row];RBOPDSKind kind=[row[@"kind"] unsignedIntegerValue];
         cell.textLabel.text=row[@"title"];
@@ -419,11 +497,17 @@ static bool CommitTransfer(void *context) {return [(__bridge RBOPDSTransfer *)co
 - (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
     [tableView deselectRowAtIndexPath:indexPath animated:YES];
     if(self.transfer)return;
-    if(!self.catalog){[self enterURL];return;}
+    if(!self.catalog){
+        if(self.storytellerSession)[self loadCatalog:[NSURL URLWithString:@"/opds/v2" relativeToURL:self.storytellerSession.origin].absoluteURL];
+        else [self enterURL];return;
+    }
     NSDictionary *row=self.catalog[@"rows"][indexPath.row];RBOPDSKind kind=[row[@"kind"] unsignedIntegerValue];
+    if(self.storytellerSession&&![self.storytellerSession authorizationForURL:row[@"URL"]]){
+        [self showMessage:@"This link points outside the selected HTTPS server and was not opened." title:@"Storyteller origin"];return;
+    }
     if(kind==RBOPDSCatalog){
         if(self.navigationController.viewControllers.count>=12){[self showMessage:@"Return to an earlier catalog before opening another level." title:@"Catalog depth limit"];return;}
-        RBOPDSController *next=[[RBOPDSController alloc] initWithImportCompletion:self.importCompletion];next.initialURL=row[@"URL"];
+        RBOPDSController *next=[[RBOPDSController alloc] initWithImportCompletion:self.importCompletion];next.initialURL=row[@"URL"];next.storytellerSession=self.storytellerSession;
         [self.navigationController pushViewController:next animated:YES];return;
     }
     NSString *message=[NSString stringWithFormat:@"Download this %@ from %@ to App Documents?",RBOPDSFormatName(kind),[row[@"URL"] host]];
@@ -460,6 +544,9 @@ static BOOL BeginOfflineFixtureWindow(void) {
     @synchronized(self){self.cancellationIntent=YES;}
     return [super claimPublication];
 }
+@end
+@interface RBStorytellerSession (OfflineFixture)
+- (instancetype)initWithOrigin:(NSURL *)origin token:(NSString *)token identity:(NSDictionary *)identity;
 @end
 // Invokes real delegate/admission/publication methods with local response
 // objects and private tiny files. It never creates or starts an NSURLSession.
@@ -526,6 +613,22 @@ static NSDictionary *TransferFixtureChecks(void) {
     NSURLRequest *downgrade=[NSURLRequest requestWithURL:[NSURL URLWithString:@"http://catalog.example/book.epub"]];
     [redirect URLSession:nil task:nil willPerformHTTPRedirection:nil newRequest:downgrade completionHandler:^(NSURLRequest *request){denied=request==nil;}];
     checks[@"opdsTransferRejectsHTTPSDowngrade"]=@(denied&&redirect.finished);
+    RBStorytellerSession *auth=[[RBStorytellerSession alloc] initWithOrigin:RBStorytellerOrigin(@"https://catalog.example") token:@"fixture-token" identity:@{@"id":@"fixture-account",@"username":@"Fixture"}];
+    RBOPDSTransfer *signedTransfer=transfer();signedTransfer.storytellerSession=auth;
+    NSURLRequest *signedRequest=[signedTransfer requestForURL:url];
+    checks[@"opdsStorytellerRequestHasScopedBearer"]=@(signedRequest&&[[signedRequest valueForHTTPHeaderField:@"Authorization"] isEqual:@"Bearer fixture-token"]&&!signedRequest.HTTPShouldHandleCookies&&![signedRequest valueForHTTPHeaderField:@"Cookie"]&&![signedTransfer requestForURL:[NSURL URLWithString:@"https://other.invalid/book.epub"]]&&![signedTransfer requestForURL:[NSURL URLWithString:@"https://catalog.example:444/book.epub"]]);
+    __block NSURLRequest *sameOriginRedirect=nil;
+    [signedTransfer URLSession:nil task:nil willPerformHTTPRedirection:nil newRequest:[NSURLRequest requestWithURL:[NSURL URLWithString:@"https://catalog.example/next.epub"]] completionHandler:^(NSURLRequest *request){sameOriginRedirect=request;}];
+    checks[@"opdsStorytellerSameOriginRedirectRebuildsBearer"]=@(sameOriginRedirect&&[[sameOriginRedirect valueForHTTPHeaderField:@"Authorization"] isEqual:@"Bearer fixture-token"]&&signedTransfer.redirects==1&&!signedTransfer.finished);
+    __block BOOL crossOriginDenied=NO;
+    [signedTransfer URLSession:nil task:nil willPerformHTTPRedirection:nil newRequest:[NSURLRequest requestWithURL:[NSURL URLWithString:@"https://other.invalid/next.epub"]] completionHandler:^(NSURLRequest *request){crossOriginDenied=request==nil;}];
+    checks[@"opdsStorytellerCrossOriginRedirectDenied"]=@(crossOriginDenied&&signedTransfer.finished&&auth.isValid);
+    RBOPDSTransfer *authRejected=transfer();authRejected.storytellerSession=auth;__block BOOL rejectedResponse=NO;
+    NSHTTPURLResponse *unauthorized=[[NSHTTPURLResponse alloc] initWithURL:url statusCode:401 HTTPVersion:@"HTTP/1.1" headerFields:@{}];
+    [authRejected URLSession:nil dataTask:nil didReceiveResponse:unauthorized completionHandler:^(NSURLSessionResponseDisposition disposition){rejectedResponse=disposition==NSURLSessionResponseCancel;}];
+    checks[@"opdsStoryteller401InvalidatesSharedSession"]=@(rejectedResponse&&authRejected.finished&&!auth.isValid&&![auth authorizationForURL:url]);
+    RBOPDSTransfer *anonymous=transfer();
+    checks[@"opdsAnonymousRequestNeverHasBearer"]=@([anonymous requestForURL:url]&& ![[anonymous requestForURL:url] valueForHTTPHeaderField:@"Authorization"]);
     // Original, tiny ZIP fixture: real archive CRC and EPUB container/package
     // admission are exercised before the normal completed-file publication path.
     NSData *epub=[[NSData alloc] initWithBase64EncodedString:@"UEsDBBQAAAAAAAAAIShvYassFAAAABQAAAAIAAAAbWltZXR5cGVhcHBsaWNhdGlvbi9lcHViK3ppcFBLAwQUAAAACAAAACEo0NOWG38AAAC5AAAAFgAAAE1FVEEtSU5GL2NvbnRhaW5lci54bWxNjUEOAiEMRa/CjoVB9oRh4U0qU5QMtM1QEr29xpjR3V+8/17MTAqVcDeP3mgsdu4UGEYdgaDjCJoDC9LKeXYkDR8sHDeb4s6spTYcv2nKbM0J6H2xF+bNC+QNbnhmKdZ0XCs4fQouFkRazaCVyTNeZbgvenqHrE/R/+n9kU0vUEsDBBQAAAAIAAAAISgpcXF/iwAAAM0AAAAQAAAAQm9vay9wYWNrYWdlLm9wZk3PwQqDMAwG4FfpLYcxI7sMRvVdgk1tmK1BA7q3X3Gy7ZaQn+8nXml40shuz1NZO0hm+kDctq2RoLGZlxFvbXvHWSP0PrNRICOsIxWJvFrvxTg7CR0MidR4AZcWjt+12ZPlCVzmIHS1l3IHpDrJQCZzweN8qf1QVfyxq0rhj165WvCPHtkzgecP/RtQSwMEFAAAAAgAAAAhKOd/52JYAAAAcAAAABIAAABCb29rL2NoYXB0ZXIueGh0bWyzySjJzVGoyM3JK7ZVzygpKbDS1y8vL9crN9bLL0rXN7S0tNSvAKlRt7PJSE1MsbMpySzJSbVzy6woKS1KtdGHcG30IZJJ+SmVdjYFCOkCoBREUB9kih0AUEsBAhQDFAAAAAAAAAAhKG9hqywUAAAAFAAAAAgAAAAAAAAAAAAAAKSBAAAAAG1pbWV0eXBlUEsBAhQDFAAAAAgAAAAhKNDTlht/AAAAuQAAABYAAAAAAAAAAAAAAKSBOgAAAE1FVEEtSU5GL2NvbnRhaW5lci54bWxQSwECFAMUAAAACAAAACEoKXFxf4sAAADNAAAAEAAAAAAAAAAAAAAApIHtAAAAQm9vay9wYWNrYWdlLm9wZlBLAQIUAxQAAAAIAAAAISjnf+diWAAAAHAAAAASAAAAAAAAAAAAAACkgaYBAABCb29rL2NoYXB0ZXIueGh0bWxQSwUGAAAAAAQABAD4AAAALgIAAAAA" options:0];
