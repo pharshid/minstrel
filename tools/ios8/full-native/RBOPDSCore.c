@@ -6,6 +6,9 @@
 #include <ctype.h>
 #include <errno.h>
 #include <unistd.h>
+#include <fcntl.h>
+#include <limits.h>
+#include <sys/stat.h>
 
 bool RBOPDSBytesFit(uint64_t used,uint64_t incoming,uint64_t maximum) {
     return used<=maximum&&incoming<=maximum-used;
@@ -101,8 +104,44 @@ bool RBOPDSDirectRelation(const char *relation) {
         !strcmp(relation,"http://opds-spec.org/acquisition")||
         !strcmp(relation,"http://opds-spec.org/acquisition/open-access"));
 }
+static int ParentDirectory(const char *path) {
+    if(!path||!*path){errno=EINVAL;return -1;}
+    size_t length=strlen(path),slash=0;bool found=false;
+    if(length>=PATH_MAX){errno=ENAMETOOLONG;return -1;}
+    char parent[PATH_MAX];
+    for(size_t i=0;i<length;i++)if(path[i]=='/'){slash=i;found=true;}
+    if(!found){parent[0]='.';parent[1]=0;}
+    else{size_t count=slash?slash:1;memcpy(parent,path,count);parent[count]=0;}
+    return open(parent,O_RDONLY|O_DIRECTORY|O_NOFOLLOW);
+}
+static int RollbackPublished(const char *destination,const struct stat *owned,int directory,int reason) {
+    struct stat status;
+    if(lstat(destination,&status)==0){
+        if(status.st_dev!=owned->st_dev||status.st_ino!=owned->st_ino)return EBUSY;
+        if(unlink(destination)!=0)return errno;
+        if(fsync(directory)!=0)return errno;
+    }else if(errno!=ENOENT)return errno;
+    return reason;
+}
+int RBOPDSPublishChecked(const char *temporary,const char *destination,RBOPDSPublishCommit commit,void *context) {
+    struct stat owned;
+    if(!temporary||!destination){return EINVAL;}
+    if(lstat(temporary,&owned)!=0)return errno;
+    if(!S_ISREG(owned.st_mode))return EINVAL;
+    int sourceDirectory=ParentDirectory(temporary);if(sourceDirectory<0)return errno;
+    int destinationDirectory=ParentDirectory(destination);
+    if(destinationDirectory<0){int result=errno;close(sourceDirectory);return result;}
+    int result=0;
+    if(link(temporary,destination)!=0)result=errno;
+    else{
+        if(fsync(destinationDirectory)!=0)result=errno;
+        else if(unlink(temporary)!=0)result=errno;
+        else if(fsync(sourceDirectory)!=0)result=errno;
+        else if(commit&&!commit(context))result=ECANCELED;
+        if(result)result=RollbackPublished(destination,&owned,destinationDirectory,result);
+    }
+    close(sourceDirectory);close(destinationDirectory);return result;
+}
 int RBOPDSPublish(const char *temporary,const char *destination) {
-    if(link(temporary,destination)!=0)return errno;
-    /* An interrupted cleanup can leave only a hidden completed temporary file. */
-    unlink(temporary);return 0;
+    return RBOPDSPublishChecked(temporary,destination,NULL,NULL);
 }

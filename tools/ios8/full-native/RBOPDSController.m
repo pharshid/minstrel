@@ -6,9 +6,21 @@
 #import <errno.h>
 #import <dirent.h>
 
-// Transfer state and this ownership set are confined to the main queue.
-static NSMutableSet *ActivePartials;
-static BOOL CleanedPartials;
+// Delegate callbacks, file work and ownership sets share one serial queue.
+// Cancellation/commit flags have a short lock; that lock never covers file I/O.
+static NSMutableSet *ActivePartials,*ActiveTransfers;
+static BOOL CleanedPartials,OfflineFixtureWindow;
+static NSOperationQueue *TransferQueue(void) {
+    static NSOperationQueue *queue;static dispatch_once_t once;
+    dispatch_once(&once,^{queue=[NSOperationQueue new];queue.maxConcurrentOperationCount=1;queue.name=@"Minstrel.OPDSTransfer";});
+    return queue;
+}
+static BOOL OnTransferQueue(void) {
+    return [NSOperationQueue currentQueue]==TransferQueue()||([NSThread isMainThread]&&OfflineFixtureWindow);
+}
+static void OnMain(void (^work)(void)) {
+    if([NSThread isMainThread])work();else dispatch_async(dispatch_get_main_queue(),work);
+}
 static void RemoveOrphanedPartials(NSString *folder) {
     if(CleanedPartials)return;CleanedPartials=YES;
     DIR *directory=opendir(folder.fileSystemRepresentation);if(!directory)return;
@@ -44,19 +56,22 @@ static NSString *SafeFilename(NSString *title) {
 @property(nonatomic) RBOPDSKind kind;
 @property(nonatomic,copy) NSString *directory,*title,*temporary;
 @property(nonatomic,strong) NSMutableData *feed;
-@property(nonatomic,strong) NSURLSession *session;
-@property(nonatomic,strong) NSURLSessionDataTask *task;
+@property(atomic,strong) NSURLSession *session;
+@property(atomic,strong) NSURLSessionDataTask *task;
 @property(nonatomic) int descriptor;
 @property(nonatomic) uint64_t bytes,nextDiskCheck;
 @property(nonatomic) int64_t expected;
 @property(nonatomic) double lastProgress;
 @property(nonatomic) NSUInteger redirects;
-@property(nonatomic) BOOL finished,receivedResponse;
+@property(nonatomic) BOOL finished,receivedResponse,started;
+@property(nonatomic) BOOL cancellationIntent,committed;
 @property(nonatomic,copy) void(^progress)(uint64_t,int64_t);
 @property(nonatomic,copy) void(^completion)(NSDictionary *,NSError *);
 - (void)start;
 - (void)cancel;
+- (BOOL)claimPublication;
 @end
+static bool CommitTransfer(void *context) {return [(__bridge RBOPDSTransfer *)context claimPublication];}
 @implementation RBOPDSTransfer
 - (instancetype)init {
     if((self=[super init])){_descriptor=-1;_expected=-1;_nextDiskCheck=8ULL*1024*1024;}
@@ -69,28 +84,69 @@ static NSString *SafeFilename(NSString *title) {
     [request setValue:@"identity" forHTTPHeaderField:@"Accept-Encoding"];
     return request;
 }
-- (void)start {
-    if(self.finished)return;
+- (BOOL)cancellationRequested {@synchronized(self){return _cancellationIntent;}}
+- (BOOL)terminalOrCancelled {@synchronized(self){return _finished||_cancellationIntent;}}
+- (BOOL)claimPublication {
+    @synchronized(self){if(_finished||_cancellationIntent)return NO;_committed=YES;return YES;}
+}
+- (BOOL)stopIfCancelled {
+    if(![self cancellationRequested])return NO;
+    [self finish:nil error:TransferError(@"Cancelled. No unfinished file was added.")];return YES;
+}
+- (void)notifyProgress:(uint64_t)bytes expected:(int64_t)expected {
+    void (^progress)(uint64_t,int64_t)=[self.progress copy];if(!progress)return;
+    __weak RBOPDSTransfer *weakSelf=self;
+    OnMain(^{RBOPDSTransfer *item=weakSelf;if(item&&![item terminalOrCancelled])progress(bytes,expected);});
+}
+- (void)start {[TransferQueue() addOperationWithBlock:^{[self startOnWork];}];}
+- (void)startOnWork {
+    if(self.finished||[self stopIfCancelled]||self.started)return;self.started=YES;
+    if(!ActiveTransfers)ActiveTransfers=[NSMutableSet set];[ActiveTransfers addObject:self];
     self.URL=RBOPDSURL(self.URL.absoluteString,nil);
     if(!self.URL){[self finish:nil error:TransferError(@"Enter a complete HTTP or HTTPS address without a username or password.")];return;}
     NSURLSessionConfiguration *configuration=[NSURLSessionConfiguration ephemeralSessionConfiguration];
     configuration.HTTPCookieStorage=nil;configuration.HTTPShouldSetCookies=NO;
     configuration.URLCredentialStorage=nil;configuration.URLCache=nil;
     configuration.timeoutIntervalForResource=60*60;
-    self.session=[NSURLSession sessionWithConfiguration:configuration delegate:self delegateQueue:[NSOperationQueue mainQueue]];
+    self.session=[NSURLSession sessionWithConfiguration:configuration delegate:self delegateQueue:TransferQueue()];
     self.task=[self.session dataTaskWithRequest:[self requestForURL:self.URL]];
+    if([self stopIfCancelled])return;
     [self.task resume];
 }
 - (void)finish:(NSDictionary *)result error:(NSError *)error {
-    if(self.finished)return;self.finished=YES;
+    @synchronized(self){
+        if(_finished)return;_finished=YES;
+        if(_cancellationIntent&&!_committed){
+            result=nil;
+            // Preserve a concrete write/publication error if cancellation races
+            // it. In particular, failed rollback must not be reported as clean.
+            if(!error)error=TransferError(@"Cancelled. No unfinished file was added.");
+        }
+    }
+    [self.task cancel];[self.session invalidateAndCancel];
     if(self.descriptor>=0){close(self.descriptor);self.descriptor=-1;}
-    if(self.temporary){unlink(self.temporary.fileSystemRepresentation);[ActivePartials removeObject:self.temporary];self.temporary=nil;}
-    [self.task cancel];[self.session invalidateAndCancel];self.task=nil;self.session=nil;
-    void(^completion)(NSDictionary *,NSError *)=self.completion;
+    if(self.temporary){
+        BOOL removed=unlink(self.temporary.fileSystemRepresentation)==0;
+        BOOL cleaned=removed||errno==ENOENT;
+        if(removed){
+            int directory=open(self.temporary.stringByDeletingLastPathComponent.fileSystemRepresentation,O_RDONLY|O_DIRECTORY|O_NOFOLLOW);
+            if(directory<0)cleaned=NO;else{cleaned=fsync(directory)==0;close(directory);}
+        }
+        if(!cleaned)error=TransferError(@"The transfer stopped, but temporary-file cleanup could not be confirmed. Reopen Minstrel to retry cleanup.");
+        [ActivePartials removeObject:self.temporary];self.temporary=nil;
+    }
+    self.task=nil;self.session=nil;
+    [ActiveTransfers removeObject:self];
+    void(^completion)(NSDictionary *,NSError *)=[self.completion copy];
     self.completion=nil;self.progress=nil;self.feed=nil;
-    if(completion)completion(result,error);
+    if(completion)OnMain(^{completion(result,error);});
 }
-- (void)cancel {[self finish:nil error:TransferError(@"Cancelled. No unfinished file was added.")];}
+- (void)cancel {
+    @synchronized(self){if(_finished||_committed||_cancellationIntent)return;_cancellationIntent=YES;}
+    [self.task cancel];[self.session invalidateAndCancel];
+    void (^cleanup)(void)=^{[self stopIfCancelled];};
+    if(OnTransferQueue())cleanup();else [TransferQueue() addOperationWithBlock:cleanup];
+}
 - (BOOL)spaceAvailable {
     NSDictionary *attributes=[[NSFileManager defaultManager] attributesOfFileSystemForPath:self.directory error:nil];
     if(!attributes)return YES; // Write errors still stop and remove the temporary file.
@@ -117,10 +173,10 @@ static NSString *SafeFilename(NSString *title) {
     willPerformHTTPRedirection:(NSHTTPURLResponse *)response newRequest:(NSURLRequest *)request
     completionHandler:(void (^)(NSURLRequest *))completionHandler {
     NSURL *url=RBOPDSURL(request.URL.absoluteString,nil);
-    BOOL allowed=!self.finished&&url&&RBOPDSRedirectAllowed(self.URL.absoluteString.UTF8String,url.absoluteString.UTF8String,(unsigned)self.redirects);
+    BOOL allowed=!self.finished&&![self cancellationRequested]&&url&&RBOPDSRedirectAllowed(self.URL.absoluteString.UTF8String,url.absoluteString.UTF8String,(unsigned)self.redirects);
     if(!allowed){
         completionHandler(nil);
-        if(!self.finished)[self finish:nil error:TransferError(@"The catalog redirected to an unsupported address, downgraded HTTPS, or exceeded five redirects.")];
+        if(!self.finished&&![self stopIfCancelled])[self finish:nil error:TransferError(@"The catalog redirected to an unsupported address, downgraded HTTPS, or exceeded five redirects.")];
         return;
     }
     self.redirects++;self.URL=url;
@@ -130,13 +186,15 @@ static NSString *SafeFilename(NSString *title) {
 - (void)URLSession:(NSURLSession *)session task:(NSURLSessionTask *)task
     didReceiveChallenge:(NSURLAuthenticationChallenge *)challenge
     completionHandler:(void (^)(NSURLSessionAuthChallengeDisposition,NSURLCredential *))completionHandler {
-    if([challenge.protectionSpace.authenticationMethod isEqual:NSURLAuthenticationMethodServerTrust])
+    if(self.finished||[self cancellationRequested])completionHandler(NSURLSessionAuthChallengeCancelAuthenticationChallenge,nil);
+    else if([challenge.protectionSpace.authenticationMethod isEqual:NSURLAuthenticationMethodServerTrust])
         completionHandler(NSURLSessionAuthChallengePerformDefaultHandling,nil);
     else completionHandler(NSURLSessionAuthChallengeCancelAuthenticationChallenge,nil);
 }
 - (void)URLSession:(NSURLSession *)session didReceiveChallenge:(NSURLAuthenticationChallenge *)challenge
     completionHandler:(void (^)(NSURLSessionAuthChallengeDisposition,NSURLCredential *))completionHandler {
-    if([challenge.protectionSpace.authenticationMethod isEqual:NSURLAuthenticationMethodServerTrust])
+    if(self.finished||[self cancellationRequested])completionHandler(NSURLSessionAuthChallengeCancelAuthenticationChallenge,nil);
+    else if([challenge.protectionSpace.authenticationMethod isEqual:NSURLAuthenticationMethodServerTrust])
         completionHandler(NSURLSessionAuthChallengePerformDefaultHandling,nil);
     else completionHandler(NSURLSessionAuthChallengeCancelAuthenticationChallenge,nil);
 }
@@ -145,7 +203,7 @@ static NSString *SafeFilename(NSString *title) {
     NSHTTPURLResponse *http=[response isKindOfClass:[NSHTTPURLResponse class]]?(NSHTTPURLResponse *)response:nil;
     NSURL *url=RBOPDSURL(response.URL.absoluteString,nil);
     NSString *failure=nil;
-    if(self.finished){completionHandler(NSURLSessionResponseCancel);return;}
+    if(self.finished||[self cancellationRequested]){completionHandler(NSURLSessionResponseCancel);[self stopIfCancelled];return;}
     if(!http||!url||self.receivedResponse)failure=@"The server did not return a supported HTTP response.";
     else if(http.statusCode!=200)
         failure=http.statusCode==401||http.statusCode==403?@"This catalog requires access or authentication that Minstrel does not support.":[NSString stringWithFormat:@"The server returned HTTP %ld.",(long)http.statusCode];
@@ -169,69 +227,72 @@ static NSString *SafeFilename(NSString *title) {
         else if(![self prepareTemporary])failure=@"Could not create a temporary download file.";
     }else if(!failure)self.feed=[NSMutableData data];
     if(failure){completionHandler(NSURLSessionResponseCancel);[self finish:nil error:TransferError(failure)];return;}
+    if([self cancellationRequested]){completionHandler(NSURLSessionResponseCancel);[self stopIfCancelled];return;}
     self.receivedResponse=YES;self.URL=url;
     completionHandler(NSURLSessionResponseAllow);
 }
 - (void)URLSession:(NSURLSession *)session dataTask:(NSURLSessionDataTask *)task didReceiveData:(NSData *)data {
-    if(self.finished)return;
+    if(self.finished||[self stopIfCancelled])return;
     uint64_t limit=self.kind==RBOPDSCatalog?RBOPDSFeedLimit:RBOPDSDownloadLimit;
     if(!self.receivedResponse||!RBOPDSBytesFit(self.bytes,data.length,limit)){
         [self finish:nil error:TransferError(self.kind==RBOPDSCatalog?@"Catalog exceeded the 256 KiB limit.":@"Download exceeded the 2 GiB limit.")];return;
     }
-    if(self.kind==RBOPDSCatalog)[self.feed appendData:data];
+    if(self.kind==RBOPDSCatalog){[self.feed appendData:data];self.bytes+=data.length;}
     else{
         const unsigned char *cursor=data.bytes;NSUInteger remaining=data.length;
         while(remaining){
-            ssize_t count=write(self.descriptor,cursor,remaining);
+            if([self stopIfCancelled])return;
+            ssize_t count=write(self.descriptor,cursor,MIN(remaining,(NSUInteger)(64*1024)));
             if(count<0&&errno==EINTR)continue;
             if(count<=0){[self finish:nil error:TransferError(@"Could not write the download. Check free storage.")];return;}
-            cursor+=count;remaining-=(NSUInteger)count;
+            cursor+=count;remaining-=(NSUInteger)count;self.bytes+=(uint64_t)count;
+            if(self.bytes>=self.nextDiskCheck){
+                self.nextDiskCheck=self.bytes+8ULL*1024*1024;
+                if(![self spaceAvailable]){[self finish:nil error:TransferError(@"Free storage became too low. The unfinished download was removed.")];return;}
+            }
         }
     }
-    self.bytes+=data.length;
-    if(self.kind!=RBOPDSCatalog&&self.bytes>=self.nextDiskCheck){
-        self.nextDiskCheck=self.bytes+8ULL*1024*1024;
-        if(![self spaceAvailable]){[self finish:nil error:TransferError(@"Free storage became too low. The unfinished download was removed.")];return;}
-    }
     double now=[NSDate timeIntervalSinceReferenceDate];
-    if(self.progress&&now-self.lastProgress>=0.15){self.lastProgress=now;self.progress(self.bytes,self.expected);}
+    if(self.progress&&now-self.lastProgress>=0.15){self.lastProgress=now;[self notifyProgress:self.bytes expected:self.expected];}
 }
 - (void)publishDownload {
     NSString *base=SafeFilename(self.title?:@"Publication"),*extension=RBOPDSFileExtension(self.kind);
     for(NSUInteger i=0;i<1000;i++){
+        if([self stopIfCancelled])return;
         NSString *name=i?[NSString stringWithFormat:@"%@ (%lu).%@",base,(unsigned long)i+1,extension]:[base stringByAppendingPathExtension:extension];
         NSString *destination=[self.directory stringByAppendingPathComponent:name];
-        int result=RBOPDSPublish(self.temporary.fileSystemRepresentation,destination.fileSystemRepresentation);
+        int result=RBOPDSPublishChecked(self.temporary.fileSystemRepresentation,destination.fileSystemRepresentation,CommitTransfer,(__bridge void *)self);
         if(!result){
             [ActivePartials removeObject:self.temporary];self.temporary=nil;
             [self finish:@{@"path":destination,@"kind":@(self.kind)} error:nil];return;
         }
+        // ECANCELED means the helper completed rollback. Any other failure
+        // must remain visible even if cancellation raced the filesystem error.
+        if(result==ECANCELED||result==EEXIST){if([self stopIfCancelled])return;}
         if(result!=EEXIST)break;
     }
-    [self finish:nil error:TransferError(@"Could not publish the completed file. Existing books were kept.")];
+    [self finish:nil error:TransferError(@"Could not confirm a durable save of the completed file. Check storage and retry. Existing books were kept.")];
 }
 - (void)URLSession:(NSURLSession *)session task:(NSURLSessionTask *)task didCompleteWithError:(NSError *)error {
-    if(self.finished)return;
+    if(self.finished||[self stopIfCancelled])return;
     if(error){[self finish:nil error:TransferError(@"The transfer failed. Check the connection and the catalog address. No unfinished file was added.")];return;}
     if(!self.receivedResponse||!self.bytes){[self finish:nil error:TransferError(@"The server returned an empty file.")];return;}
     if(self.expected>=0&&self.bytes!=(uint64_t)self.expected){[self finish:nil error:TransferError(@"The transfer ended before the complete file arrived.")];return;}
     if(self.descriptor>=0){
         int result=fsync(self.descriptor);int closed=close(self.descriptor);self.descriptor=-1;
+        if([self stopIfCancelled])return;
         if(result||closed){[self finish:nil error:TransferError(@"Could not finish saving the download.")];return;}
     }
-    NSData *feed=[self.feed copy];NSString *path=[self.temporary copy];NSURL *url=self.URL;RBOPDSKind kind=self.kind;
-    if(self.progress)self.progress(self.bytes,-2);
-    dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT,0),^{@autoreleasepool{
-        NSError *failure=nil;NSDictionary *catalog=nil;
-        if(kind==RBOPDSCatalog)catalog=RBOPDSParseCatalog(feed,url,&failure);
-        else RBOPDSValidateDownload(path,kind,&failure);
-        dispatch_async(dispatch_get_main_queue(),^{
-            if(self.finished)return;
-            if(failure)[self finish:nil error:failure];
-            else if(kind==RBOPDSCatalog)[self finish:catalog error:nil];
-            else [self publishDownload];
-        });
-    }});
+    [self notifyProgress:self.bytes expected:-2];
+    @autoreleasepool {
+        NSError *failure=nil;NSDictionary *catalog=nil;BOOL valid=NO;
+        if(self.kind==RBOPDSCatalog){catalog=RBOPDSParseCatalog(self.feed,self.URL,&failure);valid=catalog!=nil;}
+        else valid=RBOPDSValidateDownload(self.temporary,self.kind,&failure);
+        if([self stopIfCancelled])return;
+        if(!valid)[self finish:nil error:failure?:TransferError(@"The completed file could not be validated.")];
+        else if(self.kind==RBOPDSCatalog)[self finish:catalog error:nil];
+        else [self publishDownload];
+    }
 }
 @end
 
@@ -273,7 +334,12 @@ static NSString *SafeFilename(NSString *title) {
     self.navigationItem.rightBarButtonItem=[[UIBarButtonItem alloc] initWithTitle:self.transfer?@"Stop":@"URL"
         style:UIBarButtonItemStylePlain target:self action:self.transfer?@selector(stop):@selector(enterURL)];
 }
-- (void)stop {[self.transfer cancel];}
+- (void)stop {
+    if(!self.transfer)return;
+    self.navigationItem.prompt=@"Stopping transfer…";
+    self.messageLabel.text=@"Cancellation was requested. Waiting for the current file operation and cleanup to finish.";
+    [self.transfer cancel];
+}
 - (void)enterURL {
     if(self.transfer)return;
     UIAlertController *alert=[UIAlertController alertControllerWithTitle:@"Open OPDS Catalog" message:@"Enter an HTTP or HTTPS catalog address. Account sign-in and DRM downloads are not supported." preferredStyle:UIAlertControllerStyleAlert];
@@ -368,9 +434,36 @@ static NSString *SafeFilename(NSString *title) {
 }
 @end
 
-// Explicit fixture-only entry point: invokes delegate methods with local response
-// objects and tiny temporary files. It never creates or starts an NSURLSession.
-NSDictionary *RBOPDSTransferNativeValidation(void) {
+// The synchronous fixture takes an exclusive, bounded test window without
+// pumping the main run loop. No real transfer or delegate operation can overlap
+// the small direct calls below; production always uses TransferQueue().
+static BOOL BeginOfflineFixtureWindow(void) {
+    if(![NSThread isMainThread]||OfflineFixtureWindow)return NO;
+    NSCondition *gate=[NSCondition new];__block NSUInteger state=0;__block BOOL granted=NO;
+    [gate lock];
+    [TransferQueue() addOperationWithBlock:^{
+        [gate lock];
+        if(state==0){
+            if(!ActiveTransfers.count&&!ActivePartials.count){OfflineFixtureWindow=YES;[TransferQueue() setSuspended:YES];granted=YES;}
+            state=1;[gate signal];
+        }
+        [gate unlock];
+    }];
+    NSDate *deadline=[NSDate dateWithTimeIntervalSinceNow:5];
+    while(state==0&&[gate waitUntilDate:deadline]){}
+    if(state==0)state=2; // A late worker must not suspend the queue after timeout.
+    BOOL result=granted;[gate unlock];return result;
+}
+@interface RBOPDSCancelledPublication : RBOPDSTransfer @end
+@implementation RBOPDSCancelledPublication
+- (BOOL)claimPublication {
+    @synchronized(self){self.cancellationIntent=YES;}
+    return [super claimPublication];
+}
+@end
+// Invokes real delegate/admission/publication methods with local response
+// objects and private tiny files. It never creates or starts an NSURLSession.
+static NSDictionary *TransferFixtureChecks(void) {
     if(![NSThread isMainThread]||ActivePartials.count)
         return @{@"opdsTransferFixtureHasExclusiveMainQueue":@NO};
     NSString *directory=[NSTemporaryDirectory() stringByAppendingPathComponent:[@"opds-fixture-" stringByAppendingString:[NSUUID UUID].UUIDString]];
@@ -423,14 +516,60 @@ NSDictionary *RBOPDSTransferNativeValidation(void) {
     RBOPDSTransfer *boundary=transfer();
     [boundary URLSession:nil dataTask:nil didReceiveResponse:response(nil) completionHandler:^(NSURLSessionResponseDisposition disposition){}];
     NSString *boundaryPath=[boundary.temporary copy];boundary.bytes=RBOPDSDownloadLimit-1;
-    [boundary URLSession:nil dataTask:nil didReceiveData:tiny];
-    checks[@"opdsStreamLimitUses64BitCounter"]=@(boundaryPath&&boundary.finished&&![files fileExistsAtPath:boundaryPath]);
+    NSData *one=[tiny subdataWithRange:NSMakeRange(0,1)];
+    [boundary URLSession:nil dataTask:nil didReceiveData:one];
+    checks[@"opdsExactTwoGiBBoundaryAccepted"]=@(boundaryPath&&!boundary.finished&&boundary.bytes==RBOPDSDownloadLimit&&[files fileExistsAtPath:boundaryPath]);
+    [boundary URLSession:nil dataTask:nil didReceiveData:one];
+    checks[@"opdsStreamLimitUses64BitCounter"]=@(boundaryPath&&boundary.finished&&boundary.bytes==RBOPDSDownloadLimit&&![files fileExistsAtPath:boundaryPath]);
 
     RBOPDSTransfer *redirect=transfer();__block BOOL denied=NO;
     NSURLRequest *downgrade=[NSURLRequest requestWithURL:[NSURL URLWithString:@"http://catalog.example/book.epub"]];
     [redirect URLSession:nil task:nil willPerformHTTPRedirection:nil newRequest:downgrade completionHandler:^(NSURLRequest *request){denied=request==nil;}];
     checks[@"opdsTransferRejectsHTTPSDowngrade"]=@(denied&&redirect.finished);
-    [cancelled cancel];[oversized cancel];[shortFile cancel];[boundary cancel];[redirect cancel];
+    // Original, tiny ZIP fixture: real archive CRC and EPUB container/package
+    // admission are exercised before the normal completed-file publication path.
+    NSData *epub=[[NSData alloc] initWithBase64EncodedString:@"UEsDBBQAAAAAAAAAIShvYassFAAAABQAAAAIAAAAbWltZXR5cGVhcHBsaWNhdGlvbi9lcHViK3ppcFBLAwQUAAAACAAAACEo0NOWG38AAAC5AAAAFgAAAE1FVEEtSU5GL2NvbnRhaW5lci54bWxNjUEOAiEMRa/CjoVB9oRh4U0qU5QMtM1QEr29xpjR3V+8/17MTAqVcDeP3mgsdu4UGEYdgaDjCJoDC9LKeXYkDR8sHDeb4s6spTYcv2nKbM0J6H2xF+bNC+QNbnhmKdZ0XCs4fQouFkRazaCVyTNeZbgvenqHrE/R/+n9kU0vUEsDBBQAAAAIAAAAISgpcXF/iwAAAM0AAAAQAAAAQm9vay9wYWNrYWdlLm9wZk3PwQqDMAwG4FfpLYcxI7sMRvVdgk1tmK1BA7q3X3Gy7ZaQn+8nXml40shuz1NZO0hm+kDctq2RoLGZlxFvbXvHWSP0PrNRICOsIxWJvFrvxTg7CR0MidR4AZcWjt+12ZPlCVzmIHS1l3IHpDrJQCZzweN8qf1QVfyxq0rhj165WvCPHtkzgecP/RtQSwMEFAAAAAgAAAAhKOd/52JYAAAAcAAAABIAAABCb29rL2NoYXB0ZXIueGh0bWyzySjJzVGoyM3JK7ZVzygpKbDS1y8vL9crN9bLL0rXN7S0tNSvAKlRt7PJSE1MsbMpySzJSbVzy6woKS1KtdGHcG30IZJJ+SmVdjYFCOkCoBREUB9kih0AUEsBAhQDFAAAAAAAAAAhKG9hqywUAAAAFAAAAAgAAAAAAAAAAAAAAKSBAAAAAG1pbWV0eXBlUEsBAhQDFAAAAAgAAAAhKNDTlht/AAAAuQAAABYAAAAAAAAAAAAAAKSBOgAAAE1FVEEtSU5GL2NvbnRhaW5lci54bWxQSwECFAMUAAAACAAAACEoKXFxf4sAAADNAAAAEAAAAAAAAAAAAAAApIHtAAAAQm9vay9wYWNrYWdlLm9wZlBLAQIUAxQAAAAIAAAAISjnf+diWAAAAHAAAAASAAAAAAAAAAAAAACkgaYBAABCb29rL2NoYXB0ZXIueGh0bWxQSwUGAAAAAAQABAD4AAAALgIAAAAA" options:0];
+    RBOPDSTransfer *successful=transfer();__block NSString *savedPath=nil;__block NSUInteger savedCallbacks=0;__block BOOL mainCallback=NO;
+    successful.completion=^(NSDictionary *result,NSError *error){savedCallbacks++;savedPath=error?nil:result[@"path"];mainCallback=[NSThread isMainThread];};
+    [successful URLSession:nil dataTask:nil didReceiveResponse:response([NSString stringWithFormat:@"%lu",(unsigned long)epub.length]) completionHandler:^(NSURLSessionResponseDisposition disposition){}];
+    [successful URLSession:nil dataTask:nil didReceiveData:epub];
+    [successful URLSession:nil task:nil didCompleteWithError:nil];
+    checks[@"opdsValidatedEPUBPublicationCompletesOnce"]=@(successful.finished&&successful.committed&&savedCallbacks==1&&mainCallback&&successful.descriptor<0&&!successful.temporary&&savedPath&&[[NSData dataWithContentsOfFile:savedPath] isEqual:epub]);
+    [successful cancel];[successful URLSession:nil task:nil didCompleteWithError:nil];
+    checks[@"opdsCommittedFileSurvivesLateCancellation"]=@(savedCallbacks==1&&savedPath&&[[NSData dataWithContentsOfFile:savedPath] isEqual:epub]);
+
+    RBOPDSTransfer *collision=transfer();__block NSString *secondPath=nil;
+    collision.completion=^(NSDictionary *result,NSError *error){secondPath=error?nil:result[@"path"];};
+    [collision URLSession:nil dataTask:nil didReceiveResponse:response([NSString stringWithFormat:@"%lu",(unsigned long)epub.length]) completionHandler:^(NSURLSessionResponseDisposition disposition){}];
+    [collision URLSession:nil dataTask:nil didReceiveData:epub];[collision URLSession:nil task:nil didCompleteWithError:nil];
+    checks[@"opdsPublicationPreservesExistingName"]=@(savedPath&&secondPath&&![secondPath isEqual:savedPath]&&[[NSData dataWithContentsOfFile:savedPath] isEqual:epub]&&[[NSData dataWithContentsOfFile:secondPath] isEqual:epub]);
+
+    RBOPDSCancelledPublication *atCommit=[RBOPDSCancelledPublication new];atCommit.kind=RBOPDSEPUB;atCommit.URL=url;atCommit.directory=directory;atCommit.title=@"Cancelled";
+    __block BOOL commitCancelled=NO;
+    atCommit.completion=^(NSDictionary *result,NSError *error){commitCancelled=!result&&error!=nil;};
+    [atCommit URLSession:nil dataTask:nil didReceiveResponse:response([NSString stringWithFormat:@"%lu",(unsigned long)epub.length]) completionHandler:^(NSURLSessionResponseDisposition disposition){}];
+    [atCommit URLSession:nil dataTask:nil didReceiveData:epub];[atCommit URLSession:nil task:nil didCompleteWithError:nil];
+    checks[@"opdsCancellationBeforeCommitRollsBackPublication"]=@(atCommit.finished&&!atCommit.committed&&commitCancelled&&savedPath&&![files fileExistsAtPath:[directory stringByAppendingPathComponent:@"Cancelled.epub"]]&&[[NSData dataWithContentsOfFile:savedPath] isEqual:epub]);
+
+    RBOPDSTransfer *delayed=transfer();
+    [delayed URLSession:nil dataTask:nil didReceiveResponse:response(@"4") completionHandler:^(NSURLSessionResponseDisposition disposition){}];
+    [delayed URLSession:nil dataTask:nil didReceiveData:tiny];NSString *delayedPath=[delayed.temporary copy];
+    NSCondition *cancelGate=[NSCondition new];__block BOOL requested=NO;[cancelGate lock];
+    dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT,0),^{[delayed cancel];[cancelGate lock];requested=YES;[cancelGate signal];[cancelGate unlock];});
+    NSDate *cancelDeadline=[NSDate dateWithTimeIntervalSinceNow:2];
+    while(!requested&&[cancelGate waitUntilDate:cancelDeadline]){}
+    BOOL immediate=requested&&[delayed cancellationRequested]&&!delayed.finished;[cancelGate unlock];
+    [delayed URLSession:nil task:nil didCompleteWithError:nil];
+    checks[@"opdsCancellationIntentDoesNotWaitForFileQueue"]=@(immediate&&delayed.finished&&delayedPath&&![files fileExistsAtPath:delayedPath]);
+
+    [cancelled cancel];[oversized cancel];[shortFile cancel];[boundary cancel];[redirect cancel];[successful cancel];[collision cancel];[atCommit cancel];[delayed cancel];
     ActivePartials=priorActive;CleanedPartials=priorCleaned;
     [files removeItemAtPath:directory error:nil];return checks;
+}
+NSDictionary *RBOPDSTransferNativeValidation(void) {
+    if(!BeginOfflineFixtureWindow())return @{@"opdsTransferFixtureHasExclusiveMainQueue":@NO};
+    NSMutableSet *priorActive=ActivePartials;BOOL priorCleaned=CleanedPartials;
+    @try {return TransferFixtureChecks();}
+    @catch(NSException *exception){return @{@"opdsTransferFixtureCompletedWithoutException":@NO};}
+    @finally {ActivePartials=priorActive;CleanedPartials=priorCleaned;OfflineFixtureWindow=NO;[TransferQueue() setSuspended:NO];}
 }

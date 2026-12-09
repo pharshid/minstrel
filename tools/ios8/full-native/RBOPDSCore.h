@@ -18,6 +18,13 @@ bool RBOPDSRedirectAllowed(const char *from,const char *to,unsigned followed);
 RBOPDSKind RBOPDSKindForType(const char *type);
 bool RBOPDSDirectRelation(const char *relation);
 /* Atomic visibility without replacing an existing destination; same filesystem.
-   Returns zero on success, otherwise errno. The caller has already fsynced temp. */
+   The caller has already fsynced temp. Both parent directories are synced before
+   success. The optional commit gate must atomically accept or reject completion;
+   rejection rolls back only the new destination and returns ECANCELED. On any
+   failure the temporary name may already be gone. Existing destinations survive.
+   Directory-sync errors fail closed; persistent filesystem errors can also make
+   rollback durability uncertain, and must be surfaced rather than called success. */
+typedef bool (*RBOPDSPublishCommit)(void *context);
+int RBOPDSPublishChecked(const char *temporary,const char *destination,RBOPDSPublishCommit commit,void *context);
 int RBOPDSPublish(const char *temporary,const char *destination);
 #endif

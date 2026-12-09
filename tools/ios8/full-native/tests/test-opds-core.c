@@ -7,6 +7,28 @@
 #include <fcntl.h>
 #include <unistd.h>
 #include <errno.h>
+#include <sys/stat.h>
+
+struct CommitState {const char *temporary,*destination;unsigned calls;bool accept;};
+static bool commit(void *context) {
+    struct CommitState *state=context;state->calls++;
+    /* The final gate follows directory publication/removal, with no second
+       copy or replacement of an existing name. */
+    assert(access(state->temporary,F_OK)!=0&&errno==ENOENT);
+    assert(access(state->destination,F_OK)==0);
+    return state->accept;
+}
+static void stored(const char *path,const char *text) {
+    int fd=open(path,O_WRONLY|O_CREAT|O_EXCL,0600);assert(fd>=0);
+    size_t length=strlen(text);assert(write(fd,text,length)==(ssize_t)length);
+    assert(fsync(fd)==0);assert(close(fd)==0);
+}
+static void contains(const char *path,const char *text) {
+    char data[32]={0};size_t length=strlen(text);assert(length<sizeof(data));
+    int fd=open(path,O_RDONLY);assert(fd>=0);
+    assert(read(fd,data,sizeof(data))==(ssize_t)length);assert(close(fd)==0);
+    assert(!strcmp(data,text));
+}
 
 static void url(const char *base,const char *ref,const char *expected) {
     xmlChar *actual=RBOPDSResolveURL(base,ref);
@@ -62,16 +84,32 @@ int main(void) {
     assert(!RBOPDSReadAtom(nested,strlen(nested),"https://catalog.example"));
     assert(!RBOPDSReadAtom(atom,RBOPDSFeedLimit+1,"https://catalog.example"));
     char directory[]="/tmp/minstrel-opds-core.XXXXXX";assert(mkdtemp(directory));
-    char temporary[128],destination[128];snprintf(temporary,sizeof(temporary),"%s/part",directory);
+    char partials[128],temporary[160],destination[128],other[128];
+    snprintf(partials,sizeof(partials),"%s/.partials",directory);assert(mkdir(partials,0700)==0);
+    snprintf(temporary,sizeof(temporary),"%s/part",partials);
     snprintf(destination,sizeof(destination),"%s/book.epub",directory);
-    int fd=open(temporary,O_WRONLY|O_CREAT|O_EXCL,0600);assert(fd>=0);
-    assert(write(fd,"complete",8)==8);assert(fsync(fd)==0);close(fd);
+    snprintf(other,sizeof(other),"%s/another.epub",directory);
+    stored(temporary,"complete");
     assert(RBOPDSPublish(temporary,destination)==0&&access(temporary,F_OK)!=0);
-    fd=open(temporary,O_WRONLY|O_CREAT|O_EXCL,0600);assert(fd>=0);
-    assert(write(fd,"replacement",11)==11);close(fd);
-    assert(RBOPDSPublish(temporary,destination)==EEXIST);
-    fd=open(destination,O_RDONLY);char data[9]={0};assert(read(fd,data,8)==8);close(fd);
-    assert(!strcmp(data,"complete"));unlink(temporary);unlink(destination);rmdir(directory);
-    puts("OPDS URL, feed bounds, format, redirects and atomic publication checks passed");
+    contains(destination,"complete");
+    stored(temporary,"replacement");
+    struct CommitState existing={temporary,destination,0,true};
+    assert(RBOPDSPublishChecked(temporary,destination,commit,&existing)==EEXIST);
+    assert(existing.calls==0);contains(destination,"complete");contains(temporary,"replacement");
+    struct CommitState cancelled={temporary,other,0,false};
+    assert(RBOPDSPublishChecked(temporary,other,commit,&cancelled)==ECANCELED);
+    assert(cancelled.calls==1&&access(other,F_OK)!=0&&access(temporary,F_OK)!=0);
+    contains(destination,"complete");
+    stored(temporary,"accepted");
+    struct CommitState accepted={temporary,other,0,true};
+    assert(RBOPDSPublishChecked(temporary,other,commit,&accepted)==0);
+    assert(accepted.calls==1&&access(temporary,F_OK)!=0);contains(other,"accepted");
+    char missing[160];snprintf(missing,sizeof(missing),"%s/missing/book.epub",directory);
+    stored(temporary,"retry");struct CommitState absent={temporary,missing,0,true};
+    assert(RBOPDSPublishChecked(temporary,missing,commit,&absent)==ENOENT);
+    assert(absent.calls==0);contains(temporary,"retry");contains(destination,"complete");
+    assert(unlink(temporary)==0&&unlink(destination)==0&&unlink(other)==0);
+    assert(rmdir(partials)==0&&rmdir(directory)==0);
+    puts("OPDS URL, feed bounds, format, redirects, durable publication and cancellation checks passed");
     return 0;
 }
