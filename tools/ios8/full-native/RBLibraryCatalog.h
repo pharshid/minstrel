@@ -14,3 +14,4 @@
 NSDictionary *RBCatalogListeningSummary(NSDictionary *position,NSArray *chapters,NSDictionary *cues);
 NSArray *RBCatalogRows(NSArray *records,NSDictionary *activities,NSString *selectedPath);
 NSArray *RBCatalogFilterAndSort(NSArray *rows,NSString *sort,NSString *query);
+NSArray *RBCatalogSearch(NSArray *rows,NSString *sort,NSString *query,NSString *field);

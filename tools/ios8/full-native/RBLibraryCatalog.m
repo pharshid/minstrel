@@ -1,4 +1,5 @@
 #import "RBLibraryCatalog.h"
+#import "RBCatalogFields.h"
 #import "RBLocalLibrary.h"
 #import "RBArchiveService.h"
 #import "RBNativeImage.h"
@@ -59,10 +60,21 @@ static NSData *RBRead(RBArchiveService *archive,NSString *path,NSString *name,NS
     if(data){stats[@"memberReads"]=@([stats[@"memberReads"] unsignedIntegerValue]+1);stats[@"bytesRead"]=@([stats[@"bytesRead"] unsignedLongLongValue]+data.length);}
     return data;
 }
+static void RBAddField(void *context,const char *field,const xmlChar *raw){
+    NSMutableDictionary *record=(__bridge NSMutableDictionary *)context;
+    NSString *key=[NSString stringWithUTF8String:field];
+    NSMutableArray *values=record[key];
+    if(values.count>=32||xmlStrlen(raw)>1024)return;
+    NSString *value=[RBString(raw) stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+    if(!value.length)return;
+    for(NSString *existing in values)if([existing caseInsensitiveCompare:value]==NSOrderedSame)return;
+    if(!values){values=[NSMutableArray array];record[key]=values;}
+    [values addObject:value];
+}
 static NSDictionary *RBScanBook(NSDictionary *inventory,NSMutableDictionary *stats){
     NSString *path=inventory[@"path"];
     NSMutableDictionary *r=[inventory mutableCopy];
-    r[@"author"]=@"";r[@"sections"]=@[];r[@"timedSections"]=@[];r[@"metadataOK"]=@NO;r[@"coverStatus"]=@"No cover";
+    r[@"fieldsVersion"]=@1;r[@"author"]=@"";r[@"sections"]=@[];r[@"timedSections"]=@[];r[@"metadataOK"]=@NO;r[@"coverStatus"]=@"No cover";
     RBArchiveService *archive=[RBArchiveService new];
     NSData *container=RBRead(archive,path,@"META-INF/container.xml",256*1024,stats);
     xmlDocPtr doc=RBMetadataXML(container);if(!doc)return r;
@@ -75,6 +87,7 @@ static NSDictionary *RBScanBook(NSDictionary *inventory,NSMutableDictionary *sta
     root=xmlDocGetRootElement(doc);
     xmlNodePtr metadata=RBChild(root,"metadata"),manifest=RBChild(root,"manifest"),spine=RBChild(root,"spine");
     if(!RBIs(root,"package")||!metadata||!manifest||!spine){xmlFreeDoc(doc);return r;}
+    RBCatalogReadFields(metadata,RBAddField,(__bridge void *)r);
     NSString *title=nil,*coverID=nil,*coverMember=nil,*guideCover=nil,*version=RBProp(root,"version");
     NSMutableArray *authors=[NSMutableArray array];
     for(xmlNodePtr n=metadata->children;n;n=n->next){
@@ -183,7 +196,7 @@ static NSDictionary *RBLookup(sqlite3 *db,const char *sql,NSString *path,NSStrin
             [seen addObject:path];
             if(![identity isEqual:RBPublicationFileIdentity(path)])continue;
             NSDictionary *r=RBLookup(_db,"SELECT data FROM metadata WHERE path=? AND identity=?",path,identity);
-            if(r&&[r[@"identity"] isEqual:identity]&&[r[@"path"] isEqual:path]){
+            if([r[@"fieldsVersion"] isEqual:@1]&&[r[@"identity"] isEqual:identity]&&[r[@"path"] isEqual:path]){
                 stats[@"cacheHits"]=@([stats[@"cacheHits"] unsignedIntegerValue]+1);
             }else{
                 stats[@"metadataScans"]=@([stats[@"metadataScans"] unsignedIntegerValue]+1);
@@ -280,15 +293,30 @@ NSArray *RBCatalogRows(NSArray *records,NSDictionary *activities,NSString *selec
     return rows;
 }
 NSArray *RBCatalogFilterAndSort(NSArray *rows,NSString *sort,NSString *query){
+    return RBCatalogSearch(rows,sort,query,nil);
+}
+NSArray *RBCatalogSearch(NSArray *rows,NSString *sort,NSString *query,NSString *field){
+    query=[query stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+    NSArray *fields=@[@"tags",@"languages",@"series"];
+    BOOL scoped=[fields containsObject:field?:@""];
     NSMutableArray *filtered=[NSMutableArray array];
     for(NSDictionary *r in rows){
-        BOOL match=!query.length;
-        for(NSString *key in @[@"title",@"author",@"path"])if(!match&&[(r[key]?:@"") rangeOfString:query options:NSCaseInsensitiveSearch|NSDiacriticInsensitiveSearch].location!=NSNotFound)match=YES;
+        BOOL match=!query.length&&!scoped;
+        for(NSString *key in scoped?@[field]:fields){
+            for(NSString *value in r[key])if(!query.length||[value rangeOfString:query options:NSCaseInsensitiveSearch|NSDiacriticInsensitiveSearch].location!=NSNotFound){match=YES;break;}
+            if(match)break;
+        }
+        if(!scoped)for(NSString *key in @[@"title",@"author",@"path"])if(!match&&[(r[key]?:@"") rangeOfString:query options:NSCaseInsensitiveSearch|NSDiacriticInsensitiveSearch].location!=NSNotFound)match=YES;
         if(match)[filtered addObject:r];
     }
     [filtered sortUsingComparator:^NSComparisonResult(NSDictionary *a,NSDictionary *b){
         if([sort isEqual:@"recent"]){
             NSComparisonResult result=[b[@"recent"] compare:a[@"recent"]];if(result!=NSOrderedSame)return result;
+        }else if([sort isEqual:@"series"]){
+            NSString *left=[a[@"series"] firstObject],*right=[b[@"series"] firstObject];
+            if(left && !right)return NSOrderedAscending;
+            if(right && !left)return NSOrderedDescending;
+            if(left && right){NSComparisonResult order=[left localizedCaseInsensitiveCompare:right];if(order!=NSOrderedSame)return order;}
         }else if([sort isEqual:@"author"]){
             NSString *aa=a[@"author"],*ba=b[@"author"];
             if(aa.length!=0&&ba.length==0)return NSOrderedAscending;if(aa.length==0&&ba.length!=0)return NSOrderedDescending;
