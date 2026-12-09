@@ -317,7 +317,7 @@ static NSAttributedString *RBReaderTypography(NSAttributedString *source,NSDicti
     return YES;
 }
 - (BOOL)restoreIndexWithStructure:(NSString *)structure members:(NSSet *)members {
-    NSString *path=[self.cache stringByAppendingPathComponent:@".publication-index-v1.plist"];
+    NSString *path=[self.cache stringByAppendingPathComponent:@".publication-index-v2.plist"];
     NSString *receiptPath=[self.cache stringByAppendingPathComponent:@".publication-index-receipt-v1.plist"];
     NSDictionary *receipt=[NSDictionary dictionaryWithContentsOfFile:receiptPath];
     if(![receipt[@"identity"] isEqual:self.publicationIdentity]||![receipt[@"structure"] isEqual:structure])return NO;
@@ -329,7 +329,7 @@ static NSAttributedString *RBReaderTypography(NSAttributedString *source,NSDicti
 }
 - (void)commitIndexWithStructure:(NSString *)structure {
     if(!structure)return;
-    NSString *path=[self.cache stringByAppendingPathComponent:@".publication-index-v1.plist"];
+    NSString *path=[self.cache stringByAppendingPathComponent:@".publication-index-v2.plist"];
     NSString *receiptPath=[self.cache stringByAppendingPathComponent:@".publication-index-receipt-v1.plist"];
     NSData *data=[NSPropertyListSerialization dataWithPropertyList:@{@"format":@4,@"chapters":self.chapterPaths,@"cues":self.cuesByChapter,@"title":self.bookTitle,@"author":self.author,@"chapterTitles":self.chapterTitles,@"navigation":self.navigationEntries,@"nonlinear":self.nonlinearChapters.allObjects,@"omitted":@(self.omittedSpineCount)} format:NSPropertyListBinaryFormat_v1_0 options:0 error:nil];
     if(!data||data.length>8*1024*1024||![data writeToFile:path options:NSDataWritingAtomic error:nil])return;
@@ -471,7 +471,7 @@ static NSAttributedString *RBReaderTypography(NSAttributedString *source,NSDicti
     NSString *version=RBProperty(xmlDocGetRootElement(package),"version");
     if(!([version hasPrefix:@"3."]||[version hasPrefix:@"2."])){xmlFreeDoc(package);return RBFail(error,@"Only reflowable EPUB 2 and EPUB 3 packages are supported");}
     RBWalk(xmlDocGetRootElement(package),^(xmlNodePtr n){
-        if(RBIs(n,"item")){
+        if(RBIs(n,"item")&&RBPackageChild(n,"manifest")){
             NSString *identifier=RBProperty(n,"id");
             NSString *path=RBResolve(opf,RBProperty(n,"href"));
             if(identifier.length&&path.length){
@@ -484,8 +484,8 @@ static NSAttributedString *RBReaderTypography(NSAttributedString *source,NSDicti
         if(RBIs(n,"title")&&!title.length)title=RBNorm(RBContent(n));
         if(RBIs(n,"creator")&&!author.length)author=RBNorm(RBContent(n));
         if(RBIs(n,"meta")&&[RBProperty(n,"property") isEqual:@"rendition:layout"]&&[RBNorm(RBContent(n)) isEqual:@"pre-paginated"])fixed=YES;
-        if(RBIs(n,"spine"))ncxID=RBProperty(n,"toc");
-        if(RBIs(n,"itemref")){
+        if(RBIs(n,"spine")&&n->parent==xmlDocGetRootElement(package)&&xmlStrEqual(n->ns?n->ns->href:NULL,n->parent->ns?n->parent->ns->href:NULL))ncxID=RBProperty(n,"toc");
+        if(RBIs(n,"itemref")&&RBPackageChild(n,"spine")){
             if(RBItemrefIsPrePaginated(n))fixed=YES;
             NSString *identifier=RBProperty(n,"idref");
             if(identifier.length){

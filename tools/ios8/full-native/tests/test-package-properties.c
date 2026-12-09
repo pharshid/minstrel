@@ -1,7 +1,21 @@
 #include "../RBPackageProperties.h"
 #include <assert.h>
+#include <libxml/parser.h>
 
 int main(void) {
+    const char package[] =
+        "<package xmlns='http://www.idpf.org/2007/opf' xmlns:e='urn:extension'>"
+        "<manifest><item/><e:item/><e:group><item/></e:group></manifest>"
+        "<spine><itemref/></spine></package>";
+    xmlDocPtr doc = xmlReadMemory(package, sizeof(package)-1, NULL, NULL, XML_PARSE_NONET);
+    assert(doc);
+    xmlNodePtr manifest = xmlDocGetRootElement(doc)->children;
+    assert(RBPackageChild(manifest->children, "manifest"));
+    assert(!RBPackageChild(manifest->children->next, "manifest"));
+    assert(!RBPackageChild(manifest->last->children, "manifest"));
+    assert(RBPackageChild(manifest->next->children, "spine"));
+    xmlFreeDoc(doc);
+
     xmlNodePtr itemref = xmlNewNode(NULL, BAD_CAST "itemref");
     assert(itemref);
     assert(!RBItemrefIsPrePaginated(itemref));

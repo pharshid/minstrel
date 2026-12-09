@@ -177,7 +177,10 @@ static BOOL RBImageDrawNodes(CGContextRef context,xmlNodePtr first,NSDictionary 
         CGContextSetMiterLimit(context,miter);BOOL layer=opacity<1;if(layer){CGContextSetAlpha(context,opacity);CGContextBeginTransparencyLayer(context,NULL);}
         if(RBImageIs(node,"g")||RBImageIs(node,"svg")){valid=RBImageDrawNodes(context,node->children,styles,rules,depth+1,elements);}
         else if(RBImageIs(node,"image")){
-            NSString *href=RBImageProperty(node,"href");if(!href){xmlChar *v=xmlGetNsProp(node,(const xmlChar *)"href",(const xmlChar *)"http://www.w3.org/1999/xlink");href=RBImageString(v);if(v)xmlFree(v);}
+            xmlChar *value=xmlGetNoNsProp(node,BAD_CAST "href");
+            if(!value)value=xmlGetNsProp(node,BAD_CAST "href",BAD_CAST "http://www.w3.org/1999/xlink");
+            NSString *href=RBImageString(value);
+            if(value)xmlFree(value);
             if(!([href hasPrefix:@"data:image/png;base64,"]||[href hasPrefix:@"data:image/jpeg;base64,"])||href.length>16*1024*1024)valid=NO;
             else{NSRange comma=[href rangeOfString:@","];NSData *data=[[NSData alloc] initWithBase64EncodedString:[href substringFromIndex:comma.location+1] options:NSDataBase64DecodingIgnoreUnknownCharacters];CGImageRef image=RBImageDecodeData(data,1024);
                 CGFloat x=0,y=0,w=0,h=0;valid=image&&RBImageScalar(RBImageProperty(node,"x"),0,&x)&&RBImageScalar(RBImageProperty(node,"y"),0,&y)&&RBImageScalar(RBImageProperty(node,"width"),0,&w)&&RBImageScalar(RBImageProperty(node,"height"),0,&h)&&w>0&&h>0;
@@ -227,7 +230,7 @@ static UIImage *RBImageSVG(NSData *data,CGSize maximum,NSError **error){
     xmlFreeDoc(doc);if(!result&&error)*error=RBImageError(@"SVG uses content outside the supported static drawing subset");return result;
 }
 static NSString *RBImageCacheDirectory(void){return [[NSSearchPathForDirectoriesInDomains(NSCachesDirectory,NSUserDomainMask,YES) firstObject] stringByAppendingPathComponent:@"NativeTextImagePreviews-v1"];}
-static NSString *RBImageCacheName(NSData *data,CGSize size){CC_SHA256_CTX hash;CC_SHA256_Init(&hash);CC_SHA256_Update(&hash,data.bytes,(CC_LONG)data.length);NSString *configuration=[NSString stringWithFormat:@"native-image-v2:%.0fx%.0f",size.width,size.height];CC_SHA256_Update(&hash,configuration.UTF8String,(CC_LONG)[configuration lengthOfBytesUsingEncoding:NSUTF8StringEncoding]);uint8_t digest[CC_SHA256_DIGEST_LENGTH];CC_SHA256_Final(digest,&hash);NSMutableString *hex=[NSMutableString string];for(NSUInteger i=0;i<sizeof(digest);i++)[hex appendFormat:@"%02x",digest[i]];return [hex stringByAppendingPathExtension:@"png"];}
+static NSString *RBImageCacheName(NSData *data,CGSize size){CC_SHA256_CTX hash;CC_SHA256_Init(&hash);CC_SHA256_Update(&hash,data.bytes,(CC_LONG)data.length);NSString *configuration=[NSString stringWithFormat:@"native-image-v3:%.0fx%.0f",size.width,size.height];CC_SHA256_Update(&hash,configuration.UTF8String,(CC_LONG)[configuration lengthOfBytesUsingEncoding:NSUTF8StringEncoding]);uint8_t digest[CC_SHA256_DIGEST_LENGTH];CC_SHA256_Final(digest,&hash);NSMutableString *hex=[NSMutableString string];for(NSUInteger i=0;i<sizeof(digest);i++)[hex appendFormat:@"%02x",digest[i]];return [hex stringByAppendingPathExtension:@"png"];}
 static BOOL RBImageWritePreview(UIImage *image,NSString *path){
     if(!image)return NO;NSString *directory=RBImageCacheDirectory();NSFileManager *fm=[NSFileManager defaultManager];if(![fm createDirectoryAtPath:directory withIntermediateDirectories:YES attributes:nil error:nil])return NO;
     NSArray *names=[fm contentsOfDirectoryAtPath:directory error:nil];NSMutableArray *entries=[NSMutableArray array];unsigned long long bytes=0;

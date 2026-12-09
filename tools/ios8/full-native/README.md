@@ -698,3 +698,9 @@ so file names in assertions stay stable. The linker uses reverse lexical
 object order for every attempt, including retries after an ld64 crash. IPA entries use sorted names, the ZIP
 epoch, and fixed Unix permissions. The build writes `MinstrelText-unsigned.ipa`
 before ad-hoc signing the executable with ldid and packaging `MinstrelText.ipa`.
+
+The native OPF reader takes manifest items and spine itemrefs from their direct
+package sections and checks their XML namespace. Nested extension metadata
+cannot add chapters or replace manifest entries. Embedded SVG raster images
+prefer the SVG href attribute and also accept the XLink href namespace. Both
+forms use the same bounded PNG/JPEG data-URI decoder.

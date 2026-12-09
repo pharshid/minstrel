@@ -5,6 +5,17 @@
 #include <stdbool.h>
 #include <string.h>
 
+/* Accept legacy unqualified OPF only when its package is also unqualified. */
+static inline bool RBPackageChild(xmlNodePtr node, const char *section) {
+    xmlNodePtr root = xmlDocGetRootElement(node->doc);
+    xmlNodePtr parent = node->parent;
+    if (!parent || parent->parent != root || !xmlStrEqual(parent->name, BAD_CAST section))
+        return false;
+    const xmlChar *ns = root->ns ? root->ns->href : NULL;
+    return xmlStrEqual(parent->ns ? parent->ns->href : NULL, ns)
+        && xmlStrEqual(node->ns ? node->ns->href : NULL, ns);
+}
+
 static inline bool RBItemrefIsPrePaginated(xmlNodePtr itemref) {
     xmlChar *properties = xmlGetNoNsProp(itemref, BAD_CAST "properties");
     if (!properties) return false;
