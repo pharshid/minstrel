@@ -1,4 +1,5 @@
 #import "RBTextAudit.h"
+#include "RBPackageProperties.h"
 #import "RBArchiveService.h"
 #import "RBNativeImage.h"
 #import "RBSMILTree.h"
@@ -485,7 +486,7 @@ static NSAttributedString *RBReaderTypography(NSAttributedString *source,NSDicti
         if(RBIs(n,"meta")&&[RBProperty(n,"property") isEqual:@"rendition:layout"]&&[RBNorm(RBContent(n)) isEqual:@"pre-paginated"])fixed=YES;
         if(RBIs(n,"spine"))ncxID=RBProperty(n,"toc");
         if(RBIs(n,"itemref")){
-            if([(RBProperty(n,"properties")?:@"") containsString:@"rendition:layout-pre-paginated"])fixed=YES;
+            if(RBItemrefIsPrePaginated(n))fixed=YES;
             NSString *identifier=RBProperty(n,"idref");
             if(identifier.length){
                 [spine addObject:identifier];

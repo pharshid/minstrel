@@ -672,3 +672,15 @@ render check proves nonempty native output, not complete visual fidelity.
 The automatic stop at an untimed linear section is implemented but has
 not been separately exercised by a natural timed-to-untimed transition
 test. True sample-scheduled playback integration remains a future gate.
+
+### Spine item layout properties
+
+On an OPF spine `itemref`, the native reader recognizes the exact
+`rendition:layout-pre-paginated` token in the XML-whitespace-separated
+`properties` list and rejects the book as fixed layout. A longer token
+such as `myrendition:layout-pre-paginated` does not trigger this check.
+
+Run the portable property test from this directory:
+
+    cc -std=c99 -Wall -Wextra -Werror tests/test-package-properties.c $(pkg-config --cflags --libs libxml-2.0) -o /tmp/test-package-properties
+    /tmp/test-package-properties
