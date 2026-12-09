@@ -430,6 +430,11 @@ void RBSTCancelValidationTransfer(id transfer){
     if((self=[super initWithStyle:UITableViewStylePlain]))self.importCompletion=completion;
     return self;
 }
+- (void)useReaderSession:(RBStorytellerSession *)session {
+    if(self.transfer||self.storytellerSession||!session.isValid)return;
+    self.storytellerSession=session;
+    self.initialURL=[NSURL URLWithString:@"/opds/v2" relativeToURL:session.origin].absoluteURL;
+}
 - (void)viewDidLoad {
     [super viewDidLoad];self.title=@"Online Catalogs";self.tableView.rowHeight=76;
     UILabel *footer=[[UILabel alloc] initWithFrame:CGRectMake(16,0,320,108)];
@@ -470,6 +475,7 @@ void RBSTCancelValidationTransfer(id transfer){
             [catalog clearStorytellerCatalog];
         }
     }
+    if(self.storytellerSessionChanged)self.storytellerSessionChanged(nil);
     if(root&&root!=self)[self.navigationController popToViewController:root animated:YES];
     if(!removed)[(root?:self) showMessage:@"The active session was cleared, but its saved account could not be removed. Use Forget remembered account on the sign-in screen." title:@"Sign Out"];
 }
@@ -500,7 +506,13 @@ void RBSTCancelValidationTransfer(id transfer){
         RBStorytellerLoginController *login=[[RBStorytellerLoginController alloc] initWithOrigin:origin completion:^(RBStorytellerSession *session){
             RBOPDSController *catalog=weakSelf;
             if(!catalog||![catalog.navigationController.viewControllers containsObject:catalog]){[session invalidate];return;}
-            catalog.storytellerSession=session;catalog.catalog=nil;catalog.initialURL=[NSURL URLWithString:@"/opds/v2" relativeToURL:session.origin].absoluteURL;
+            NSURL *rootURL=[NSURL URLWithString:@"/opds/v2" relativeToURL:session.origin].absoluteURL;
+            for(UIViewController *controller in catalog.navigationController.viewControllers){
+                if(![controller isKindOfClass:[RBOPDSController class]])continue;
+                RBOPDSController *page=(RBOPDSController *)controller;
+                page.storytellerSession=session;page.catalog=nil;page.initialURL=rootURL;
+            }
+            if(catalog.storytellerSessionChanged)catalog.storytellerSessionChanged(session);
             [catalog.navigationController popToViewController:catalog animated:YES];
         }];
         [owner.navigationController pushViewController:login animated:YES];
@@ -613,7 +625,7 @@ void RBSTCancelValidationTransfer(id transfer){
     }
     if(kind==RBOPDSCatalog){
         if(self.navigationController.viewControllers.count>=12){[self showMessage:@"Return to an earlier catalog before opening another level." title:@"Catalog depth limit"];return;}
-        RBOPDSController *next=[[RBOPDSController alloc] initWithImportCompletion:self.importCompletion];next.initialURL=row[@"URL"];next.storytellerSession=self.storytellerSession;
+        RBOPDSController *next=[[RBOPDSController alloc] initWithImportCompletion:self.importCompletion];next.initialURL=row[@"URL"];next.storytellerSession=self.storytellerSession;next.storytellerSessionChanged=self.storytellerSessionChanged;
         [self.navigationController pushViewController:next animated:YES];return;
     }
     NSString *message=[NSString stringWithFormat:@"Download this %@ from %@ to App Documents?",RBOPDSFormatName(kind),[row[@"URL"] host]];

@@ -36,6 +36,11 @@
 #import "RBReaderUIValidation.h"
 #import "RBStorytellerConnectivity.h"
 #import "RBStorytellerLiveValidation.h"
+#import "RBStorytellerReader.h"
+#import "RBStorytellerLogin.h"
+#import "RBStorytellerAcquisition.h"
+#import "RBStorytellerPosition.h"
+#import "RBArchiveService.h"
 #import "RBRealInterruptionValidation.h"
 #import "RBBackgroundFallbackValidation.h"
 #import <DTCoreText/DTLinkButton.h>
@@ -116,6 +121,9 @@ static NSDictionary *RBMemory(void) {
 @property(nonatomic,strong) RBReadingStore *readingStore;
 @property(nonatomic,strong) dispatch_queue_t catalogWork;
 @property(nonatomic,strong) RBReadingPositionCoordinator *positionCoordinator;
+@property(nonatomic,strong) RBStorytellerSession *storytellerSession;
+@property(nonatomic,strong) NSMutableSet *storytellerPullRequired;
+@property(nonatomic) BOOL storytellerApplying;
 @property(nonatomic,strong) RBPlaybackControls *playbackControls;
 @property(nonatomic,strong) RBHardwareValidationObserver *hardwareObserver;
 @property(nonatomic,strong) NSTimer *playbackUITimer;
@@ -518,7 +526,12 @@ static double RBListeningUptime(void){return [NSProcessInfo processInfo].systemU
         if(weakSelf.presentedViewController==nav)[nav pushViewController:[RBComics new] animated:YES];
     }]];
     [menu addAction:[UIAlertAction actionWithTitle:@"Online catalogs" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action){
-        if(weakSelf.presentedViewController==nav)[nav pushViewController:[RBOPDSController new] animated:YES];
+        RBReader *r=weakSelf;
+        if(r.presentedViewController!=nav)return;
+        RBOPDSController *catalog=[RBOPDSController new];
+        [catalog useReaderSession:r.storytellerSession];
+        catalog.storytellerSessionChanged=^(RBStorytellerSession *account){[weakSelf replaceStorytellerSession:account];};
+        [nav pushViewController:catalog animated:YES];
     }]];
     [menu addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:nil]];
     menu.popoverPresentationController.barButtonItem=sender;
@@ -665,12 +678,133 @@ static NSString *RBBookmarkExcerpt(NSString *text, NSUInteger anchor) {
     self.findController=find;
     [self presentReaderController:find];
 }
+- (void)replaceStorytellerSession:(RBStorytellerSession *)account {
+    if(self.storytellerSession!=account)[self.storytellerSession invalidate];
+    self.storytellerSession=account.isValid?account:nil;
+}
+- (NSDictionary *)storytellerBinding {
+    NSString *path=self.publication.bookPath;
+    NSString *documents=NSSearchPathForDirectoriesInDomains(NSDocumentDirectory,NSUserDomainMask,YES).firstObject;
+    if(!path||![path.stringByDeletingLastPathComponent isEqual:documents])return nil;
+    return RBSTLoadAcquiredBinding(RBSTBindingDirectory(),path.lastPathComponent);
+}
+- (BOOL)storytellerReaderReady {
+    RBPlaybackState state=self.playback.state;
+    return !self.busy&&!self.auditRunning&&!self.displayLoading&&!self.typographyRendering&&!self.openingListening&&!self.storytellerApplying&&
+        !self.audiobookBrowser&&self.chapter&&self.positionCoordinator&&self.readingStore&&self.readingKey.length&&
+        state!=RBPlaybackPlaying&&state!=RBPlaybackLoading&&[UIApplication sharedApplication].applicationState==UIApplicationStateActive;
+}
+- (BOOL)applyStorytellerResult:(NSDictionary *)result chapter:(NSString *)chapter rendered:(NSDictionary *)rendered
+    listening:(BOOL)listening expectedSnapshot:(NSDictionary *)snapshot {
+    if(![self storytellerReaderReady]||![self.positionCoordinator.snapshot isEqual:snapshot])return NO;
+    NSDictionary *binding=[self storytellerBinding];
+    RBStorytellerEdition *proof=[result[@"edition"] isKindOfClass:[RBStorytellerEdition class]]?result[@"edition"]:nil;
+    if(!binding||![binding isEqual:result[@"metadata"]]||![proof.localPath isEqual:self.publication.bookPath]||
+       ![proof matchesLocalFileAndMetadata:binding])return NO;
+    NSUInteger index=[self.publication.chapterPaths indexOfObject:chapter?:@""];
+    if(index==NSNotFound||[self.publication.chapterPaths[index] compare:chapter options:NSLiteralSearch]!=NSOrderedSame)return NO;
+    NSDictionary *preview=RBSTPreviewRemote(result[@"remote"],proof,binding,chapter,rendered);
+    if(!preview)return NO;
+    NSUInteger cueIndex=[preview[@"cue"] unsignedIntegerValue];
+    NSArray *cues=self.publication.cuesByChapter[chapter];
+    NSDictionary *cue=cueIndex<cues.count?cues[cueIndex]:nil;
+    if(!cue||![cue[@"fragment"] isEqual:preview[@"fragment"]]||![cue[@"audio"] isEqual:preview[@"audio"]]||
+       ![cue[@"begin"] isEqual:preview[@"begin"]]||![cue[@"end"] isEqual:preview[@"end"]])return NO;
+    NSDictionary *next=RBSTSnapshotWithSharedSentence(snapshot,preview[@"locator"],chapter,rendered,listening);
+    if(!next)return NO;
+    // Store first. No visual or audio changes on a failed SQLite commit.
+    if(![self persistPositionSnapshot:next])return NO;
+    self.storytellerApplying=YES;self.annotationRequestGeneration++;
+    [self cancelAutomaticChapterDisplay];
+    self.positionCoordinator=[[RBReadingPositionCoordinator alloc] initWithSnapshot:next defaultChapter:nil];
+    if(listening){
+        // Keep the new cue as the durable, paused resume target. Deferred
+        // decoder loading on the next explicit Play avoids a failed decoder
+        // replacement changing the saved target or starting narration.
+        RBListeningSeeked(&_listeningPolicy);
+        if(_listeningPolicy.mode==RBSleepSectionEnd&&![snapshot[@"listeningChapter"] isEqual:chapter])RBSleepCancel(&_listeningPolicy);
+        self.openingListening=YES;
+        self.listeningChapterPath=nil;self.listeningChapterIndex=NSNotFound;self.listeningCues=nil;
+        self.prefetchRequestedFor=nil;self.prefetchReady=nil;[self.playback stop];[self.playback discardPreparation];[self.media clear];
+        [self endHandoffTask];self.openingListening=NO;
+        self.currentID=nil;self.geometryCount=0;
+        for(CALayer *layer in self.highlightLayers)[layer removeFromSuperlayer];[self.highlightLayers removeAllObjects];
+        self.status.text=@"Shared listening sentence saved. Press Play to resume; reading position unchanged.";
+    }else{
+        // Already prepared and verified on the publication worker. The
+        // existing display path consumes it synchronously, with follow off.
+        self.preparedChapter=rendered;self.preparedChapterPath=chapter;
+        [self displayChapter:(NSInteger)index anchor:[preview[@"textAnchor"] unsignedIntegerValue]
+            intent:RBChapterDisplayExplicit completion:nil];
+        self.status.text=@"Shared reading sentence applied. Listening position unchanged.";
+    }
+    self.storytellerApplying=NO;[self controls];return YES;
+}
+- (void)showStorytellerSync {
+    if(self.presentedViewController)return;
+    NSDictionary *binding=[self storytellerBinding];
+    if(!binding)return;
+    if(![self storytellerReaderReady]){
+        self.status.text=@"Pause narration and finish loading before Storyteller Sync.";return;
+    }
+    [self recordReadingPosition];
+    if(![self savePosition]){self.status.text=@"Save the current position before Storyteller Sync.";return;}
+    RBTextAudit *publication=self.publication;
+    NSDictionary *snapshot=self.positionCoordinator.snapshot,*options=[self effectiveRenderOptions];
+    NSString *key=self.readingKey;
+    NSUInteger request=self.chapterRequestGeneration,render=self.renderGeneration,intent=++self.annotationRequestGeneration;
+    if(!self.storytellerPullRequired){
+        NSArray *saved=[[NSUserDefaults standardUserDefaults] arrayForKey:@"RBStorytellerPullRequired-v1"];
+        self.storytellerPullRequired=[NSMutableSet setWithArray:[saved isKindOfClass:[NSArray class]]?saved:@[]];
+    }
+    // Position state is keyed by account and book, not by EPUB edition.
+    // Persist only the conservative requirement to pull after an uncertain
+    // write; never persist an account credential or edition-specific key.
+    NSString *pullKey=[[NSArray arrayWithObjects:binding[@"origin"],binding[@"userID"],binding[@"bookUUID"],nil] componentsJoinedByString:@"|"];
+    __weak RBReader *weakSelf=self;
+    BOOL (^current)(void)=^BOOL{
+        RBReader *r=weakSelf;
+        if(!r||![r storytellerReaderReady]||r.publication!=publication||![r.readingKey isEqual:key]||
+           r.chapterRequestGeneration!=request||r.renderGeneration!=render||r.annotationRequestGeneration!=intent||
+           ![[r effectiveRenderOptions] isEqual:options]||![[r storytellerBinding] isEqual:binding])return NO;
+        [r recordListeningPosition];
+        return [r.positionCoordinator.snapshot isEqual:snapshot]&&
+            [publication.publicationIdentity isEqual:RBPublicationFileIdentity(publication.bookPath)];
+    };
+    RBStorytellerReaderController *controller=[[RBStorytellerReaderController alloc] initWithPublication:publication
+        binding:binding snapshot:snapshot options:options worker:self.work account:self.storytellerSession current:current
+        sessionChanged:^(RBStorytellerSession *account){[weakSelf replaceStorytellerSession:account];}
+        requiresPull:[self.storytellerPullRequired containsObject:pullKey]
+        pullRequiredChanged:^(BOOL required){
+            RBReader *reader=weakSelf;if(!reader)return;
+            if(required)[reader.storytellerPullRequired addObject:pullKey];else [reader.storytellerPullRequired removeObject:pullKey];
+            if(reader.storytellerPullRequired.count>128){
+                // Bound preference growth. Preserve the active binding first.
+                NSMutableArray *values=[[reader.storytellerPullRequired allObjects] mutableCopy];
+                [values removeObject:pullKey];
+                while(values.count>127){
+                    [reader.storytellerPullRequired removeObject:values.lastObject];
+                    [values removeLastObject];
+                }
+            }
+            NSUserDefaults *defaults=[NSUserDefaults standardUserDefaults];
+            [defaults setObject:[reader.storytellerPullRequired allObjects] forKey:@"RBStorytellerPullRequired-v1"];
+            [defaults synchronize];
+        }
+        apply:^BOOL(NSDictionary *result,NSString *chapter,NSDictionary *rendered,BOOL listening){
+            return current()&&[weakSelf applyStorytellerResult:result chapter:chapter rendered:rendered listening:listening expectedSnapshot:snapshot];
+        }];
+    UINavigationController *nav=[[UINavigationController alloc] initWithRootViewController:controller];
+    nav.modalPresentationStyle=UIModalPresentationFormSheet;
+    [self presentViewController:nav animated:YES completion:nil];
+}
 - (void)showContents {
     if(self.busy||!self.chapter||self.playback.state==RBPlaybackLoading)return;
     NSMutableArray *entries=[NSMutableArray array];
     [entries addObject:@{@"title":@"Find in Book",@"find":@YES}];
     [entries addObject:@{@"title":@"Bookmarks",@"bookmarks":@YES}];
     [entries addObject:@{@"title":@"Notes & Highlights",@"annotations":@YES}];
+    if([self storytellerBinding])[entries addObject:@{@"title":@"Storyteller Sync",@"detail":@"Pull or publish a shared sentence",@"storyteller":@YES}];
     for(NSDictionary *item in self.publication.navigationEntries){
         NSString *path=item[@"chapter"];
         NSUInteger index=[self.publication.chapterPaths indexOfObject:path];
@@ -681,7 +815,7 @@ static NSString *RBBookmarkExcerpt(NSString *text, NSUInteger anchor) {
         [entries addObject:@{@"title":[prefix stringByAppendingString:item[@"title"]],@"detail":detail,@"index":@(index),@"fragment":item[@"fragment"],@"selected":@(index==(NSUInteger)self.chapterIndex)}];
     }
     __weak RBReader *weakSelf=self;
-    [self presentSelection:@"Contents" entries:entries action:^(NSDictionary *row){if(row[@"find"]){[weakSelf showRenderedFind];return;}if(row[@"bookmarks"]){[weakSelf showBookmarks:nil];return;}if(row[@"annotations"]){[weakSelf showAnnotations];return;}[weakSelf navigateToChapter:[row[@"index"] integerValue] fragment:row[@"fragment"]];}];
+    [self presentSelection:@"Contents" entries:entries action:^(NSDictionary *row){if(row[@"find"]){[weakSelf showRenderedFind];return;}if(row[@"bookmarks"]){[weakSelf showBookmarks:nil];return;}if(row[@"annotations"]){[weakSelf showAnnotations];return;}if(row[@"storyteller"]){[weakSelf showStorytellerSync];return;}[weakSelf navigateToChapter:[row[@"index"] integerValue] fragment:row[@"fragment"]];}];
 }
 - (void)navigateToChapter:(NSInteger)index fragment:(NSString *)fragment {
     if(self.busy||index<0||index>=(NSInteger)self.publication.chapterPaths.count)return;
@@ -1160,10 +1294,11 @@ static NSString *RBBookmarkExcerpt(NSString *text, NSUInteger anchor) {
         ([self.positionCoordinator.resumeMode isEqual:@"listening"]||self.playback.state==RBPlaybackPlaying);
 }
 - (void)recordReadingPosition {
-    if(self.chapter&&!self.busy&&!self.positionCoordinator.followsPlayback&&!self.pendingStoppedReadingChapterPath)
+    if(!self.storytellerApplying&&self.chapter&&!self.busy&&!self.positionCoordinator.followsPlayback&&!self.pendingStoppedReadingChapterPath)
         [self.positionCoordinator recordReadingChapter:self.chapterPath textAnchor:self.preservesReflowAnchor?self.reflowAnchor:[self visibleTextAnchor]];
 }
 - (void)recordListeningPosition {
+    if(self.storytellerApplying)return;
     NSUInteger index=self.playback.cueIndex;
     if(self.openingListening||self.playback.state==RBPlaybackLoading||self.playback.state==RBPlaybackIdle||self.playback.state==RBPlaybackFailed||!self.listeningChapterPath||index==NSNotFound||index>=self.listeningCues.count)return;
     NSDictionary *cue=self.listeningCues[index];NSUInteger anchor=0;
@@ -1184,7 +1319,10 @@ static NSString *RBBookmarkExcerpt(NSString *text, NSUInteger anchor) {
     if(!self.positionCoordinator||!self.readingKey)return NO;
     [self recordListeningPosition];
     if(!self.readingStore)return NO;
-    NSDictionary *position=self.positionCoordinator.snapshot;
+    return [self persistPositionSnapshot:self.positionCoordinator.snapshot];
+}
+- (BOOL)persistPositionSnapshot:(NSDictionary *)position {
+    if(!position||!self.readingStore||!self.readingKey)return NO;
     if([position isEqual:self.lastSavedPosition])return YES;
     NSError *error=nil;BOOL ok=[self.readingStore savePosition:position forBook:self.readingKey error:&error];
     if(ok){
