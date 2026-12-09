@@ -2,7 +2,7 @@
 
 ## Minstrel Text native iOS 8 development
 
-The `ios8-modernization` branch also contains **Minstrel Text**, a native Objective-C/Core Text reader for iPad mini 1 (ARMv7, iOS 8.4.1). Version 0.14 is installed and has passed the [automated physical-device gates](tools/ios8/full-native/MILESTONE-0.14-DEVICE.md); manual and extended acceptance remain pending. The [0.20 development candidate](tools/ios8/full-native/MILESTONE-0.20.md) retains the 0.15 Storyteller authorization workflow and the new edition/shared-sentence model, verified with isolated iPad test apps. Start with the [native reader guide](tools/ios8/full-native/README.md), [current scope and remaining work](tools/ios8/full-native/ROADMAP.md), and [verification procedure](tools/ios8/full-native/VERIFICATION.md).
+The `ios8-modernization` branch also contains **Minstrel Text**, a native Objective-C/Core Text reader for iPad mini 1 (ARMv7, iOS 8.4.1). Version 0.14 is installed and has passed the [automated physical-device gates](tools/ios8/full-native/MILESTONE-0.14-DEVICE.md); manual and extended acceptance remain pending. The [0.21 development candidate](tools/ios8/full-native/MILESTONE-0.21.md) retains the 0.15 Storyteller authorization workflow and the new edition/shared-sentence model, verified with isolated iPad test apps. Start with the [native reader guide](tools/ios8/full-native/README.md), [current scope and remaining work](tools/ios8/full-native/ROADMAP.md), and [verification procedure](tools/ios8/full-native/VERIFICATION.md).
 
 [Storyteller 2.14.23 is running on dev](tools/ios8/full-native/STORYTELLER-DEV.md), with private access and restart/persistence checks recorded. The 0.15 candidate includes session-scoped, HTTPS Storyteller authentication for OPDS. Initial administrator onboarding and synthetic read-aloud import are complete. The 0.18 candidate verifies exact read-aloud acquisitions and saves edition association candidates. iPad-reachable trusted HTTPS, live authenticated acquisition, edition revalidation and progress synchronization remain separate work.
 
@@ -408,3 +408,5 @@ This app includes `sprintf.js` code by Ash Searle, released under the terms of t
 The 0.19 candidate adds a bounded position transport with fresh edition verification and conflict handling. A real iPad scoped-trust HTTPS health check has passed over the private hotspot; normal system trust approval and live authenticated actions remain outstanding.
 
 The 0.20 checkpoint confirms real iPad normal-system-trust HTTPS and starts the isolated live device authorization and synthetic fixture test. Browser approval and final authenticated acceptance are pending.
+
+The 0.21 checkpoint records successful live device authorization and authenticated OPDS discovery, corrects the stable server's ISO-8601 Last-Modified compatibility, and passes the expanded physical-device offline suite. Corrected live acquisition and position acceptance require fresh browser approval.
