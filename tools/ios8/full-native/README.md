@@ -1,12 +1,14 @@
 # Minstrel Text: zero-JavaScript rendering experiment
 
-**Current milestone: 0.13, installed as reading-v13-identity on iPad mini 1 (iPad2,6), ARMv7, iOS 8.4.1.** See the [device acceptance report](MILESTONE-0.13-DEVICE.md), [recorded results](tests/evidence/0.13-device-results.json), and [release checklist](ROADMAP.md#release-checklist).
+**Development candidate: 0.14. Latest device-validated milestone: 0.13, installed as reading-v13-identity on iPad mini 1 (iPad2,6), ARMv7, iOS 8.4.1.** The new candidate has not been installed or accepted on the physical iPad. See the [0.13 device report](MILESTONE-0.13-DEVICE.md), [recorded device results](tests/evidence/0.13-device-results.json), [current roadmap](ROADMAP.md), and [verification procedure](VERIFICATION.md).
 
 ## Supported scope
 
 Minstrel Text is an experimental offline reader for local reflowable EPUBs. It renders XHTML spine sections with native text selection and supports timed SMIL passages alongside untimed sections. Validation covers the Frank Muller Moby-Dick read-along and generated fixtures. Compatibility with other publications depends on their markup, layout and media overlays.
 
 Both audio backends support 0.5–2× pitch-preserving playback, tap-to-play, seeking, and independent reading and listening positions. The local library provides cached covers, metadata, sorting and progress. Readers can set per-book appearance, display controls, a sleep timer and optional resume rewind. The persistent position key tolerates mount-device changes for the same local file. Replacing or copying a file can change its identity.
+
+The 0.14 candidate adds [rendered-text search](FULL-TEXT-SEARCH.md), [verified bookmark navigation](BOOKMARKS.md), [personal highlights, notes and dictionary lookup](ANNOTATIONS.md), local MP3/M4B playback, and catalog filtering by declared series, subject and language. These workflows require the current candidate's physical acceptance; historical device results do not validate them.
 
 The [reading controls](READING-CONTROLS.md) and [playback guide](PLAYBACK-CONTROLS.md) describe earlier control validation. The [roadmap](ROADMAP.md) tracks remaining work. Build and milestone notes below include historical results.
 
@@ -29,8 +31,8 @@ redundant DTCoreText safeAreaInsetsDidChange method in the staged source.
 The original reference checkouts are unchanged. The trimmed SDK produces
 linker warnings about simulator-labeled stubs. ld64-609 required a stable
 sorted object order and -no_deduplicate after crashing with the new parser.
-The resulting executable has an iOS 8.0 minimum deployment command and was
-installed and executed on actual iOS 8.4.1 hardware.
+The resulting executable has an iOS 8.0 minimum deployment command. The
+0.13 executable was installed and executed on actual iOS 8.4.1 hardware.
 
 Bundle ID: local.dev.minstreltext; display name: Minstrel Text.
 No bundled JavaScript or HTML app interface. Binary inspection found no

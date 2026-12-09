@@ -81,7 +81,7 @@
 @property(nonatomic,strong) UISegmentedControl *sortControl;
 @property(nonatomic,strong) UILabel *status;
 @property(nonatomic,strong) UIView *headerView;
-@property(nonatomic) BOOL loading;
+@property(nonatomic) BOOL loading,refreshAgain,appeared;
 @property(nonatomic,strong) NSDictionary *statistics;
 @property(nonatomic,strong) NSError *loadError;
 @end
@@ -114,6 +114,11 @@
     self.refreshControl=[UIRefreshControl new];[self.refreshControl addTarget:self action:@selector(refreshCatalog) forControlEvents:UIControlEventValueChanged];
     [self updateSortControl];[self refreshCatalog];
 }
+- (void)viewWillAppear:(BOOL)animated {
+    [super viewWillAppear:animated];
+    if(self.appeared)[self refreshCatalog];
+    self.appeared=YES;
+}
 - (void)viewDidLayoutSubviews {
     [super viewDidLayoutSubviews];CGFloat w=self.tableView.bounds.size.width;
     self.search.frame=CGRectMake(0,0,w,84);self.sortControl.frame=CGRectMake(12,89,MAX(0,w-24),30);
@@ -140,7 +145,8 @@
     [self.tableView reloadData];
 }
 - (void)refreshCatalog {
-    if(self.loading||!self.loader)return;
+    if(!self.loader)return;
+    if(self.loading){self.refreshAgain=YES;return;}
     self.loading=YES;self.loadError=nil;[self updateRows];
     self.navigationItem.rightBarButtonItem.enabled=NO;
     __weak RBLibraryController *weakSelf=self;
@@ -150,6 +156,7 @@
         if(rows)controller.records=rows;
         [controller.refreshControl endRefreshing];controller.navigationItem.rightBarButtonItem.enabled=YES;
         [controller updateRows];
+        if(controller.refreshAgain){controller.refreshAgain=NO;[controller refreshCatalog];}
     });
 }
 - (NSInteger)tableView:(UITableView *)table numberOfRowsInSection:(NSInteger)section {return self.visibleRows.count;}
