@@ -494,6 +494,10 @@ static double RBListeningUptime(void){return [NSProcessInfo processInfo].systemU
     self.catalogObservationStarted=YES;
     dispatch_async(dispatch_get_main_queue(),^{[self showLibrary];});
 }
+static NSUInteger RBBookmarkAnchor(NSString *text, NSUInteger anchor) {
+    if(anchor>=text.length)return NSNotFound;
+    return [text rangeOfComposedCharacterSequencesForRange:NSMakeRange(anchor,1)].location;
+}
 static NSString *RBBookmarkExcerpt(NSString *text, NSUInteger anchor) {
     if(anchor>=text.length)return nil;
     NSRange range=NSMakeRange(anchor,MIN((NSUInteger)80,text.length-anchor));
@@ -504,14 +508,14 @@ static NSString *RBBookmarkExcerpt(NSString *text, NSUInteger anchor) {
     NSUInteger anchor=[bookmark[@"textAnchor"] unsignedIntegerValue];
     NSString *excerpt=bookmark[@"excerpt"];
     if(index==NSNotFound){self.status.text=@"Bookmark location unavailable";return;}
-    [self beginManualReading];
     if(index!=(NSUInteger)self.chapterIndex){
-        [self displayChapter:index anchor:anchor intent:RBChapterDisplayExplicit expectedExcerpt:excerpt completion:nil];
+        [self displayChapter:index anchor:anchor intent:RBChapterDisplayExplicit expectedExcerpt:excerpt completion:^{[self beginManualReading];}];
         return;
     }
     if(![RBBookmarkExcerpt([self.chapter[@"text"] string],anchor) isEqual:excerpt]){
         self.status.text=@"Bookmark location unavailable";return;
     }
+    [self beginManualReading];
     [self rebuildPagesAtOffset:anchor];self.preservesReflowAnchor=YES;self.reflowAnchor=anchor;
     [self savePosition];[self controls];
 }
@@ -521,7 +525,7 @@ static NSString *RBBookmarkExcerpt(NSString *text, NSUInteger anchor) {
     NSError *error=nil;
     NSArray *records=[self.readingStore bookmarksForBook:book error:&error];
     NSMutableArray *entries=[NSMutableArray array];
-    NSUInteger anchor=[self visibleTextAnchor];
+    NSUInteger anchor=RBBookmarkAnchor([self.chapter[@"text"] string],[self visibleTextAnchor]);
     NSString *path=self.chapterPath;
     NSString *excerpt=RBBookmarkExcerpt([self.chapter[@"text"] string],anchor);
     NSUInteger generation=self.chapterRequestGeneration;

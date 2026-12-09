@@ -1,6 +1,6 @@
 # Native reader bookmarks
 
-Implement one complete workflow for placing a bookmark at the visible text, listing bookmarks in the current book, returning to one, and deleting it. Text selections, editable notes and range highlighting can ship separately. This proposal changes no reader behavior.
+The native reader now has a first bookmark workflow: capture the visible text location, list bookmarks, jump and delete. Text selections, editable notes and range highlighting remain separate follow-up work. The workflow is implemented but has not yet passed physical-device acceptance.
 
 ## Capture and storage
 
@@ -28,7 +28,9 @@ Bookmarks must work before the first resume save. Keep them independent of readi
 
 ## Reader interaction
 
-Expose Bookmarks from the reader's existing actions. Present a native list with Add Bookmark, chapter name and excerpt for each row, and an accessible delete action with confirmation. Show an empty state and keep the list usable after errors. Refresh after successful mutations. If the current location already exists, identify its row as saved. Disable Add while the display is changing.
+Implemented: Bookmarks is exposed from Contents. The native selection list supports adding the current visible location and selecting a saved record to jump, delete or cancel. Excerpts are captured at composed-character boundaries; cross-chapter jumps validate the saved excerpt before replacing the current display. The store and native validation include repeated-add, persistence-before-position-save and book-scoped deletion checks.
+
+Remaining: Present a native list with Add Bookmark, chapter name and excerpt for each row, and an accessible delete action with confirmation. Show an empty state and keep the list usable after errors. Refresh after successful mutations. If the current location already exists, identify its row as saved. Disable Add while the display is changing.
 
 For a jump, resolve the saved chapter against the current publication spine. Reuse the same-chapter rebuildPagesAtOffset: and cross-chapter displayChapter:anchor:completion: paths used by resumeReading. Treat the jump as manual reading, cancel pending automatic display, and disable playback follow without seeking, restarting or pausing audio. Carry the exact anchor through reflow and subsequent saves. Validate the offset against the newly rendered text before accepting the jump. If the chapter is missing or text has changed at the saved excerpt, report that the location is unavailable and keep the bookmark deletable. Stage cross-chapter rendering before replacing the current display so a failed jump preserves the prior reading position. Discard stale completions after book switches or subsequent navigation.
 

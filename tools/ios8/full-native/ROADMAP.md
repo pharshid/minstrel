@@ -6,7 +6,7 @@ The installed 0.13 candidate is reading-v13-identity. The cumulative device run 
 |---|---|---|
 | P0 | Pitch-preserving speed, tap-to-play, slider and skip controls, independent positions, resume and follow on both backends | Extended endurance and physical interaction checks |
 | P1 | [Metadata catalog, covers and progress](MILESTONE-0.10.md), [per-book appearance and display controls](MILESTONE-0.11.md), [sleep timer and resume rewind](MILESTONE-0.12.md), [SMIL clock parsing and bounded duration probes](MILESTONE-0.13.md) | Wider EPUB/SMIL coverage and visual fidelity |
-| P2 | | Bookmarks, dictionary, search, notes, permanent highlights and standalone M4B/MP3 playback |
+| P2 | Initial bookmark capture/list/jump/delete workflow and bounded portable search scanner | Physical bookmark acceptance; search UI and rendered-range mapping; dictionary, notes, permanent highlights and standalone M4B/MP3 playback |
 | P3 | | Fixed-layout EPUB, CBZ, ABZ, Storyteller/OPDS and progress synchronization |
 
 ## Release checklist
