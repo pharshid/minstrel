@@ -1,0 +1,1 @@
+<feed xmlns="http://www.w3.org/2005/Atom" xml:base="../"><title>Library</title><entry xml:base="books/"><title>Example</title><link rel="http://opds-spec.org/acquisition/open-access" type="application/epub+zip" href="example.epub"/></entry></feed>
