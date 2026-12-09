@@ -704,3 +704,18 @@ package sections and checks their XML namespace. Nested extension metadata
 cannot add chapters or replace manifest entries. Embedded SVG raster images
 prefer the SVG href attribute and also accept the XLink href namespace. Both
 forms use the same bounded PNG/JPEG data-URI decoder.
+
+### Standalone audiobooks
+
+Open Library → Audiobooks to browse up to 500 top-level local MP3 and M4B files
+in Downloads and app Documents. Selecting a file reads its embedded title,
+artist, duration and up to 2,000 AVFoundation chapter markers. Files without
+markers support 15-second skips. Playback starts explicitly and pauses when
+leaving the player, losing foreground activity, on interruption or on output
+device removal. Resume positions are checkpointed every five seconds and on
+pause or seek, separately from EPUB state. Speed uses the reader's 0.5–2×
+chooser. Lock-screen controls and background playback are outside this milestone.
+
+Host boundary test: compile and run tests/test-audiobook-time.c with a C compiler.
+Metadata decoding, audio output, route changes and VoiceOver require runtime
+verification on iOS.

@@ -21,6 +21,7 @@
 #import "RBLocalLibrary.h"
 #import "RBLibraryCatalog.h"
 #import "RBLibraryController.h"
+#import "RBAudiobooks.h"
 #import "RBLibraryValidation.h"
 #import "RBReadingUI.h"
 #import "RBBookAppearance.h"
@@ -447,6 +448,10 @@ static double RBListeningUptime(void){return [NSProcessInfo processInfo].systemU
     nav.modalPresentationStyle=UIModalPresentationFormSheet;
     [self presentViewController:nav animated:YES completion:nil];
 }
+- (void)showAudiobooks {
+    [self pauseNarration];
+    [(UINavigationController *)self.presentedViewController pushViewController:[RBAudiobooks new] animated:YES];
+}
 - (void)showLibrary {
     if(self.busy||self.playback.state==RBPlaybackLoading)return;
     __weak RBReader *weakSelf=self;
@@ -483,6 +488,8 @@ static double RBListeningUptime(void){return [NSProcessInfo processInfo].systemU
     } selection:^(NSDictionary *row){[weakSelf openPublication:row[@"path"]];}];
     list.sortMode=[[NSUserDefaults standardUserDefaults] stringForKey:@"RBLocalLibrarySort"]?:@"recent";
     list.sortModeChanged=^(NSString *mode){[[NSUserDefaults standardUserDefaults] setObject:mode forKey:@"RBLocalLibrarySort"];};
+    [list view];
+    list.navigationItem.leftBarButtonItems=@[list.navigationItem.leftBarButtonItem,[[UIBarButtonItem alloc] initWithTitle:@"Audiobooks" style:UIBarButtonItemStylePlain target:self action:@selector(showAudiobooks)]];
     UINavigationController *nav=[[UINavigationController alloc] initWithRootViewController:list];
     nav.modalPresentationStyle=UIModalPresentationFormSheet;
     [self presentViewController:nav animated:YES completion:nil];
@@ -2012,6 +2019,10 @@ static NSString *RBBookmarkExcerpt(NSString *text, NSUInteger anchor) {
     if(isfinite(seconds))[self seekToChapterTime:self.playback.chapterTime+seconds];
 }
 - (void)playNarration {
+    UIViewController *modal=self.presentedViewController;
+    if([modal isKindOfClass:[UINavigationController class]])
+        for(UIViewController *page in [(UINavigationController *)modal viewControllers])
+            if([page isKindOfClass:[RBAudiobooks class]])return;
     if(self.auditRunning||self.playback.state==RBPlaybackLoading)return;
     [self expireSleepAtSectionEnd:NO];
     RBPlaybackState state=self.playback.state;
