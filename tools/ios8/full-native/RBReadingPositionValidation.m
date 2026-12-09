@@ -4,6 +4,7 @@
 #import "RBBookIdentity.h"
 #import "RBBookAppearance.h"
 #import "RBReadingUI.h"
+#import "RBAnnotationUI.h"
 #import <sqlite3.h>
 #import <math.h>
 
@@ -27,6 +28,37 @@
         NSError *error=nil;store=[[RBReadingStore alloc] initWithPath:path error:&error];
         if(!store){report[@"error"]=error.localizedDescription?:@"Migration failed";return report;}
         NSString *chapter=@"reader's chapter 😀";
+        NSString *passage=@"A😀e\u0301B";
+        NSRange selected=NSMakeRange(1,4);
+        NSString *quote=[passage substringWithRange:selected];
+        checks[@"annotationRejectsSplitAndStaleRanges"]=@(!RBAnnotationMatches(passage,NSMakeRange(1,1),[passage substringWithRange:NSMakeRange(1,1)]) &&
+            !RBAnnotationMatches(passage,NSMakeRange(3,1),@"e") && !RBAnnotationMatches(passage,NSMakeRange(NSNotFound,4),quote) &&
+            !RBAnnotationMatches(@"B😀e\u0300A",selected,quote));
+        BOOL added=[store addAnnotationForBook:@"unsaved" chapter:chapter text:passage range:selected quote:quote note:@"first" error:&error];
+        store=[[RBReadingStore alloc] initWithPath:path error:&error];
+        NSDictionary *annotation=[[store annotationsForBook:@"unsaved" error:&error] firstObject];
+        checks[@"exactAnnotationPersists"]=@(added && [annotation[@"quote"] isEqual:quote] && [annotation[@"note"] isEqual:@"first"] &&
+            [annotation[@"start"] integerValue]==1 && [annotation[@"span"] integerValue]==4 &&
+            [annotation[@"fingerprint"] isEqual:@"5a9acec308bfd1307b1d85a98f04cc46b3feb5f466534c02df93550dc900d1cd"]);
+        NSString *changedContext=@"X😀e\u0301B";
+        checks[@"annotationFingerprintRejectsChangedContext"]=@(RBAnnotationMatches(changedContext,selected,quote) &&
+            ![RBAnnotationFingerprint(changedContext) isEqual:annotation[@"fingerprint"]]);
+        NSString *longNote=[@"n" stringByPaddingToLength:RBAnnotationNoteLimit+1 withString:@"n" startingAtIndex:0];
+        checks[@"annotationRejectsInvalidWrites"]=@(![store addAnnotationForBook:@"unsaved" chapter:chapter text:passage range:selected quote:quote note:@"duplicate" error:NULL] &&
+            ![store changeAnnotation:annotation[@"id"] book:@"unsaved" note:longNote error:NULL] &&
+            ![store changeAnnotation:@0 book:@"unsaved" note:@"bad id" error:NULL] &&
+            ![store addAnnotationForBook:@"unsaved" chapter:chapter text:passage range:NSMakeRange(NSNotFound,2) quote:@"😀" note:@"" error:NULL]);
+        checks[@"dictionarySelectionBounds"]=@([RBLookupTerm(@" word ",NSMakeRange(0,6)) isEqual:@"word"] &&
+            !RBLookupTerm(passage,NSMakeRange(1,1)) && !RBLookupTerm(passage,NSMakeRange(NSNotFound,1)) &&
+            !RBLookupTerm(@"   ",NSMakeRange(0,3)) && !RBLookupTerm(longNote,NSMakeRange(0,129)));
+        checks[@"annotationStoredRangeRejectsInvalidValues"]=@(RBStoredAnnotationRange(@{@"start":@(-1),@"span":@1}).location==NSNotFound &&
+            RBStoredAnnotationRange(@{@"start":@1,@"span":@0}).location==NSNotFound &&
+            NSEqualRanges(RBStoredAnnotationRange(annotation),selected));
+        checks[@"annotationScopedEditAndDelete"]=@(![store changeAnnotation:annotation[@"id"] book:@"other" note:nil error:NULL] &&
+            [store changeAnnotation:annotation[@"id"] book:@"unsaved" note:@"edited" error:&error] &&
+            [[[[store annotationsForBook:@"unsaved" error:&error] firstObject] objectForKey:@"note"] isEqual:@"edited"] &&
+            [store changeAnnotation:annotation[@"id"] book:@"unsaved" note:nil error:&error] &&
+            [[store annotationsForBook:@"unsaved" error:&error] isEqual:@[]]);
         NSDictionary *first=[store addBookmarkForBook:@"unsaved" chapter:chapter anchor:0 excerpt:@"é 😀" error:&error];
         NSDictionary *again=[store addBookmarkForBook:@"unsaved" chapter:chapter anchor:0 excerpt:@"replacement" error:&error];
         checks[@"duplicateBookmarkPreservesRecord"]=@(first && [first isEqual:again]);

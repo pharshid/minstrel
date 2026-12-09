@@ -25,6 +25,7 @@
 #import "RBAudiobooks.h"
 #import "RBLibraryValidation.h"
 #import "RBReadingUI.h"
+#import "RBAnnotationUI.h"
 #import "RBBookAppearance.h"
 #import "RBAppearanceValidation.h"
 #import "RBReaderUIValidation.h"
@@ -64,6 +65,7 @@ static NSDictionary *RBMemory(void) {
 @property(nonatomic) BOOL typographyRendering;
 @property(nonatomic) NSUInteger renderGeneration;
 @property(nonatomic) NSUInteger chapterRequestGeneration;
+@property(nonatomic) NSUInteger annotationRequestGeneration;
 @property(nonatomic) BOOL readerUITesting;
 @property(nonatomic) BOOL readerUITestStarted;
 @property(nonatomic) BOOL realInterruptionTesting;
@@ -599,6 +601,7 @@ static NSString *RBBookmarkExcerpt(NSString *text, NSUInteger anchor) {
     NSMutableArray *entries=[NSMutableArray array];
     [entries addObject:@{@"title":@"Find in Book",@"find":@YES}];
     [entries addObject:@{@"title":@"Bookmarks",@"bookmarks":@YES}];
+    [entries addObject:@{@"title":@"Notes & Highlights",@"annotations":@YES}];
     for(NSDictionary *item in self.publication.navigationEntries){
         NSString *path=item[@"chapter"];
         NSUInteger index=[self.publication.chapterPaths indexOfObject:path];
@@ -609,7 +612,7 @@ static NSString *RBBookmarkExcerpt(NSString *text, NSUInteger anchor) {
         [entries addObject:@{@"title":[prefix stringByAppendingString:item[@"title"]],@"detail":detail,@"index":@(index),@"fragment":item[@"fragment"],@"selected":@(index==(NSUInteger)self.chapterIndex)}];
     }
     __weak RBReader *weakSelf=self;
-    [self presentSelection:@"Contents" entries:entries action:^(NSDictionary *row){if(row[@"find"]){[weakSelf showRenderedFind];return;}if(row[@"bookmarks"]){[weakSelf showBookmarks:nil];return;}[weakSelf navigateToChapter:[row[@"index"] integerValue] fragment:row[@"fragment"]];}];
+    [self presentSelection:@"Contents" entries:entries action:^(NSDictionary *row){if(row[@"find"]){[weakSelf showRenderedFind];return;}if(row[@"bookmarks"]){[weakSelf showBookmarks:nil];return;}if(row[@"annotations"]){[weakSelf showAnnotations];return;}[weakSelf navigateToChapter:[row[@"index"] integerValue] fragment:row[@"fragment"]];}];
 }
 - (void)navigateToChapter:(NSInteger)index fragment:(NSString *)fragment {
     if(self.busy||index<0||index>=(NSInteger)self.publication.chapterPaths.count)return;
@@ -757,10 +760,54 @@ static NSString *RBBookmarkExcerpt(NSString *text, NSUInteger anchor) {
 - (void)showSelectableTextAtAnchor:(NSUInteger)anchor {
     if(self.busy||!self.chapter||self.auditRunning)return;
     [self beginManualReading];[self savePosition];
-    NSString *text=self.chapter[@"selectableText"]?:[self.chapter[@"text"] string];
-    text=[text stringByReplacingOccurrencesOfString:@"\uFFFC" withString:@"◇"];
-    RBReaderTextController *controller=[[RBReaderTextController alloc] initWithTitle:@"Select and read text" text:text anchor:anchor options:self.typographyOptions];
+    [self presentPassage:RBAnnotationText(self.chapter) chapter:self.chapterPath anchor:anchor selection:NSMakeRange(0,0)];
+}
+- (void)presentPassage:(NSString *)text chapter:(NSString *)chapter anchor:(NSUInteger)anchor selection:(NSRange)range {
+    RBAnnotatedTextController *controller=[[RBAnnotatedTextController alloc] initWithTitle:@"Select and read text" text:text anchor:anchor options:self.typographyOptions];
+    controller.store=self.readingStore;controller.book=self.readingKey;controller.chapter=chapter;
+    controller.openingSelection=range;
     [self presentReaderController:controller];
+}
+- (void)showAnnotations {
+    if(self.busy||!self.chapter||self.auditRunning||!self.readingKey)return;
+    self.annotationRequestGeneration++;
+    RBAnnotationListController *list=[RBAnnotationListController new];
+    list.store=self.readingStore;list.book=self.readingKey;
+    RBTextAudit *publication=self.publication;
+    NSString *book=[self.readingKey copy];
+    __weak RBReader *weakSelf=self;
+    list.openPassage=^(NSDictionary *record){
+        RBReader *reader=weakSelf;
+        if(!reader||reader.publication!=publication||reader.busy||reader.auditRunning||![book isEqual:reader.readingKey])return;
+        NSString *path=record[@"chapter"];
+        NSRange range=RBStoredAnnotationRange(record);
+        NSUInteger generation=reader.chapterRequestGeneration,render=reader.renderGeneration,request=++reader.annotationRequestGeneration;
+        NSDictionary *options=[[reader effectiveRenderOptions] copy];
+        void (^open)(NSDictionary *)=^(NSDictionary *chapter){
+            RBReader *current=weakSelf;
+            if(!current||current.publication!=publication||current.chapterRequestGeneration!=generation||
+               current.renderGeneration!=render||current.annotationRequestGeneration!=request||current.busy||current.auditRunning||
+               current.presentedViewController||![book isEqual:current.readingKey]||![options isEqual:[current effectiveRenderOptions]])return;
+            NSString *text=RBAnnotationText(chapter);
+            if(![RBAnnotationFingerprint(text) isEqual:record[@"fingerprint"]]||!RBAnnotationMatches(text,range,record[@"quote"])){
+                UIAlertController *alert=[UIAlertController alertControllerWithTitle:@"Saved passage unavailable"
+                    message:@"The chapter could not be loaded or no longer matches the saved text. Your highlight and note are still kept in Notes & Highlights."
+                    preferredStyle:UIAlertControllerStyleAlert];
+                [alert addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleCancel handler:nil]];
+                [current presentViewController:alert animated:YES completion:nil];return;
+            }
+            [current beginManualReading];[current savePosition];
+            [current presentPassage:text chapter:path anchor:range.location selection:range];
+        };
+        if([path isEqual:reader.chapterPath]){open(reader.chapter);return;}
+        if(![publication.chapterPaths containsObject:path]){open(nil);return;}
+        dispatch_async(reader.work,^{@autoreleasepool{
+            publication.renderOptions=options;
+            NSDictionary *chapter=[publication renderChapter:path error:nil];
+            dispatch_async(dispatch_get_main_queue(),^{open(chapter);});
+        }});
+    };
+    [self presentReaderController:list];
 }
 - (void)showSelectableText {[self showSelectableTextAtAnchor:[self visibleTextAnchor]];}
 - (void)selectPassage:(UILongPressGestureRecognizer *)gesture {

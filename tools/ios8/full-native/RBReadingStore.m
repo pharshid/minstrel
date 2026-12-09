@@ -4,6 +4,8 @@
 #import <sqlite3.h>
 #import <math.h>
 #import "RBBookmarkSQL.h"
+#import "RBAnnotationSQL.h"
+#import <CommonCrypto/CommonDigest.h>
 
 static NSError *RBDBError(sqlite3 *db,NSString *operation) {
     const char *reason=db?sqlite3_errmsg(db):"database unavailable";
@@ -107,7 +109,7 @@ static BOOL RBBookmarkLocation(sqlite3_stmt *stmt,NSString *book,NSString *chapt
     if(rc==SQLITE_OK)rc=sqlite3_step(version);
     int current=rc==SQLITE_ROW?sqlite3_column_int(version,0):-1;
     sqlite3_finalize(version);
-    if(current<0 || current>4){
+    if(current<0 || current>5){
         if(error)*error=[NSError errorWithDomain:@"Minstrel.ReadingStore" code:SQLITE_SCHEMA
             userInfo:@{NSLocalizedDescriptionKey:@"Unreadable or unsupported reading database version"}];
         return nil;
@@ -125,6 +127,11 @@ static BOOL RBBookmarkLocation(sqlite3_stmt *stmt,NSString *book,NSString *chapt
         NSError *failure=RBDBError(_db,@"Migrate bookmarks");
         if(!sqlite3_get_autocommit(_db))sqlite3_exec(_db,"ROLLBACK",NULL,NULL,NULL);
         if(error)*error=failure;
+        return nil;
+    }
+    if(current<5 && sqlite3_exec(_db,RB_ANNOTATION_MIGRATION,NULL,NULL,NULL)!=SQLITE_OK){
+        if(error)*error=RBDBError(_db,@"Migrate user annotations");
+        if(!sqlite3_get_autocommit(_db))sqlite3_exec(_db,"ROLLBACK",NULL,NULL,NULL);
         return nil;
     }
     return self;
@@ -234,6 +241,90 @@ static BOOL RBBookmarkLocation(sqlite3_stmt *stmt,NSString *book,NSString *chapt
     BOOL ok=sqlite3_prepare_v2(_db,RB_BOOKMARK_DELETE,-1,&stmt,NULL)==SQLITE_OK &&
         RBBookmarkLocation(stmt,book,chapter,anchor) && sqlite3_step(stmt)==SQLITE_DONE;
     if(!ok && error)*error=RBDBError(_db,@"Delete bookmark");
+    sqlite3_finalize(stmt);
+    return ok;
+}
+BOOL RBAnnotationMatches(NSString *text, NSRange range, NSString *quote) {
+    if(![text isKindOfClass:[NSString class]] || ![quote isKindOfClass:[NSString class]] || !range.length || range.location>text.length || range.length>text.length-range.location ||
+       quote.length!=range.length)return NO;
+    return NSEqualRanges(range,[text rangeOfComposedCharacterSequencesForRange:range]) &&
+        [text compare:quote options:NSLiteralSearch range:range]==NSOrderedSame;
+}
+NSString *RBAnnotationFingerprint(NSString *text) {
+    if(![text isKindOfClass:[NSString class]])return nil;
+    CC_SHA256_CTX ctx;CC_SHA256_Init(&ctx);
+    // Explicit little-endian UTF-16 bytes make the persisted value portable.
+    unichar units[512];unsigned char bytes[1024];
+    for(NSUInteger pos=0;pos<text.length;){
+        NSUInteger count=MIN(text.length-pos,(NSUInteger)512);
+        [text getCharacters:units range:NSMakeRange(pos,count)];
+        for(NSUInteger i=0;i<count;i++){bytes[2*i]=(unsigned char)(units[i]&255);bytes[2*i+1]=(unsigned char)(units[i]>>8);}
+        CC_SHA256_Update(&ctx,bytes,(CC_LONG)(count*2));pos+=count;
+    }
+    unsigned char digest[CC_SHA256_DIGEST_LENGTH];CC_SHA256_Final(digest,&ctx);
+    char hex[CC_SHA256_DIGEST_LENGTH*2+1];const char *digits="0123456789abcdef";
+    for(NSUInteger i=0;i<sizeof(digest);i++){hex[2*i]=digits[digest[i]>>4];hex[2*i+1]=digits[digest[i]&15];}
+    hex[sizeof(hex)-1]=0;return [NSString stringWithUTF8String:hex];
+}
+NSRange RBStoredAnnotationRange(NSDictionary *record) {
+    NSNumber *start=record[@"start"],*span=record[@"span"];
+    if(![start isKindOfClass:[NSNumber class]] || ![span isKindOfClass:[NSNumber class]] ||
+       start.longLongValue<0 || span.longLongValue<=0 || start.unsignedLongLongValue>NSUIntegerMax ||
+       span.unsignedLongLongValue>NSUIntegerMax)return NSMakeRange(NSNotFound,0);
+    return NSMakeRange(start.unsignedIntegerValue,span.unsignedIntegerValue);
+}
+static BOOL RBAnnotationInvalid(NSError **error) {
+    if(error)*error=[NSError errorWithDomain:@"Minstrel.ReadingStore" code:SQLITE_MISUSE
+        userInfo:@{NSLocalizedDescriptionKey:@"Invalid annotation text or location"}];
+    return NO;
+}
+- (NSArray *)annotationsForBook:(NSString *)book error:(NSError **)error {
+    sqlite3_stmt *stmt=NULL;
+    if(!RBBookmarkString(book)){RBAnnotationInvalid(error);return nil;}
+    int rc=sqlite3_prepare_v2(_db,RB_ANNOTATION_LIST,-1,&stmt,NULL);
+    NSMutableArray *rows=[NSMutableArray array];
+    if(rc==SQLITE_OK && RBDBBind(stmt,1,book)){
+        while((rc=sqlite3_step(stmt))==SQLITE_ROW){
+            [rows addObject:@{@"id":@(sqlite3_column_int64(stmt,0)),@"chapter":RBDBText(stmt,1),
+                @"start":@(sqlite3_column_int64(stmt,2)),@"span":@(sqlite3_column_int64(stmt,3)),
+                @"quote":RBDBText(stmt,4),@"note":RBDBText(stmt,5),@"fingerprint":RBDBText(stmt,6)}];
+        }
+    }
+    if(rc!=SQLITE_DONE && error)*error=RBDBError(_db,@"List user annotations");
+    sqlite3_finalize(stmt);
+    return rc==SQLITE_DONE?rows:nil;
+}
+- (BOOL)addAnnotationForBook:(NSString *)book chapter:(NSString *)chapter text:(NSString *)text range:(NSRange)range quote:(NSString *)quote note:(NSString *)note error:(NSError **)error {
+    if(!RBBookmarkString(book)||!RBBookmarkString(chapter)||!RBBookmarkString(quote)||quote.length>RBAnnotationTextLimit||
+       (!RBBookmarkString(note)&&![note isEqual:@""])||note.length>RBAnnotationNoteLimit||!RBAnnotationMatches(text,range,quote))return RBAnnotationInvalid(error);
+    sqlite3_stmt *stmt=NULL;
+    BOOL executed=sqlite3_prepare_v2(_db,RB_ANNOTATION_INSERT,-1,&stmt,NULL)==SQLITE_OK &&
+        RBDBBind(stmt,1,book)&&RBDBBind(stmt,2,chapter)&&sqlite3_bind_int64(stmt,3,range.location)==SQLITE_OK &&
+        sqlite3_bind_int64(stmt,4,range.length)==SQLITE_OK && RBDBBind(stmt,5,quote)&&RBDBBind(stmt,6,note)&&
+        RBDBBind(stmt,7,RBAnnotationFingerprint(text))&&sqlite3_step(stmt)==SQLITE_DONE;
+    BOOL ok=executed&&sqlite3_changes(_db)==1;
+    if(!ok && error){
+        if(executed)*error=[NSError errorWithDomain:@"Minstrel.ReadingStore" code:SQLITE_FULL
+            userInfo:@{NSLocalizedDescriptionKey:@"This book has 1,000 highlights. Delete one before adding another."}];
+        else if(sqlite3_errcode(_db)==SQLITE_CONSTRAINT)*error=[NSError errorWithDomain:@"Minstrel.ReadingStore" code:SQLITE_CONSTRAINT
+            userInfo:@{NSLocalizedDescriptionKey:@"This selection already has a highlight. Open it in Notes & Highlights to edit."}];
+        else *error=RBDBError(_db,@"Save annotation");
+    }
+    sqlite3_finalize(stmt);
+    return ok;
+}
+- (BOOL)changeAnnotation:(NSNumber *)identifier book:(NSString *)book note:(NSString *)note error:(NSError **)error {
+    if(![identifier isKindOfClass:[NSNumber class]]||identifier.longLongValue<=0||!RBBookmarkString(book)||
+       (note&&![note isKindOfClass:[NSString class]])||note.length>RBAnnotationNoteLimit||
+       (note.length&&!RBBookmarkString(note)))return RBAnnotationInvalid(error);
+    sqlite3_stmt *stmt=NULL;
+    const char *sql=note?RB_ANNOTATION_UPDATE:RB_ANNOTATION_DELETE;
+    BOOL executed=sqlite3_prepare_v2(_db,sql,-1,&stmt,NULL)==SQLITE_OK && RBDBBind(stmt,1,book) &&
+        sqlite3_bind_int64(stmt,2,identifier.longLongValue)==SQLITE_OK && (!note||RBDBBind(stmt,3,note)) &&
+        sqlite3_step(stmt)==SQLITE_DONE;
+    BOOL ok=executed&&sqlite3_changes(_db)==1;
+    if(!ok && error)*error=executed?[NSError errorWithDomain:@"Minstrel.ReadingStore" code:SQLITE_NOTFOUND
+        userInfo:@{NSLocalizedDescriptionKey:@"This highlight is no longer available for this book"}]:RBDBError(_db,@"Change annotation");
     sqlite3_finalize(stmt);
     return ok;
 }
