@@ -26,6 +26,16 @@
         sqlite3_close(legacy);legacy=NULL;
         NSError *error=nil;store=[[RBReadingStore alloc] initWithPath:path error:&error];
         if(!store){report[@"error"]=error.localizedDescription?:@"Migration failed";return report;}
+        NSString *chapter=@"reader's chapter 😀";
+        NSDictionary *first=[store addBookmarkForBook:@"unsaved" chapter:chapter anchor:0 excerpt:@"é 😀" error:&error];
+        NSDictionary *again=[store addBookmarkForBook:@"unsaved" chapter:chapter anchor:0 excerpt:@"replacement" error:&error];
+        checks[@"duplicateBookmarkPreservesRecord"]=@(first && [first isEqual:again]);
+        checks[@"negativeBookmarkRejected"]=@(![store addBookmarkForBook:@"unsaved" chapter:chapter anchor:-1 excerpt:@"x" error:NULL]);
+        store=[[RBReadingStore alloc] initWithPath:path error:&error];
+        checks[@"bookmarkPersistsBeforePositionSave"]=@(first && [[store bookmarksForBook:@"unsaved" error:&error] isEqual:@[first]] && ![store positionForBook:@"unsaved" error:&error]);
+        checks[@"bookmarkDeleteIsIdempotent"]=@([store deleteBookmarkForBook:@"unsaved" chapter:chapter anchor:0 error:&error] &&
+            [store deleteBookmarkForBook:@"unsaved" chapter:chapter anchor:0 error:&error] &&
+            [[store bookmarksForBook:@"unsaved" error:&error] isEqual:@[]]);
         NSString *a=@"publication|renderer-v1|v1:16777219:77:1000:123:0";
         NSString *b=@"publication|renderer-v1|v1:16777220:77:1000:123:0";
         NSString *stable=RBStableBookKey(a);

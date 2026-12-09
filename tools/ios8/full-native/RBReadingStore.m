@@ -3,6 +3,7 @@
 #import "RBReadingPositionCoordinator.h"
 #import <sqlite3.h>
 #import <math.h>
+#import "RBBookmarkSQL.h"
 
 static NSError *RBDBError(sqlite3 *db,NSString *operation) {
     const char *reason=db?sqlite3_errmsg(db):"database unavailable";
@@ -75,6 +76,23 @@ static BOOL RBDBMigrateStableKeys(sqlite3 *db,NSError **error) {
     if(!ok){NSError *failure=RBDBError(db,@"Migrate durable book identities");sqlite3_exec(db,"ROLLBACK",NULL,NULL,NULL);if(error)*error=failure;}
     return ok;
 }
+static BOOL RBBookmarkString(NSString *value) {
+    return [value isKindOfClass:[NSString class]] && value.length &&
+        strlen(value.UTF8String ?: "") == [value lengthOfBytesUsingEncoding:NSUTF8StringEncoding];
+}
+static BOOL RBBookmarkInvalid(NSError **error) {
+    if(error)*error=[NSError errorWithDomain:@"Minstrel.ReadingStore" code:SQLITE_MISUSE
+        userInfo:@{NSLocalizedDescriptionKey:@"Invalid bookmark location or text"}];
+    return NO;
+}
+static NSDictionary *RBBookmarkRow(sqlite3_stmt *stmt) {
+    return @{@"id":@(sqlite3_column_int64(stmt,0)), @"chapter":RBDBText(stmt,1),
+        @"textAnchor":@(sqlite3_column_int64(stmt,2)), @"excerpt":RBDBText(stmt,3),
+        @"created":@(sqlite3_column_double(stmt,4))};
+}
+static BOOL RBBookmarkLocation(sqlite3_stmt *stmt,NSString *book,NSString *chapter,NSInteger anchor) {
+    return RBDBBind(stmt,1,book) && RBDBBind(stmt,2,chapter) && sqlite3_bind_int64(stmt,3,anchor)==SQLITE_OK;
+}
 @implementation RBReadingStore {
     sqlite3 *_db;
 }
@@ -84,6 +102,16 @@ static BOOL RBDBMigrateStableKeys(sqlite3 *db,NSError **error) {
         if(error)*error=RBDBError(_db,@"Open reading database");return nil;
     }
     sqlite3_busy_timeout(_db,1000);
+    sqlite3_stmt *version=NULL;
+    int rc=sqlite3_prepare_v2(_db,"PRAGMA user_version",-1,&version,NULL);
+    if(rc==SQLITE_OK)rc=sqlite3_step(version);
+    int current=rc==SQLITE_ROW?sqlite3_column_int(version,0):-1;
+    sqlite3_finalize(version);
+    if(current<0 || current>4){
+        if(error)*error=[NSError errorWithDomain:@"Minstrel.ReadingStore" code:SQLITE_SCHEMA
+            userInfo:@{NSLocalizedDescriptionKey:@"Unreadable or unsupported reading database version"}];
+        return nil;
+    }
     const char *schema="PRAGMA journal_mode=DELETE; PRAGMA synchronous=FULL;"
       "CREATE TABLE IF NOT EXISTS reading_position ("
       "book TEXT PRIMARY KEY NOT NULL, chapter TEXT NOT NULL,"
@@ -93,6 +121,12 @@ static BOOL RBDBMigrateStableKeys(sqlite3 *db,NSError **error) {
         if(error)*error=RBDBError(_db,@"Initialize reading database");return nil;
     }
     if(!RBDBMigratePositions(_db,error)||!RBDBMigrateStableKeys(_db,error))return nil;
+    if(current<4 && sqlite3_exec(_db,RB_BOOKMARK_MIGRATION,NULL,NULL,NULL)!=SQLITE_OK){
+        NSError *failure=RBDBError(_db,@"Migrate bookmarks");
+        if(!sqlite3_get_autocommit(_db))sqlite3_exec(_db,"ROLLBACK",NULL,NULL,NULL);
+        if(error)*error=failure;
+        return nil;
+    }
     return self;
 }
 - (void)dealloc { if(_db)sqlite3_close(_db); }
@@ -153,6 +187,54 @@ static BOOL RBDBMigrateStableKeys(sqlite3 *db,NSError **error) {
     sqlite3_finalize(stmt);
     if(ok&&sqlite3_exec(_db,"COMMIT",NULL,NULL,NULL)!=SQLITE_OK){ok=NO;failure=RBDBError(_db,@"Commit position");}
     if(!ok){sqlite3_exec(_db,"ROLLBACK",NULL,NULL,NULL);if(error)*error=failure;}
+    return ok;
+}
+- (NSArray *)bookmarksForBook:(NSString *)book error:(NSError **)error {
+    if(!RBBookmarkString(book)){RBBookmarkInvalid(error);return nil;}
+    NSMutableArray *rows=[NSMutableArray array];
+    sqlite3_stmt *stmt=NULL;
+    int rc=sqlite3_prepare_v2(_db,RB_BOOKMARK_LIST,-1,&stmt,NULL);
+    if(rc==SQLITE_OK && RBDBBind(stmt,1,book))
+        while((rc=sqlite3_step(stmt))==SQLITE_ROW)[rows addObject:RBBookmarkRow(stmt)];
+    if(rc!=SQLITE_DONE && error)*error=RBDBError(_db,@"List bookmarks");
+    sqlite3_finalize(stmt);
+    return rc==SQLITE_DONE?rows:nil;
+}
+- (NSDictionary *)addBookmarkForBook:(NSString *)book chapter:(NSString *)chapter anchor:(NSInteger)anchor excerpt:(NSString *)excerpt error:(NSError **)error {
+    if(!RBBookmarkString(book)||!RBBookmarkString(chapter)||!RBBookmarkString(excerpt)||anchor<0){
+        RBBookmarkInvalid(error);return nil;
+    }
+    if(sqlite3_exec(_db,"BEGIN IMMEDIATE",NULL,NULL,NULL)!=SQLITE_OK){
+        if(error)*error=RBDBError(_db,@"Begin bookmark save");return nil;
+    }
+    sqlite3_stmt *find=NULL,*insert=NULL;
+    int rc=sqlite3_prepare_v2(_db,RB_BOOKMARK_FIND,-1,&find,NULL);
+    if(rc==SQLITE_OK && RBBookmarkLocation(find,book,chapter,anchor))rc=sqlite3_step(find);
+    if(rc==SQLITE_DONE){
+        rc=sqlite3_prepare_v2(_db,RB_BOOKMARK_INSERT,-1,&insert,NULL);
+        if(rc==SQLITE_OK && RBBookmarkLocation(insert,book,chapter,anchor) && RBDBBind(insert,4,excerpt)
+            && sqlite3_bind_double(insert,5,[NSDate date].timeIntervalSince1970)==SQLITE_OK)rc=sqlite3_step(insert);
+        if(rc==SQLITE_DONE && sqlite3_reset(find)==SQLITE_OK)rc=sqlite3_step(find);
+    }
+    NSDictionary *row=rc==SQLITE_ROW?RBBookmarkRow(find):nil;
+    NSError *failure=row?nil:RBDBError(_db,@"Save bookmark");
+    sqlite3_finalize(find);
+    sqlite3_finalize(insert);
+    if(row && sqlite3_exec(_db,"COMMIT",NULL,NULL,NULL)!=SQLITE_OK)failure=RBDBError(_db,@"Commit bookmark");
+    if(failure){
+        sqlite3_exec(_db,"ROLLBACK",NULL,NULL,NULL);
+        if(error)*error=failure;
+        return nil;
+    }
+    return row;
+}
+- (BOOL)deleteBookmarkForBook:(NSString *)book chapter:(NSString *)chapter anchor:(NSInteger)anchor error:(NSError **)error {
+    if(!RBBookmarkString(book)||!RBBookmarkString(chapter)||anchor<0)return RBBookmarkInvalid(error);
+    sqlite3_stmt *stmt=NULL;
+    BOOL ok=sqlite3_prepare_v2(_db,RB_BOOKMARK_DELETE,-1,&stmt,NULL)==SQLITE_OK &&
+        RBBookmarkLocation(stmt,book,chapter,anchor) && sqlite3_step(stmt)==SQLITE_DONE;
+    if(!ok && error)*error=RBDBError(_db,@"Delete bookmark");
+    sqlite3_finalize(stmt);
     return ok;
 }
 @end

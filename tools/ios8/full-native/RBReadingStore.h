@@ -10,4 +10,7 @@
 // Read-only catalog snapshot with the last actual position-write timestamp.
 - (NSDictionary *)libraryActivitiesForBooks:(NSArray *)books error:(NSError **)error;
 - (BOOL)savePosition:(NSDictionary *)position forBook:(NSString *)book error:(NSError **)error;
+- (NSDictionary *)addBookmarkForBook:(NSString *)book chapter:(NSString *)chapter anchor:(NSInteger)anchor excerpt:(NSString *)excerpt error:(NSError **)error;
+- (NSArray *)bookmarksForBook:(NSString *)book error:(NSError **)error;
+- (BOOL)deleteBookmarkForBook:(NSString *)book chapter:(NSString *)chapter anchor:(NSInteger)anchor error:(NSError **)error;
 @end

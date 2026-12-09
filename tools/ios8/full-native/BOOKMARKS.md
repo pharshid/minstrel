@@ -39,3 +39,15 @@ For a jump, resolve the saved chapter against the current publication spine. Reu
 3. Hold a write lock on a second SQLite connection during migration, add and delete. Verify a visible error, no optimistic list change or partial migration, then release the lock and repeat successfully. Force a migration failure after table creation and verify rollback removes the table and preserves version 3.
 4. On the iOS 8 ARMv7 target, use the existing plain and narrated reader fixtures. Add in both scrolling and paged layouts, change font size, rotate, terminate, reopen and jump across chapters. Verify the saved character falls on the displayed page or visible line and survives another position save. With narration playing in another chapter, verify cue progression continues and follow stays off after the jump.
 5. Exercise a missing chapter, shorter text, changed excerpt, fast navigation during loading, repeated taps, and cancellation of deletion. Check VoiceOver labels, focus after deletion, list access from both reading modes and the final empty state. Ship the actions together after the store checks and device workflow pass.
+
+## Implementation status
+
+The store and schema v4 migration are implemented. The host SQLite check in
+tests/bookmark-sql.c exercises rollback, locking, ordering, persistence and
+book-scoped deletion. RBReadingPositionValidation includes native store checks
+for repeated adds, invalid offsets, reopen and repeated deletion.
+
+The UIKit actions, visible-text capture, staged jump and error handling described
+above remain to be implemented. Physical iOS 8 ARMv7 acceptance remains open,
+including executing the native validation, verifying reflow and listening
+continuity, and exercising VoiceOver and the failure cases in steps 4 and 5.
