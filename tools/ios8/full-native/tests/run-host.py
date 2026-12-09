@@ -63,7 +63,7 @@ def verify():
             subprocess.run([binary, *arguments], check=True)
 
     print("Running offline OPDS catalog tests", flush=True)
-    subprocess.run([sys.executable, "-m", "unittest", "discover", "-v",
+    subprocess.run([sys.executable, "-B", "-m", "unittest", "discover", "-v",
                     "-s", native.parents[1] / "opds"], check=True)
 
     if args.build or args.repro:

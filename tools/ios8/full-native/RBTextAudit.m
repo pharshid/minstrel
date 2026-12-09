@@ -271,7 +271,7 @@ static NSAttributedString *RBReaderTypography(NSAttributedString *source,NSDicti
 @end
 @implementation RBTextAudit
 - (BOOL)adoptIndex:(NSDictionary *)index members:(NSSet *)members {
-    if(![index isKindOfClass:[NSDictionary class]]||[index[@"format"] integerValue]!=4||
+    if(![index isKindOfClass:[NSDictionary class]]||[index[@"format"] integerValue]!=5||
         ![index[@"title"] isKindOfClass:[NSString class]]||![index[@"author"] isKindOfClass:[NSString class]]||
         ![index[@"chapterTitles"] isKindOfClass:[NSDictionary class]]||
         ![index[@"navigation"] isKindOfClass:[NSArray class]]||![index[@"nonlinear"] isKindOfClass:[NSArray class]])return NO;
@@ -331,7 +331,7 @@ static NSAttributedString *RBReaderTypography(NSAttributedString *source,NSDicti
     if(!structure)return;
     NSString *path=[self.cache stringByAppendingPathComponent:@".publication-index-v2.plist"];
     NSString *receiptPath=[self.cache stringByAppendingPathComponent:@".publication-index-receipt-v1.plist"];
-    NSData *data=[NSPropertyListSerialization dataWithPropertyList:@{@"format":@4,@"chapters":self.chapterPaths,@"cues":self.cuesByChapter,@"title":self.bookTitle,@"author":self.author,@"chapterTitles":self.chapterTitles,@"navigation":self.navigationEntries,@"nonlinear":self.nonlinearChapters.allObjects,@"omitted":@(self.omittedSpineCount)} format:NSPropertyListBinaryFormat_v1_0 options:0 error:nil];
+    NSData *data=[NSPropertyListSerialization dataWithPropertyList:@{@"format":@5,@"chapters":self.chapterPaths,@"cues":self.cuesByChapter,@"title":self.bookTitle,@"author":self.author,@"chapterTitles":self.chapterTitles,@"navigation":self.navigationEntries,@"nonlinear":self.nonlinearChapters.allObjects,@"omitted":@(self.omittedSpineCount)} format:NSPropertyListBinaryFormat_v1_0 options:0 error:nil];
     if(!data||data.length>8*1024*1024||![data writeToFile:path options:NSDataWritingAtomic error:nil])return;
     NSString *digest=RBDigest(path,8*1024*1024);
     if(digest)[@{@"identity":self.publicationIdentity,@"structure":structure,@"digest":digest} writeToFile:receiptPath atomically:YES];
@@ -458,11 +458,12 @@ static NSAttributedString *RBReaderTypography(NSAttributedString *source,NSDicti
     xmlDocPtr container=RBXML([NSData dataWithContentsOfFile:[self.cache stringByAppendingPathComponent:@"META-INF/container.xml"]]);
     if(!container)return RBFail(error,@"Invalid container.xml");
     __block NSString *opf=nil;
-    RBWalk(xmlDocGetRootElement(container),^(xmlNodePtr n){if(!opf&&RBIs(n,"rootfile"))opf=RBProperty(n,"full-path");});
+    RBWalk(xmlDocGetRootElement(container),^(xmlNodePtr n){if(!opf&&RBContainerRootfile(n)&&[RBProperty(n,"media-type") isEqual:@"application/oebps-package+xml"])opf=RBProperty(n,"full-path");});
     xmlFreeDoc(container);
     if(![memberSet containsObject:opf?:@""])return RBFail(error,@"Missing package document");
     xmlDocPtr package=RBXML([NSData dataWithContentsOfFile:[self.cache stringByAppendingPathComponent:opf]]);
     if(!package)return RBFail(error,@"Invalid package document");
+    if(!RBPackageRootIsValid(xmlDocGetRootElement(package))){xmlFreeDoc(package);return RBFail(error,@"Invalid EPUB package root or namespace");}
     NSMutableDictionary *manifest=[NSMutableDictionary dictionary],*overlays=[NSMutableDictionary dictionary],*types=[NSMutableDictionary dictionary];
     NSMutableArray *spine=[NSMutableArray array];
     NSMutableSet *nonlinearIDs=[NSMutableSet set];
@@ -481,10 +482,10 @@ static NSAttributedString *RBReaderTypography(NSAttributedString *source,NSDicti
                 if([properties containsObject:@"nav"])nav=path;
             }
         }
-        if(RBIs(n,"title")&&!title.length)title=RBNorm(RBContent(n));
-        if(RBIs(n,"creator")&&!author.length)author=RBNorm(RBContent(n));
-        if(RBIs(n,"meta")&&[RBProperty(n,"property") isEqual:@"rendition:layout"]&&[RBNorm(RBContent(n)) isEqual:@"pre-paginated"])fixed=YES;
-        if(RBIs(n,"spine")&&n->parent==xmlDocGetRootElement(package)&&xmlStrEqual(n->ns?n->ns->href:NULL,n->parent->ns?n->parent->ns->href:NULL))ncxID=RBProperty(n,"toc");
+        if(RBPackageDCMetadata(n,"title")&&!title.length)title=RBNorm(RBContent(n));
+        if(RBPackageDCMetadata(n,"creator")&&!author.length)author=RBNorm(RBContent(n));
+        if(RBIs(n,"meta")&&RBPackageChild(n,"metadata")&&![RBProperty(n,"refines") length]&&[RBProperty(n,"property") isEqual:@"rendition:layout"]&&[RBNorm(RBContent(n)) isEqual:@"pre-paginated"])fixed=YES;
+        if(RBPackageSection(n,"spine"))ncxID=RBProperty(n,"toc");
         if(RBIs(n,"itemref")&&RBPackageChild(n,"spine")){
             if(RBItemrefIsPrePaginated(n))fixed=YES;
             NSString *identifier=RBProperty(n,"idref");
@@ -630,7 +631,7 @@ static NSAttributedString *RBReaderTypography(NSAttributedString *source,NSDicti
         if(byChapter[chapter])[navigation addObjectsFromArray:byChapter[chapter]];
         else [navigation addObject:@{@"chapter":chapter,@"fragment":@"",@"title":titles[chapter],@"depth":@0}];
     }
-    NSDictionary *index=@{@"format":@4,@"chapters":chapters,@"cues":cues,@"title":title.length?title:self.bookPath.lastPathComponent.stringByDeletingPathExtension,@"author":author?:@"",@"chapterTitles":titles,@"navigation":navigation,@"nonlinear":nonlinear,@"omitted":@(omitted)};
+    NSDictionary *index=@{@"format":@5,@"chapters":chapters,@"cues":cues,@"title":title.length?title:self.bookPath.lastPathComponent.stringByDeletingPathExtension,@"author":author?:@"",@"chapterTitles":titles,@"navigation":navigation,@"nonlinear":nonlinear,@"omitted":@(omitted)};
     if(![self adoptIndex:index members:memberSet])return RBFail(error,@"Invalid or unsupported publication timeline");
     if(![self.publicationIdentity isEqual:RBIdentity(self.bookPath)])return RBFail(error,@"Book changed during publication indexing");
     [self commitIndexWithStructure:structure];
