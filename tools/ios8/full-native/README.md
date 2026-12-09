@@ -1,6 +1,6 @@
 # Minstrel Text: zero-JavaScript rendering experiment
 
-**Installed candidate: 0.14 on iPad mini 1 (iPad2,6), ARMv7, iOS 8.4.1. Automated physical-device suites passed; manual and extended acceptance remain incomplete.** The 0.15 development candidate adds [Storyteller device authorization](MILESTONE-0.15.md), with offline native regression results from a separate validation bundle. It has not replaced the installed 0.14 reader. See the [0.14 device report](MILESTONE-0.14-DEVICE.md), [recorded device results](tests/evidence/0.14-device-results.json), [0.14 host/build report](MILESTONE-0.14.md), [historical 0.13 device report](MILESTONE-0.13-DEVICE.md), [current roadmap](ROADMAP.md), and [verification procedure](VERIFICATION.md).
+**Installed candidate: 0.14 on iPad mini 1 (iPad2,6), ARMv7, iOS 8.4.1. Automated physical-device suites passed; manual and extended acceptance remain incomplete.** The [0.16 development candidate](MILESTONE-0.16.md) includes [0.15 Storyteller device authorization](MILESTONE-0.15.md) and a verified edition/shared-sentence model. Both passed offline native regressions in separate validation bundles; neither replaced the installed 0.14 reader. See the [0.14 device report](MILESTONE-0.14-DEVICE.md), [recorded device results](tests/evidence/0.14-device-results.json), [0.14 host/build report](MILESTONE-0.14.md), [historical 0.13 device report](MILESTONE-0.13-DEVICE.md), [current roadmap](ROADMAP.md), and [verification procedure](VERIFICATION.md).
 
 ## Supported scope
 

@@ -128,3 +128,7 @@ Storyteller 2.14.23 stores one shared location per account/book, while Minstrel 
 - [Official OPDS guide](https://storyteller-platform.dev/docs/reading/opds/)
 - [Version-specific client assessment](STORYTELLER-INTEGRATION.md)
 - [Sanitized deployment evidence](tests/evidence/storyteller-dev-2.14.23.json)
+
+## Private HTTPS gateway (0.16 session)
+
+A dedicated, loopback-only Caddy gateway now serves the existing server at https://127.0.0.1:8443. Host TLS 1.2 with P-256/RSA-SHA256, certificate verification, server health, setup page and unauthenticated 401 checks passed. Windows localhost can reach both 8001 and 8443. The server still has zero users; automated setup did not create an account. Complete the normal setup screen at http://127.0.0.1:8001/init before enabling LAN access. The iPad's trust store and host firewall were not changed. See the [0.16 milestone](MILESTONE-0.16.md) and the separate deployment gateway/README.md.

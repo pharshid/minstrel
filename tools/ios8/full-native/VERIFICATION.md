@@ -44,3 +44,5 @@ Fresh 0.14 automated evidence and normal-launch results are in the [0.14 device 
 - [ ] Exercise VoiceOver speech/gestures, selector focus, audio-slider adjustment, touch targets, share-sheet presentation and physical rotation. Inspect a representative publication corpus for clipped text, missing images, table layout, script direction and annotation/narration highlight alignment.
 - [x] Verify the backed-up pre-0.14 ordinary store migrates to schema 5 without losing the three original position rows; verify SQLite integrity and a second ordinary process launch. Bookmark/annotation persistence checks passed in the isolated model suite.
 - [ ] Exercise full backup restoration and retain fresh manual observations with the candidate.
+
+The [0.16 position-model milestone](MILESTONE-0.16.md) adds a twelfth portable C suite and 25 native model checks plus the actual rendered-sentence assertion in the native reader UI suite. These are isolated validation-bundle results, not live position synchronization.

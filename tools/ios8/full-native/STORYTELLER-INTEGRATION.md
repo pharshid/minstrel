@@ -4,7 +4,7 @@ Date: 2026-12-09
 
 ## Status and scope
 
-This is a **source-reviewed integration design** for authentication and position interoperability. The [0.15 development candidate](MILESTONE-0.15.md) subsequently implemented the initial session-only device-authorization and scoped OPDS steps and passed offline native checks. Live authentication, secure storage, edition binding and progress synchronization are not established. It targets the official published **Storyteller web-v2.14.23** release, source commit **deb8bbf4fcdcbb17fe05a19807da4b70304455ad**.
+This is a **source-reviewed integration design** for authentication and position interoperability. The [0.15 development candidate](MILESTONE-0.15.md) subsequently implemented the initial session-only device-authorization and scoped OPDS steps and passed offline native checks. The [0.16 candidate](MILESTONE-0.16.md) subsequently implemented and tested the bounded edition-proof and shared-sentence position model. Live authentication, secure storage, persistent download-to-edition binding and actual position synchronization are not established. It targets the official published **Storyteller web-v2.14.23** release, source commit **deb8bbf4fcdcbb17fe05a19807da4b70304455ad**.
 
 A native integration is feasible for explicitly publishing and retrieving a shared read-aloud sentence. Storyteller 2.14.23 cannot losslessly synchronize Minstrel's independent reading and listening anchors through its existing positions API. The server stores one timestamped Readium locator per user and book. Minstrel must retain its richer local state and treat the remote position as a separately selected shared location.
 
