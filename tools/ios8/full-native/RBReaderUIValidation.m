@@ -1,5 +1,6 @@
 #import "RBReaderUIValidation.h"
 #import "RBTextAudit.h"
+#import "RBRenderedFind.h"
 #import "RBPageMap.h"
 #import "RBPlaybackSession.h"
 #import "RBReadingPositionCoordinator.h"
@@ -239,7 +240,17 @@ static void CollectLabels(UIView *root,NSMutableArray *strings) {
                 NSArray *rows=tables.count==2?tables[0][@"rows"]:@[];
                 NSArray *first=rows.count?rows[0]:@[];
                 BOOL normalCell=first.count==2&&[first[0] isEqual:@"Normal row"]&&[first[1] isEqual:@"Preserved value"];
-                NSDictionary *checks=@{@"whitespaceHeavyFootnoteRejected":@(rejected),
+                NSString *rendered=[limits[@"text"] string];
+                NSArray *hits=RBFindMatches(rendered,@"cafe needle",100,nil);
+                BOOL exact=hits.count==2 && RBVerifyFindHit(rendered,hits[1]) &&
+                    [hits[1][@"range"] rangeValue].location>=NSMaxRange([hits[0][@"range"] rangeValue]) &&
+                    [[[rendered substringWithRange:[hits[1][@"range"] rangeValue]] precomposedStringWithCanonicalMapping] isEqual:@"Café needle"] &&
+                    !RBVerifyFindHit([rendered stringByAppendingString:@"!"],hits[1]);
+                NSOperation *cancelled=[NSOperation new];[cancelled cancel];
+                NSDictionary *checks=@{@"renderedFindExactRepeatedRange":@(exact),
+                    @"renderedFindRowLimit":@(RBFindMatches(rendered,@"cafe needle",1,nil).count==1),
+                    @"renderedFindCancellation":@(RBFindMatches(rendered,@"cafe needle",100,cancelled).count==0),
+                    @"whitespaceHeavyFootnoteRejected":@(rejected),
                     @"ordinaryFootnoteTailRetained":@(complete),@"oversizedTableCellMarked":@(cell),
                     @"oversizedTableCaptionMarked":@(caption),@"ordinaryTableRowRetained":@(normalCell),
                     @"largeFootnoteError":largeError.localizedDescription?:@"",

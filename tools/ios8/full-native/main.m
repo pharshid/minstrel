@@ -6,6 +6,7 @@
 #import <DTCoreText/DTCoreTextLayoutFrame.h>
 #import <DTCoreText/DTCoreTextLayoutLine.h>
 #import "RBTextAudit.h"
+#import "RBRenderedFind.h"
 #import "RBSMILValidation.h"
 #import "RBPlaybackSession.h"
 #import "RBPageMap.h"
@@ -164,6 +165,8 @@ static NSDictionary *RBMemory(void) {
 @property(nonatomic,strong) NSMutableDictionary *lifecycleReport;
 @property(nonatomic,strong) NSTimer *lifecycleTimer;
 @property(nonatomic,strong) NSMutableArray *highlightLayers;
+@property(nonatomic,strong) NSMutableArray *findLayers;
+@property(nonatomic,weak) RBRenderedFind *findController;
 @property(nonatomic,strong) NSTimer *timer;
 @property(nonatomic,strong) NSString *chapterPath;
 
@@ -386,6 +389,7 @@ static double RBListeningUptime(void){return [NSProcessInfo processInfo].systemU
 }
 - (void)openPublication:(NSString *)path {
     if(![RBLocalLibrary containsPath:path]){self.status.text=@"Local EPUB is no longer available.";return;}
+    [self.findController invalidate];
     [self savePosition];RBListeningBookChanged(&_listeningPolicy);[self.brightnessSession restore];[self cancelAutomaticChapterDisplay];self.busy=YES;self.typographyRendering=NO;self.renderGeneration++;self.chapterRequestGeneration++;[self.playback stop];[self.playback discardPreparation];[self.media clear];
     self.chapter=nil;self.pageMap=nil;self.preservesReflowAnchor=NO;self.currentID=nil;self.pendingPosition=nil;self.pendingNavFragment=nil;self.lastSavedPosition=nil;
     self.positionCoordinator=nil;self.listeningChapterPath=nil;self.listeningCues=nil;self.listeningChapterIndex=NSNotFound;self.displayLoading=NO;self.openingListening=NO;
@@ -568,9 +572,32 @@ static NSString *RBBookmarkExcerpt(NSString *text, NSUInteger anchor) {
         [self presentViewController:alert animated:YES completion:nil];
     }];
 }
+- (void)showRenderedFind {
+    if(self.busy||!self.chapter)return;
+    RBTextAudit *publication=self.publication;
+    NSDictionary *options=[[self effectiveRenderOptions] copy];
+    RBRenderedFind *find=[[RBRenderedFind alloc] initWithPublication:publication options:options current:self.chapterIndex worker:self.work select:^(NSDictionary *hit){
+        if(self.busy||self.publication!=publication||![options isEqual:[self effectiveRenderOptions]]){
+            self.status.text=@"Search location changed. Search again.";return;
+        }
+        NSUInteger anchor=[hit[@"range"] rangeValue].location;
+        [self displayChapter:[hit[@"index"] integerValue] anchor:anchor intent:RBChapterDisplayExplicit expectedExcerpt:nil findHit:hit completion:^{
+            self.findLayers=[NSMutableArray array];
+            CGRect rect=[self drawRange:[hit[@"range"] rangeValue] layers:self.findLayers color:[UIColor colorWithRed:0.2 green:0.65 blue:1 alpha:0.4]];
+            if(self.reader.scrollEnabled&&!CGRectIsNull(rect)){
+                CGRect target=[self.reader.attributedTextContentView convertRect:rect toView:self.reader];
+                [self.reader scrollRectToVisible:target animated:NO];
+            }
+            [self recordReadingPosition];
+        }];
+    }];
+    self.findController=find;
+    [self presentReaderController:find];
+}
 - (void)showContents {
     if(self.busy||!self.chapter||self.playback.state==RBPlaybackLoading)return;
     NSMutableArray *entries=[NSMutableArray array];
+    [entries addObject:@{@"title":@"Find in Book",@"find":@YES}];
     [entries addObject:@{@"title":@"Bookmarks",@"bookmarks":@YES}];
     for(NSDictionary *item in self.publication.navigationEntries){
         NSString *path=item[@"chapter"];
@@ -582,7 +609,7 @@ static NSString *RBBookmarkExcerpt(NSString *text, NSUInteger anchor) {
         [entries addObject:@{@"title":[prefix stringByAppendingString:item[@"title"]],@"detail":detail,@"index":@(index),@"fragment":item[@"fragment"],@"selected":@(index==(NSUInteger)self.chapterIndex)}];
     }
     __weak RBReader *weakSelf=self;
-    [self presentSelection:@"Contents" entries:entries action:^(NSDictionary *row){if(row[@"bookmarks"]){[weakSelf showBookmarks:nil];return;}[weakSelf navigateToChapter:[row[@"index"] integerValue] fragment:row[@"fragment"]];}];
+    [self presentSelection:@"Contents" entries:entries action:^(NSDictionary *row){if(row[@"find"]){[weakSelf showRenderedFind];return;}if(row[@"bookmarks"]){[weakSelf showBookmarks:nil];return;}[weakSelf navigateToChapter:[row[@"index"] integerValue] fragment:row[@"fragment"]];}];
 }
 - (void)navigateToChapter:(NSInteger)index fragment:(NSString *)fragment {
     if(self.busy||index<0||index>=(NSInteger)self.publication.chapterPaths.count)return;
@@ -955,6 +982,8 @@ static NSString *RBBookmarkExcerpt(NSString *text, NSUInteger anchor) {
     [self showPage:[self.pageMap pageForTextOffset:anchor] persist:NO];
 }
 - (void)showPage:(NSUInteger)index persist:(BOOL)persist {
+    for(CALayer *layer in self.findLayers)[layer removeFromSuperlayer];
+    self.findLayers=nil;
     NSDictionary *page=[self.pageMap pageAtIndex:index];
     if(!page){self.pageLabel.text=@"Continuous";[self updatePageAccessibility];return;}
     self.pageIndex=index;self.preservesReflowAnchor=NO;
@@ -1248,8 +1277,12 @@ static NSString *RBBookmarkExcerpt(NSString *text, NSUInteger anchor) {
     [self displayChapter:index anchor:anchor intent:intent expectedExcerpt:nil completion:completion];
 }
 - (void)displayChapter:(NSInteger)index anchor:(NSUInteger)anchor intent:(RBChapterDisplayIntent)intent expectedExcerpt:(NSString *)excerpt completion:(void(^)(void))completion {
+    [self displayChapter:index anchor:anchor intent:intent expectedExcerpt:excerpt findHit:nil completion:completion];
+}
+- (void)displayChapter:(NSInteger)index anchor:(NSUInteger)anchor intent:(RBChapterDisplayIntent)intent expectedExcerpt:(NSString *)excerpt findHit:(NSDictionary *)hit completion:(void(^)(void))completion {
     if(index<0||index>=(NSInteger)self.publication.chapterPaths.count)return;
-    [self savePosition];NSUInteger request=++self.chapterRequestGeneration;self.typographyRendering=NO;
+    if(!hit)[self savePosition];
+    NSUInteger request=++self.chapterRequestGeneration;self.typographyRendering=NO;
     self.displayLoading=YES;self.busy=YES;[self controls];
     self.status.text=@"Preparing native text…";
     NSString *path=self.publication.chapterPaths[index];
@@ -1269,6 +1302,12 @@ static NSString *RBBookmarkExcerpt(NSString *text, NSUInteger anchor) {
         }
         if(intent==RBChapterDisplayFollow)self.pendingFollowChapterPath=nil;
         else if(intent==RBChapterDisplayStoppedReading)self.pendingStoppedReadingChapterPath=nil;
+        if(hit){
+            if(!RBVerifyFindHit([r[@"text"] string],hit)){
+                self.busy=NO;self.status.text=@"Search location unavailable. Search again.";[self controls];return;
+            }
+            [self beginManualReading];
+        }
         if(excerpt&&![RBBookmarkExcerpt([r[@"text"] string],anchor) isEqual:excerpt]){
             self.busy=NO;self.status.text=error.localizedDescription?:@"Bookmark location unavailable";[self controls];return;
         }
@@ -1431,13 +1470,7 @@ static NSString *RBBookmarkExcerpt(NSString *text, NSUInteger anchor) {
     [self publishMedia];[self prefetchIfNeeded];[self controls];
     if(state==RBPlaybackPaused||state==RBPlaybackPlaying){[self applyPendingAutomaticChapterDisplay];[self startReaderUIValidationIfNeeded];[self observeLibraryIfReady];}
 }
-- (void)highlight:(NSString *)identifier scroll:(BOOL)scroll {
-    for(CALayer *layer in self.highlightLayers)[layer removeFromSuperlayer];[self.highlightLayers removeAllObjects];
-    self.currentID=identifier;
-    NSValue *rangeValue=self.chapter[@"ranges"][identifier];
-    self.geometryCount=0;
-    if(!rangeValue)return;
-    NSRange range=rangeValue.rangeValue;
+- (CGRect)drawRange:(NSRange)range layers:(NSMutableArray *)layers color:(UIColor *)color {
     DTAttributedTextContentView *view=self.reader.attributedTextContentView;
     CGRect unionRect=CGRectNull;
     for(DTCoreTextLayoutLine *line in view.layoutFrame.lines){
@@ -1449,9 +1482,20 @@ static NSString *RBBookmarkExcerpt(NSString *text, NSUInteger anchor) {
         CGRect rect=CGRectMake(frame.origin.x+MIN(first,last),frame.origin.y,MAX(1,fabs(last-first)),frame.size.height);
         if(!isfinite(rect.origin.x)||!isfinite(rect.origin.y)||CGRectIsEmpty(rect))continue;
         CALayer *layer=[CALayer layer];layer.frame=rect;layer.cornerRadius=2;
-        layer.backgroundColor=[UIColor colorWithRed:1 green:0.83 blue:0.1 alpha:0.32].CGColor;
-        [view.layer addSublayer:layer];[self.highlightLayers addObject:layer];unionRect=CGRectUnion(unionRect,rect);
+        layer.backgroundColor=color.CGColor;
+        [view.layer addSublayer:layer];[layers addObject:layer];unionRect=CGRectUnion(unionRect,rect);
     }
+    return unionRect;
+}
+- (void)highlight:(NSString *)identifier scroll:(BOOL)scroll {
+    for(CALayer *layer in self.highlightLayers)[layer removeFromSuperlayer];[self.highlightLayers removeAllObjects];
+    self.currentID=identifier;
+    NSValue *rangeValue=self.chapter[@"ranges"][identifier];
+    self.geometryCount=0;
+    if(!rangeValue)return;
+    NSRange range=rangeValue.rangeValue;
+    DTAttributedTextContentView *view=self.reader.attributedTextContentView;
+    CGRect unionRect=[self drawRange:range layers:self.highlightLayers color:[UIColor colorWithRed:1 green:0.83 blue:0.1 alpha:0.32]];
     self.geometryCount=self.highlightLayers.count;
     if(scroll&&!CGRectIsNull(unionRect)){
         self.preservesReflowAnchor=NO;

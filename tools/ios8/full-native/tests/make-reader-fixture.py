@@ -30,7 +30,7 @@ notes+=(
     '<p>REQUIRED NOTE TAIL</p></aside>'
 )
 limits=(
-    '<h1>Readable-text limit regression</h1>'
+    '<h1>Readable-text limit regression</h1><p>😀 Cafe\u0301 needle and <em>Café</em> needle</p>'
     '<table id="overflow-cell-table"><caption>Overflowing cell</caption>'
     '<thead><tr><th>Label</th><th>Value</th></tr></thead><tbody>'
     '<tr><td>Normal row</td><td>Preserved value</td></tr>'
