@@ -26,6 +26,12 @@
 - (void)openPublication:(NSString *)path;
 - (void)jumpToBookmark:(NSDictionary *)bookmark;
 - (void)navigateToChapter:(NSInteger)index fragment:(NSString *)fragment;
+- (void)openAnnotationRecord:(NSDictionary *)record;
+- (void)beginManualReading;
+- (void)resumeReading;
+- (void)resumeListening;
+- (void)setFollowPlayback:(BOOL)following;
+- (void)recordListeningPosition;
 - (BOOL)savePosition;
 - (dispatch_queue_t)work;
 @end
@@ -125,6 +131,51 @@ static void CollectLabels(UIView *root,NSMutableArray *strings) {
     UIViewController *p=self.reader.presentedViewController;
     if([p isKindOfClass:[UINavigationController class]])p=[(UINavigationController *)p topViewController];
     return p.view;
+}
+- (void)verifyAnnotationIntent:(NSDictionary *)record index:(NSUInteger)index completion:(void(^)(void))completion {
+    UIViewController *r=self.reader;if(self.done||!r)return;
+    self.began=[NSProcessInfo processInfo].systemUptime;
+    self.report[@"annotationIntentCase"]=@(index);
+    RBReadingPositionCoordinator *positions=[r valueForKey:@"positionCoordinator"];
+    NSDictionary *chapter=[r valueForKey:@"chapter"];
+    NSArray *names=@[@"manualReading",@"resumeReading",@"resumeListening",@"followChoice"];
+    [r openAnnotationRecord:record];
+    if(index<names.count){
+        // The request is queued on the publication worker. These user intents
+        // run before its main-thread callback even if rendering is very fast.
+        if(index==0)[r beginManualReading];
+        else if(index==1)[r resumeReading];
+        else if(index==2)[r resumeListening];
+        else [r setFollowPlayback:NO];
+    }
+    NSDictionary *expected=[positions.snapshot copy];
+    NSDictionary *reading=[positions.readingPosition copy],*listening=[positions.listeningPosition copy];
+    NSDictionary *options=[[r valueForKey:@"typographyOptions"] copy];
+    dispatch_async([r work],^{
+        // This barrier runs after rendering has enqueued the passage callback.
+        dispatch_async(dispatch_get_main_queue(),^{
+            if(self.done)return;
+            if(index<names.count){
+                BOOL rejected=!r.presentedViewController&&[r valueForKey:@"chapter"]==chapter&&[positions.snapshot isEqual:expected]&&
+                    [[r valueForKey:@"typographyOptions"] isEqual:options];
+                if(![self check:rejected name:[@"staleAnnotationOpenRejectedAfter_" stringByAppendingString:names[index]]])return;
+                [self verifyAnnotationIntent:record index:index+1 completion:completion];return;
+            }
+            UINavigationController *navigation=[r.presentedViewController isKindOfClass:[UINavigationController class]]?(UINavigationController *)r.presentedViewController:nil;
+            void (^verifyAndDismiss)(void)=^{
+                if(self.done)return;
+                RBAnnotatedTextController *passage=[navigation.topViewController isKindOfClass:[RBAnnotatedTextController class]]?(RBAnnotatedTextController *)navigation.topViewController:nil;
+                BOOL opened=passage&&[passage.chapter isEqual:record[@"chapter"]]&&[r valueForKey:@"chapter"]==chapter&&
+                    [positions.readingPosition isEqual:reading]&&((!listening&&!positions.listeningPosition)||[positions.listeningPosition isEqual:listening])&&
+                    [[r valueForKey:@"typographyOptions"] isEqual:options];
+                if(![self check:opened name:@"currentAnnotationOpenPreservesMainPositionsAndOptions"])return;
+                [r dismissViewControllerAnimated:NO completion:completion];
+            };
+            id<UIViewControllerTransitionCoordinator> transition=navigation.transitionCoordinator?:r.transitionCoordinator;
+            if(!transition||![transition animateAlongsideTransition:nil completion:^(id<UIViewControllerTransitionCoordinatorContext> context){verifyAndDismiss();}])
+                verifyAndDismiss();
+        });
+    });
 }
 - (void)tick:(NSTimer *)timer {
     if(self.done)return;
@@ -278,6 +329,9 @@ static void CollectLabels(UIView *root,NSMutableArray *strings) {
                 NSArray *rows=tables.count==2?tables[0][@"rows"]:@[];
                 NSArray *first=rows.count?rows[0]:@[];
                 BOOL normalCell=first.count==2&&[first[0] isEqual:@"Normal row"]&&[first[1] isEqual:@"Preserved value"];
+                NSString *annotationText=RBAnnotationText(limits);
+                NSRange annotationRange=annotationText.length?[annotationText rangeOfComposedCharacterSequencesForRange:NSMakeRange(0,MIN((NSUInteger)24,annotationText.length))]:NSMakeRange(0,0);
+                NSDictionary *annotationRecord=annotationText.length?@{@"chapter":@"Book/limits.xhtml",@"start":@(annotationRange.location),@"span":@(annotationRange.length),@"quote":[annotationText substringWithRange:annotationRange],@"fingerprint":RBAnnotationFingerprint(annotationText)}:nil;
                 NSString *rendered=[limits[@"text"] string];
                 NSArray *hits=RBFindMatches(rendered,@"cafe needle",100,nil);
                 BOOL exact=hits.count==2 && RBVerifyFindHit(rendered,hits[1]) &&
@@ -302,9 +356,12 @@ static void CollectLabels(UIView *root,NSMutableArray *strings) {
                         @"whitespaceHeavyFootnoteRejected",@"ordinaryFootnoteTailRetained",
                         @"oversizedTableCellMarked",@"oversizedTableCaptionMarked",@"ordinaryTableRowRetained"])
                         if(![self check:[checks[name] boolValue] name:name])return;
-                    NSString *documents=[NSSearchPathForDirectoriesInDomains(NSDocumentDirectory,NSUserDomainMask,YES) firstObject];
-                    [r openPublication:[documents stringByAppendingPathComponent:@"Minstrel-timed-plain-fixture.epub"]];
-                    [self advance];
+                    if(![self check:annotationRecord!=nil name:@"annotationIntentFixtureAvailable"])return;
+                    [self verifyAnnotationIntent:annotationRecord index:0 completion:^{
+                        NSString *documents=[NSSearchPathForDirectoriesInDomains(NSDocumentDirectory,NSUserDomainMask,YES) firstObject];
+                        [r openPublication:[documents stringByAppendingPathComponent:@"Minstrel-timed-plain-fixture.epub"]];
+                        [self advance];
+                    }];
                 });
             }
         });
@@ -321,6 +378,9 @@ static void CollectLabels(UIView *root,NSMutableArray *strings) {
         NSRange excerpt=[text rangeOfComposedCharacterSequencesForRange:NSMakeRange(anchor,MIN((NSUInteger)80,text.length-anchor))];
         self.bookmark=@{@"chapter":[r valueForKey:@"chapterPath"],@"textAnchor":@(anchor),@"excerpt":[text substringWithRange:excerpt]};
         RBReadingPositionCoordinator *positions=[r valueForKey:@"positionCoordinator"];
+        NSUInteger annotationIntent=[[r valueForKey:@"annotationRequestGeneration"] unsignedIntegerValue];
+        [r recordListeningPosition];
+        if(![self check:[[r valueForKey:@"annotationRequestGeneration"] unsignedIntegerValue]==annotationIntent name:@"listeningPositionRecordingKeepsAnnotationIntent"])return;
         [r savePosition];self.bookmarkListening=[positions.listeningPosition copy];
         positions.followsPlayback=YES;
         [r jumpToBookmark:self.bookmark];
