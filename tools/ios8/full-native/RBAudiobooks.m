@@ -2,6 +2,7 @@
 #import "RBAudiobookTime.h"
 #import "RBAudioSessionCoordinator.h"
 #import "RBPlaybackControls.h"
+#import "RBABZController.h"
 #import <sys/stat.h>
 
 static NSString *FileKey(NSString *path) {
@@ -17,7 +18,10 @@ static NSString *Title(NSArray *items,NSString *key) {
     return nil;
 }
 @interface RBAudiobooks () <AVAudioPlayerDelegate>
-@property(nonatomic,copy) NSString *path,*key,*author;
+@property(nonatomic,copy) NSString *path,*key,*author,*resumeKey,*loadedIdentity;
+@property(nonatomic,copy) BOOL (^validateSource)(void);
+@property(nonatomic,copy) void (^fileReleased)(void);
+@property(nonatomic) NSUInteger pendingLoads;
 @property(nonatomic,strong) NSArray *rows;
 @property(nonatomic,strong) AVAudioPlayer *player;
 @property(nonatomic,strong) NSTimer *timer;
@@ -27,9 +31,16 @@ static NSString *Title(NSArray *items,NSString *key) {
 @property(nonatomic) BOOL hadParent,departed;
 @end
 @implementation RBAudiobooks
+- (instancetype)initWithFilePath:(NSString *)path resumeKey:(NSString *)resumeKey validateSource:(BOOL(^)(void))validateSource released:(void(^)(void))released {
+    if((self=[super initWithStyle:UITableViewStylePlain])){_path=[path copy];_resumeKey=[resumeKey copy];_validateSource=[validateSource copy];_fileReleased=[released copy];}return self;
+}
+- (void)releaseFileIfUnused {
+    if(!self.departed||self.pendingLoads)return;
+    void (^release)(void)=self.fileReleased;self.fileReleased=nil;self.validateSource=nil;if(release)release();
+}
 - (void)viewDidLoad {
     [super viewDidLoad];
-    self.title=self.path.lastPathComponent?:@"Audiobooks";
+    if(!self.title)self.title=self.path.lastPathComponent?:@"Audiobooks";
     self.rows=@[];
     if(self.path){
         UIView *header=[[UIView alloc] initWithFrame:CGRectMake(0,0,self.tableView.bounds.size.width,72)];
@@ -50,18 +61,22 @@ static NSString *Title(NSArray *items,NSString *key) {
     [self loadAudio];
 }
 - (void)loadAudio {
-    NSUInteger generation=++self.loadGeneration;
+    NSUInteger generation=++self.loadGeneration;self.pendingLoads++;
+    BOOL (^validate)(void)=[self.validateSource copy];
     self.navigationItem.prompt=@"Loading…";self.position.enabled=NO;
     NSString *path=self.path;
     NSMutableArray *roots=[NSMutableArray arrayWithObject:@"/var/mobile/Media/Downloads"];
     NSString *documents=NSSearchPathForDirectoriesInDomains(NSDocumentDirectory,NSUserDomainMask,YES).firstObject;
     if(documents)[roots addObject:documents];
-    __weak RBAudiobooks *weakSelf=self;
-    dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT,0),^{@autoreleasepool{
-        NSMutableArray *rows=[NSMutableArray array];
+    // Keep ownership of any selected archive file through metadata completion.
+    RBAudiobooks *owner=self;
+    dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT,0),^{
+        NSMutableArray *rows=nil;
         NSString *title=nil,*author=nil,*key=nil;
-        AVAudioPlayer *player=nil;
-        if(path && (key=FileKey(path))){
+        __block AVAudioPlayer *player=nil;
+        @autoreleasepool {
+        rows=[NSMutableArray array];
+        if(path && (key=FileKey(path))&&(!validate||validate())){
             NSURL *url=[NSURL fileURLWithPath:path];
             player=[[AVAudioPlayer alloc] initWithContentsOfURL:url error:nil];
             if(!isfinite(player.duration)||player.duration<=0)player=nil;
@@ -75,33 +90,35 @@ static NSString *Title(NSArray *items,NSString *key) {
                     if(rows.count==2000)break;
                 }
                 [rows sortUsingComparator:^NSComparisonResult(NSDictionary *a,NSDictionary *b){return [a[@"time"] compare:b[@"time"]];}];
-                if(![key isEqual:FileKey(path)]){player=nil;key=nil;[rows removeAllObjects];}
+                if(![key isEqual:FileKey(path)]||(validate&&!validate())){player=nil;key=nil;[rows removeAllObjects];}
             }
         }else if(!path){
             for(NSString *root in roots){
                 for(NSString *name in [[[NSFileManager defaultManager] contentsOfDirectoryAtPath:root error:nil] sortedArrayUsingSelector:@selector(localizedCaseInsensitiveCompare:)]){
                     if(rows.count>=500)break;
-                    if([name hasPrefix:@"."]||![@[@"mp3",@"m4b"] containsObject:name.pathExtension.lowercaseString])continue;
+                    if([name hasPrefix:@"."]||![@[@"mp3",@"m4b",@"abz"] containsObject:name.pathExtension.lowercaseString])continue;
                     NSString *file=[root stringByAppendingPathComponent:name];
                     if(FileKey(file))[rows addObject:file];
                 }
                 if(rows.count>=500)break;
             }
         }
+        } // Drain metadata assets before a main-thread cancellation can release the file.
         dispatch_async(dispatch_get_main_queue(),^{
-            RBAudiobooks *s=weakSelf;
-            if(!s||s.departed||generation!=s.loadGeneration)return;
-            s.rows=rows;s.key=key;s.player=player;s.author=author;player.delegate=s;
+            RBAudiobooks *s=owner;s.pendingLoads--;
+            if(s.departed||generation!=s.loadGeneration){[player stop];player=nil;[s releaseFileIfUnused];return;}
+            if(player&&(![key isEqual:FileKey(path)]||(validate&&!validate()))){[player stop];player=nil;[rows removeAllObjects];}
+            s.rows=rows;s.loadedIdentity=player?key:nil;s.key=player?(s.resumeKey?:key):nil;s.player=player;s.author=author;player.delegate=s;
             player.enableRate=YES;
             NSUserDefaults *settings=[NSUserDefaults standardUserDefaults];
-            NSString *rateKey=[key stringByAppendingString:@"/rate"];
+            NSString *storageKey=s.key,*rateKey=[storageKey stringByAppendingString:@"/rate"];
             player.rate=RBClampedPlaybackRate(rateKey&&[settings objectForKey:rateKey]?[settings doubleForKey:rateKey]:1);
-            player.currentTime=RBAudiobookPosition(key?[settings doubleForKey:key]:0,player.duration,1);
+            player.currentTime=RBAudiobookPosition(storageKey?[settings doubleForKey:storageKey]:0,player.duration,1);
             s.title=title?:s.title;
-            s.navigationItem.prompt=path?(player?author:@"Unable to read audio"):(rows.count?@"Local M4B and MP3 • Up to 500 files":@"Add M4B or MP3 files to Downloads or Documents");
+            s.navigationItem.prompt=path?(player?author:@"Unable to read audio"):(rows.count?@"Local M4B, MP3 and ABZ • Up to 500 files":@"Add M4B, MP3 or ABZ files to Downloads or Documents");
             [s updatePosition];[s.tableView reloadData];
         });
-    }});
+    });
 }
 - (void)audioEvent:(NSNotification *)event {
     if(![NSThread isMainThread]){__weak RBAudiobooks *weakSelf=self;dispatch_async(dispatch_get_main_queue(),^{[weakSelf audioEvent:event];});return;}
@@ -138,6 +155,7 @@ static NSString *Title(NSArray *items,NSString *key) {
 }
 - (void)finishBrowsing {
     self.departed=YES;self.loadGeneration++;[self pause];
+    self.player.delegate=nil;[self.player stop];self.player=nil;[self releaseFileIfUnused];
     void (^closed)(void)=self.closed;self.closed=nil;if(closed)closed();
 }
 - (void)didMoveToParentViewController:(UIViewController *)parent {
@@ -150,7 +168,8 @@ static NSString *Title(NSArray *items,NSString *key) {
     if(self.isBeingDismissed||self.navigationController.isBeingDismissed)[self finishBrowsing];
 }
 - (void)dealloc {
-    [[NSNotificationCenter defaultCenter] removeObserver:self];[_timer invalidate];_player.delegate=nil;[_player stop];
+    [[NSNotificationCenter defaultCenter] removeObserver:self];[_timer invalidate];_player.delegate=nil;[_player stop];_player=nil;
+    void (^release)(void)=_fileReleased;if(release)release();
     void (^closed)(void)=_closed;
     if(closed){if([NSThread isMainThread])closed();else dispatch_async(dispatch_get_main_queue(),closed);}
 }
@@ -189,13 +208,16 @@ static NSString *Title(NSArray *items,NSString *key) {
     NSInteger i=index.row;
     if(!self.path){
         if(i<0||i>=(NSInteger)self.rows.count)return;
-        RBAudiobooks *book=[RBAudiobooks new];book.path=self.rows[i];[self.navigationController pushViewController:book animated:YES];return;
+        NSString *file=self.rows[i];
+        UIViewController *book=[file.pathExtension.lowercaseString isEqual:@"abz"]?[[RBABZController alloc] initWithArchivePath:file]:
+            [[RBAudiobooks alloc] initWithFilePath:file resumeKey:nil validateSource:nil released:nil];
+        [self.navigationController pushViewController:book animated:YES];return;
     }
     if(!self.player||self.departed||i<0||i>=4+(NSInteger)self.rows.count)return;
     if(i==0){
         if(self.player.playing){[self pause];return;}
         if([UIApplication sharedApplication].applicationState!=UIApplicationStateActive)return;
-        if(![self.key isEqual:FileKey(self.path)]){[self pause];self.navigationItem.prompt=@"Audio file changed • Reopen it from the list";return;}
+        if(![self.loadedIdentity isEqual:FileKey(self.path)]||(self.validateSource&&!self.validateSource())){[self pause];self.navigationItem.prompt=@"Audio source changed • Reopen it from the list";return;}
         NSError *error=nil;
         if(self.player.currentTime>=self.player.duration)self.player.currentTime=0;
         if([RBAudioSessionCoordinator activatePlayback:&error]&&[self.player play]){
