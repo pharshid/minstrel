@@ -1,20 +1,14 @@
 # Minstrel Text: zero-JavaScript rendering experiment
 
-**Current milestone: [0.9 — playback controls and independent positions](MILESTONE-0.9.md).**
-The reader provides 0.5–2× pitch-preserving playback on its AVAudioEngine and
-AVAudioPlayer backends, tap-to-play and source-time transport controls, and
-independent reading/listening positions with resume and follow modes. Native
-appearance, content details, selection and accessibility controls remain available.
-See the [current controls guide](READING-CONTROLS.md),
-[playback acceptance guide](PLAYBACK-CONTROLS.md), and [priority roadmap](ROADMAP.md).
-The sections below preserve the earlier milestone history; their remaining-work
-lists describe those earlier builds. The [0.8 milestone](MILESTONE-0.8.md) retains
-its original scheduling, content and full-book validation receipts.
+**Current milestone: 0.13, installed as reading-v13-identity on iPad mini 1 (iPad2,6), ARMv7, iOS 8.4.1.** See the [device acceptance report](MILESTONE-0.13-DEVICE.md), [recorded results](tests/evidence/0.13-device-results.json), and [release checklist](ROADMAP.md#release-checklist).
 
-Target: iPad mini 1 (iPad2,6), iOS 8.4.1, ARMv7. This is a separate
-experimental reader, separate from the current production Minstrel. Validation
-uses the user's Moby-Dick (Frank Muller, read-along) EPUB and generated fixtures;
-broader EPUB/SMIL compatibility remains a roadmap item.
+## Supported scope
+
+Minstrel Text is an experimental offline reader for local reflowable EPUBs. It renders XHTML spine sections with native text selection and supports timed SMIL passages alongside untimed sections. Validation covers the Frank Muller Moby-Dick read-along and generated fixtures. Compatibility with other publications depends on their markup, layout and media overlays.
+
+Both audio backends support 0.5–2× pitch-preserving playback, tap-to-play, seeking, and independent reading and listening positions. The local library provides cached covers, metadata, sorting and progress. Readers can set per-book appearance, display controls, a sleep timer and optional resume rewind. The persistent position key tolerates mount-device changes for the same local file. Replacing or copying a file can change its identity.
+
+The [reading controls](READING-CONTROLS.md) and [playback guide](PLAYBACK-CONTROLS.md) describe earlier control validation. The [roadmap](ROADMAP.md) tracks remaining work. Build and milestone notes below include historical results.
 
 ## Build and installation
 
