@@ -48,6 +48,8 @@ Generate the five small native fixtures:
 python3 tools/ios8/full-native/tests/make-abz-fixtures.py --output /tmp/minstrel-abz-fixtures
 ```
 
+Copy the five generated `Minstrel-abz-*.abz` files to app Documents and launch with `--verify-native-abz`. This dedicated action skips ordinary EPUB startup and the user’s reading database/preferences, and writes `Documents/native-abz-result.plist`. Missing fixtures produce an explicit failed report.
+
 `RBRunABZValidation(directory)` in `RBABZValidation.h` consumes those fixtures. Call it from the main thread or another worker, not from `RBABZWorker` itself. It checks playlist order/Unicode, missing and unsupported rows, numeric fallback, extraction of just the selected member, live lease protection, no autoplay, stable resume keys across fresh cache files, source replacement, cancellation, CRC failure cleanup, playlist limits and empty audio rejection. Its result is a property-list-compatible dictionary containing `ok`, `runID` and individual checks.
 
 The native checks compile for ARMv7, but have not run on the physical iPad in this cloud session. Remaining acceptance includes real audio formats, extended playback, back navigation during metadata loading/extraction, background cancellation, interruption and route changes, speed/resume across an app restart, and physical-device memory/disk behavior.

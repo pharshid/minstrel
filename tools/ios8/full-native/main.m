@@ -26,6 +26,7 @@
 #import "RBOPDSController.h"
 #import "RBComics.h"
 #import "RBComicValidation.h"
+#import "RBABZValidation.h"
 #import "RBLibraryValidation.h"
 #import "RBReadingUI.h"
 #import "RBAnnotationUI.h"
@@ -72,6 +73,7 @@ static NSDictionary *RBMemory(void) {
 @property(nonatomic) NSUInteger annotationRequestGeneration;
 @property(nonatomic) BOOL readerUITesting;
 @property(nonatomic) BOOL comicTesting,comicTestStarted;
+@property(nonatomic) BOOL abzTesting,abzTestStarted;
 @property(nonatomic) BOOL readerUITestStarted;
 @property(nonatomic) BOOL realInterruptionTesting;
 @property(nonatomic) BOOL backgroundFallbackTesting;
@@ -237,6 +239,7 @@ static double RBListeningUptime(void){return [NSProcessInfo processInfo].systemU
     self.catalogObservationRunID=[NSUUID UUID].UUIDString;
     self.readerUITesting=[args containsObject:@"--verify-native-reader-ui"];
     self.comicTesting=[args containsObject:@"--verify-native-comics"];
+    self.abzTesting=[args containsObject:@"--verify-native-abz"];
     self.p0Testing=[args containsObject:@"--verify-native-p0"];
     self.speedTesting=[args containsObject:@"--verify-native-speed"];
     self.enduranceSeconds=180;self.enduranceRate=1;
@@ -274,7 +277,7 @@ static double RBListeningUptime(void){return [NSProcessInfo processInfo].systemU
     // Independent validation launches always begin at their fixture's initial
     // chapter. Reopening books within a run still exercises saved positions.
     if(self.p0Testing||self.readerUITesting||self.appearanceTesting||self.listeningTesting)[[NSFileManager defaultManager] removeItemAtPath:RBReportPath(database) error:nil];
-    if(!self.comicTesting&&!self.smilTesting&&!self.catalogTesting&&!self.testing&&!self.transitionTesting&&!self.cacheRepairTest&&!self.lifecycleTesting&&!self.realInterruptionTesting&&!self.backgroundFallbackTesting&&!self.speedTesting)
+    if(!self.abzTesting&&!self.comicTesting&&!self.smilTesting&&!self.catalogTesting&&!self.testing&&!self.transitionTesting&&!self.cacheRepairTest&&!self.lifecycleTesting&&!self.realInterruptionTesting&&!self.backgroundFallbackTesting&&!self.speedTesting)
         self.readingStore=[[RBReadingStore alloc] initWithPath:RBReportPath(database) error:&storeError];
     self.storageFailed=storeError!=nil;
     [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(saveBeforeBackground:) name:UIApplicationDidEnterBackgroundNotification object:nil];
@@ -385,7 +388,8 @@ static double RBListeningUptime(void){return [NSProcessInfo processInfo].systemU
         UISwipeGestureRecognizer *swipe=[[UISwipeGestureRecognizer alloc] initWithTarget:self action:@selector(turnPage:)];
         swipe.direction=[direction unsignedIntegerValue];[self.reader addGestureRecognizer:swipe];[narrationTap requireGestureRecognizerToFail:swipe];
     }
-    if(self.comicTesting){self.status.text=@"Preparing comic verification…";return;}
+    if(self.abzTesting){self.status.text=@"Preparing audiobook archive verification…";[self controls];return;}
+    if(self.comicTesting){self.status.text=@"Preparing comic verification…";[self controls];return;}
     if(self.smilTesting){RBRunSMILValidation(self);return;}
     if(self.catalogTesting){RBRunLibraryValidation(self);return;}
     NSString *path=nil;
@@ -402,13 +406,26 @@ static double RBListeningUptime(void){return [NSProcessInfo processInfo].systemU
 }
 - (void)viewDidAppear:(BOOL)animated {
     [super viewDidAppear:animated];
+    if(self.abzTesting&&!self.abzTestStarted){
+        self.abzTestStarted=YES;
+        NSString *directory=NSSearchPathForDirectoriesInDomains(NSDocumentDirectory,NSUserDomainMask,YES).firstObject;
+        __weak RBReader *weakSelf=self;
+        dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT,0),^{@autoreleasepool{
+            NSMutableDictionary *report=[RBRunABZValidation(directory) mutableCopy];
+            report[@"finishedAt"]=[NSDate date];
+            BOOL saved=[report writeToFile:RBReportPath(@"native-abz-result.plist") atomically:YES];
+            dispatch_async(dispatch_get_main_queue(),^{
+                weakSelf.status.text=!saved?@"Could not save audiobook archive verification":([report[@"ok"] boolValue]?@"Audiobook archive verification passed":@"Audiobook archive verification failed; see report");
+            });
+        }});
+    }
     if(self.comicTesting&&!self.comicTestStarted&&!self.presentedViewController){
         self.comicTestStarted=YES;RBRunComicValidation(self);
     }
 }
 - (void)dealloc {[[NSNotificationCenter defaultCenter] removeObserver:self];}
 - (BOOL)isTestLaunch {
-    return self.comicTesting||self.smilTesting||self.listeningTesting||self.appearanceTesting||self.catalogTesting||self.p0Testing||self.speedTesting||self.testing||self.transitionTesting||self.lifecycleTesting||self.libraryTesting||self.textLibraryTesting||self.storageWriteTest||self.storageRestoreTest||self.cacheRepairTest||self.readerUITesting||self.realInterruptionTesting||self.backgroundFallbackTesting;
+    return self.abzTesting||self.comicTesting||self.smilTesting||self.listeningTesting||self.appearanceTesting||self.catalogTesting||self.p0Testing||self.speedTesting||self.testing||self.transitionTesting||self.lifecycleTesting||self.libraryTesting||self.textLibraryTesting||self.storageWriteTest||self.storageRestoreTest||self.cacheRepairTest||self.readerUITesting||self.realInterruptionTesting||self.backgroundFallbackTesting;
 }
 - (void)openPublication:(NSString *)path {
     if(![RBLocalLibrary containsPath:path]){self.status.text=@"Local EPUB is no longer available.";return;}

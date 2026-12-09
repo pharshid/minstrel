@@ -50,6 +50,7 @@ def verify():
          [native / "tests/catalog-fields.opf"]),
         ("test-opds-core", ["RBOPDSCore.c"], xml, []),
         ("test-comic-policy", ["RBComicPolicy.c"], [], []),
+        ("test-abz-playlist", ["RBABZPlaylist.c"], [], []),
     ]
     with tempfile.TemporaryDirectory(prefix="minstrel-tests-") as directory:
         for name, sources, libraries, arguments in suites:

@@ -1,14 +1,45 @@
 # Full-native release verification
 
-- [ ] From the repository root, run `python3 tools/ios8/full-native/tests/run-host.py`. Require all ten native C suites and the offline OPDS Python suite to pass. The C suites cover listening policy, SMIL, source search, package structure, persistent bookmark/annotation SQL, rendered-find bounds, audiobook time bounds, catalog fields, native OPDS policy and atomic publication, and comic ordering/image limits. Use Python 3.7+, a host C99 compiler, and host libxml2 and SQLite development headers and libraries. The runner uses local pkg-config metadata when available. For nonstandard installations set `CC`, `CPPFLAGS`, `CFLAGS`, or `LDFLAGS`. `SQLITE_FLAGS` can supply both the SQLite include path and link flags. A compiler, linker, or test failure stops the run before packaging.
-- [ ] Add `--build /path/to/dedicated-output` to build the ARMv7 IPA after testing. Use a dedicated output directory because the builder replaces its stage. Supply existing local checkouts of DTCoreText 1.6.27 and DTFoundation 1.7.5 with `--refs DIR`, if outside the builder's default location. The builder checks their revisions and cleanliness. Use `--sdk`, `--toolchain`, and `--signer` for alternative local tool paths.
-- [ ] For reproducibility, add `--repro` to compare every object and both signed and unsigned IPAs across two fresh staging paths. Record the commit and candidate IPA SHA-256.
+The 0.14 candidate's host/build results and its device results are separate gates. The latest accepted device baseline remains 0.13; its reports do not certify new code.
+
+## Host regression and packaging
+
+From the repository root:
+
+```sh
+CFLAGS='-O2 -Wall -Wextra -Werror' \
+  python3 tools/ios8/full-native/tests/run-host.py \
+  --build /path/to/dedicated-output --repro
+```
+
+- Require all eleven native C suites and both offline OPDS Python tests to pass. C coverage includes listening policy, SMIL, source search, package structure, persistent bookmark/annotation SQL, rendered-find bounds, audiobook time bounds, catalog fields, OPDS policy/publication, comic ordering/image limits and ABZ playlists/path/order/budgets.
+- Use Python 3.7+, a host C99 compiler, and host libxml2 and SQLite development headers/libraries. The runner uses local pkg-config metadata. Nonstandard paths can be supplied through `CC`, `CPPFLAGS`, `CFLAGS`, `LDFLAGS` and `SQLITE_FLAGS`; the last accepts both include and link flags. Do not mix the full Apple SDK include tree into a host C build.
+- The builder replaces its stage, so choose a dedicated output directory. It requires the ARMv7 toolchain, iPhoneOS SDK, signer, and clean pinned DTCoreText 1.6.27 / DTFoundation 1.7.5 checkouts. Use `--refs DIR`, `--sdk`, `--toolchain` or `--signer` for alternative locations.
+- `--repro` compares every object and both signed and unsigned IPAs across two fresh staging paths. Record the exact source commit, bundle version, candidate path/size/SHA-256 and complete test/build result. Compilation does not execute UIKit, Foundation or AVFoundation device assertions.
+
+## Dedicated native fixtures
+
+Back up app Documents, reading database files and preferences before installing a development candidate or exercising schema migration. Keep ordinary user data separate from generated fixtures. Record candidate digest, device/OS, fixture version, run ID and the fresh report for every native gate.
+
+| Area | Fixture and launch | Result |
+|---|---|---|
+| Search, bookmarks, notes/highlights and reader integration | Run `python3 tools/ios8/full-native/tests/make-reader-fixture.py OUTPUT/Minstrel-reader-fixture.epub --source-epub /path/to/known-moby-dick.epub` from the repository root. The source must contain `epub/Audio/000-opening.m4a`. Copy both generated EPUBs, `Minstrel-reader-fixture.epub` and `Minstrel-timed-plain-fixture.epub`, to app Documents, then launch `--verify-native-reader-ui`. | `Documents/native-reader-ui-result.plist`; requires the new search/bookmark/annotation assertions and its offline OPDS subreport to pass. |
+| Native OPDS parser/transfer logic | Included in the reader UI launch through `RBOPDSNativeValidation()`. Uses local synthetic responses/files and an isolated transfer directory. | The reader report's `opds` dictionary must have `ok=true`. No live catalog request is made by this fixture. |
+| CBZ | Generate fixtures with `tests/make-comic-fixtures.py OUTPUT`, copy all four `Minstrel-comic-*.cbz` files to app Documents, launch `--verify-native-comics`. | `Documents/native-comic-result.plist`; includes model and presented-controller checks, isolated defaults and a bounded UI timeout. |
+| ABZ | Generate fixtures with `tests/make-abz-fixtures.py --output OUTPUT`, copy all five `Minstrel-abz-*.abz` files to app Documents, launch `--verify-native-abz`. | `Documents/native-abz-result.plist`; checks ordering, selected extraction, lease lifetime, identity, cancellation and cleanup. |
+
+CBZ and ABZ launches skip ordinary EPUB startup and the user's reading store. Missing fixtures are failures. Inspect report timestamps/run IDs to avoid treating an older report as a new pass. Run the existing P0, content, SMIL, listening, appearance, storage and lifecycle gates on the new candidate as described in their guides, including both EPUB playback backends.
 
 ## Physical acceptance on iPad mini 1 (iPad2,6), iOS 8.4.1
 
-Record the candidate hash, device, OS, fixture, run ID and observed outcome for each gate. Prior results and outstanding checks are recorded in the [0.13 device report](MILESTONE-0.13-DEVICE.md).
+Prior outcomes are in the [0.13 device report](MILESTONE-0.13-DEVICE.md). Every item below is pending for 0.14 until fresh results are retained.
 
-- [ ] Cold launch and reopen a real book. Check paused position and appearance across process restart and a second device reboot. Verify brightness through background and foreground transitions.
-- [ ] Use touch to search, follow a repeated match, add a bookmark and return to it after relaunch. Physically rotate the iPad and check the visible anchor in both orientations. Exercise VoiceOver speech and gestures.
-- [ ] Run sustained synchronized playback across chapter boundaries, lock and unlock, use physical accessory controls, and interrupt and resume playback. Record audible discontinuities and position drift.
-- [ ] Inspect representative pages across the book for clipped text, missing images and incorrect highlighting. Retain fresh reports and manual observations with the candidate.
+- [ ] Cold launch and reopen a real EPUB. Confirm paused reading/listening anchors and per-book appearance across process restart and a second device reboot. Exercise brightness through actual background/foreground transitions.
+- [ ] Search within a chapter and across the book, including repeated accented text, cancellation, a no-result query and a book exceeding the scan budget. Verify the selected occurrence after reflow, bookmark/relaunch navigation and clear partial-result feedback.
+- [ ] Select text, add/edit/delete a highlight or note, navigate to it, and verify both main-page and selectable-text highlights. Exercise small caps, font/width changes, dictionary-unavailable behavior, export completion/cancel, and delayed note navigation superseded by a newer manual action.
+- [ ] Open local MP3/M4B and real ABZ audio formats. Seek, change speed, pause, reopen and confirm source-time resume. Leave during metadata loading/extraction, background the app, remove headphones and trigger an interruption. Verify cleanup and that EPUB positions remain unchanged while audiobook playback owns the session.
+- [ ] Open representative CBZs, change pages rapidly, use the page picker, pinch/pan/double-tap and rotate. Check corrupted/oversized-image feedback, prior-page preservation, independent resume after restart and sustained memory use.
+- [ ] With an explicitly selected catalog, exercise OPDS navigation, pagination and live EPUB/MP3/M4B acquisition. Test Stop during transfer/finalization, background cancellation, existing-name collisions, low storage, interrupted transport, invalid content and successful library refresh. Confirm no partial file becomes a local publication.
+- [ ] Run sustained synchronized EPUB playback across chapter boundaries, lock/unlock, physical accessory controls and real interruptions. Record audible discontinuities, source-time drift and foreground/background behavior for both backends.
+- [ ] Exercise VoiceOver speech/gestures, selector focus, audio-slider adjustment, touch targets, share-sheet presentation and physical rotation. Inspect a representative publication corpus for clipped text, missing images, table layout, script direction and annotation/narration highlight alignment.
+- [ ] Check schema migration with a backed-up pre-0.14 reading store, preserving bookmarks and independent positions. Exercise supported backup/recovery procedures and retain fresh machine reports plus manual observations with the candidate.

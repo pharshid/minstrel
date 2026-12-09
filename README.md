@@ -1,5 +1,13 @@
 # Minstrel 
 
+## Minstrel Text native iOS 8 development
+
+The `ios8-modernization` branch also contains **Minstrel Text**, a native Objective-C/Core Text reader for iPad mini 1 (ARMv7, iOS 8.4.1). Its development candidate is 0.14; the latest device-validated milestone is 0.13. Start with the [native reader guide](tools/ios8/full-native/README.md), [current scope and remaining work](tools/ios8/full-native/ROADMAP.md), and [verification procedure](tools/ios8/full-native/VERIFICATION.md).
+
+The remainder of this README documents the original 2015 Cordova application. Its feature list, installation links and version number describe that historical application and do not establish native Minstrel Text support or current store availability.
+
+## Original Minstrel application
+
 **Minstrel** is a FLOSS hybrid reading app specifically designed for Audio-eBooks
 
 * Version: 3.0.1

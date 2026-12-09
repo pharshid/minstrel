@@ -1,17 +1,22 @@
 # Native reader roadmap
 
-The installed 0.13 candidate is reading-v13-identity. The cumulative device run supersedes the earlier host-only candidate record. [Device report](MILESTONE-0.13-DEVICE.md) · [Hardware results](tests/evidence/0.13-device-results.json)
+The development candidate is 0.14. Its new reader, catalog and format workflows require fresh physical acceptance. The latest device-validated candidate remains 0.13, reading-v13-identity. Its cumulative run supersedes the earlier 0.13 host-only record. [0.13 device report](MILESTONE-0.13-DEVICE.md) · [Hardware results](tests/evidence/0.13-device-results.json) · [Current verification procedure](VERIFICATION.md)
 
-| Priority | Delivered scope | Remaining work |
+| Area | Implemented scope | Remaining work |
 |---|---|---|
-| P0 | Pitch-preserving speed, tap-to-play, slider and skip controls, independent positions, resume and follow on both backends | Extended endurance and physical interaction checks |
-| P1 | [Metadata catalog, covers and progress](MILESTONE-0.10.md), [per-book appearance and display controls](MILESTONE-0.11.md), [sleep timer and resume rewind](MILESTONE-0.12.md), [SMIL clock parsing and bounded duration probes](MILESTONE-0.13.md) | Wider EPUB/SMIL coverage and visual fidelity |
-| P2 | Initial bookmark capture/list/jump/delete workflow and bounded portable search scanner | Physical bookmark acceptance; search UI and rendered-range mapping; dictionary, notes, permanent highlights and standalone M4B/MP3 playback |
-| P3 | | Fixed-layout EPUB, CBZ, ABZ, Storyteller/OPDS and progress synchronization |
+| EPUB narration | Pitch-preserving speed, tap-to-play, slider/skip, independent positions, resume/follow on both backends; sleep timer and resume rewind | Current-candidate endurance, physical controls, interruption and reboot acceptance |
+| Reading workflow | Rendered chapter/book search with verified occurrences; exact bookmark navigation; persistent page/selection highlights, editable notes, dictionary lookup and JSON note export | Physical selection, VoiceOver, reflow and share-sheet acceptance; portable annotation import and vocabulary tools |
+| Local library | Metadata, covers, reading/listening progress; series/subject/language organization; refreshed inventory on return | Larger-catalog measurements, richer series ordering, narrator/duration sorting and collection editing |
+| Standalone audio | Local MP3/M4B playback and ABZ archive track lists, M3U/M3U8 ordering, selected-track extraction, markers, slider, speed and separate resume | Physical codec/lifecycle acceptance; background/lock-screen integration, richer audiobook metadata/artwork and automatic cross-track continuity |
+| Comics | Indexed CBZ reading, numeric ordering, lazy bounded images, zoom, page picker and independent resume | Physical image/zoom/rotation/memory acceptance; spreads, RTL page-order settings and richer comic metadata |
+| Catalog acquisition | Native OPDS 1.2/2 subset, explicit navigation/pagination and bounded EPUB/MP3/M4B downloads | Live device transport acceptance; authentication, OpenSearch, resumable/background downloads and additional acquisition workflows |
+| EPUB fidelity | Local reflowable EPUB 2/3, SMIL, links/notes, bounded tables and static images/SVG | Fixed-layout EPUB; broader CSS, complex SVG, MathML, ruby, vertical writing, bidirectional and CJK fidelity; representative visual corpus |
+| Server synchronization | Local durable positions and explicit note export | Agreed server/API and authentication; portable publication/location identity; conflict-aware reading/listening/annotation sync |
+| Product readiness | Bounded local resources, transactional migrations, host regression runner and deterministic ARMv7 build pipeline | Current-device acceptance, recovery/backup exercise, localization, custom fonts, wider accessibility and performance coverage |
 
-## Release checklist
+## Historical 0.13 release checklist
 
-Checked items record the cumulative run on iPad2,6 with iOS 8.4.1. For a new candidate, record its build identifier, IPA digest, device and results before carrying any check forward.
+Checked items record the cumulative 0.13 run on iPad2,6 with iOS 8.4.1. For a new candidate, record its build identifier, IPA digest, device and results before carrying any check forward.
 
 - [x] Run P0 on AVAudioEngine and AVAudioPlayer. Each passed 35 reader, 23 position/model and 21 controls/hit-testing assertions.
 - [x] Run listening policy checks on each backend. Both passed 17/17, including actual background countdown. Audio was muted.

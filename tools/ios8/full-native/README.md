@@ -4,11 +4,13 @@
 
 ## Supported scope
 
-Minstrel Text is an experimental offline reader for local reflowable EPUBs. It renders XHTML spine sections with native text selection and supports timed SMIL passages alongside untimed sections. Validation covers the Frank Muller Moby-Dick read-along and generated fixtures. Compatibility with other publications depends on their markup, layout and media overlays.
+Minstrel Text is an experimental native reader for local reflowable EPUBs, CBZ comics, standalone audio and ABZ audiobook archives. It renders XHTML spine sections with native text selection and supports timed SMIL passages alongside untimed sections. The 0.14 candidate also includes an explicit-URL OPDS catalog browser and local acquisition workflow. Device validation to date covers the Frank Muller Moby-Dick read-along and earlier generated fixtures; compatibility with other publications depends on their markup, layout and media overlays.
 
-Both audio backends support 0.5–2× pitch-preserving playback, tap-to-play, seeking, and independent reading and listening positions. The local library provides cached covers, metadata, sorting and progress. Readers can set per-book appearance, display controls, a sleep timer and optional resume rewind. The persistent position key tolerates mount-device changes for the same local file. Replacing or copying a file can change its identity.
+Both EPUB audio backends support 0.5–2× pitch-preserving playback, tap-to-play, seeking, and independent reading and listening positions. The local library provides cached covers, metadata, sorting and progress. Readers can set per-book appearance, display controls, a sleep timer and optional resume rewind. The persistent position key tolerates mount-device changes for the same local file. Replacing or copying a file can change its identity.
 
-The 0.14 candidate adds [rendered-text search](FULL-TEXT-SEARCH.md), [verified bookmark navigation](BOOKMARKS.md), [personal highlights, notes and dictionary lookup](ANNOTATIONS.md), local MP3/M4B playback, and catalog filtering by declared series, subject and language. These workflows require the current candidate's physical acceptance; historical device results do not validate them.
+The 0.14 candidate adds [rendered-text search](FULL-TEXT-SEARCH.md), [verified bookmark navigation](BOOKMARKS.md), [persistent highlights, notes, export and dictionary lookup](ANNOTATIONS.md), [local MP3/M4B playback](AUDIOBOOKS.md), [ABZ audiobook archives](ABZ.md), [CBZ reading](COMICS.md), [native OPDS browsing and downloads](NATIVE-OPDS.md), and catalog filtering by declared series, subject and language. These workflows require the current candidate's physical acceptance; historical device results do not validate them.
+
+Use **Contents** for Find in Book, Bookmarks, and Notes & Highlights. Select text for Highlight and Define. **Library → More** opens Audiobooks, Comics (CBZ), or Online catalogs. Returning to Library refreshes its local EPUB inventory.
 
 The [reading controls](READING-CONTROLS.md) and [playback guide](PLAYBACK-CONTROLS.md) describe earlier control validation. The [roadmap](ROADMAP.md) tracks remaining work. Build and milestone notes below include historical results.
 
@@ -107,7 +109,7 @@ peak RSS in individual runs. The new startup timing uses a different start
 boundary and the prototype has less functionality. These are encouraging
 measurements, not a controlled or feature-equivalent performance claim.
 
-## Remaining architecture gates
+## Historical 0.1 architecture gates
 
 This prototype does not implement full EPUB fidelity, generic safe EPUB
 import, arbitrary valid SMIL, complex CSS/SVG/tables, native selection and
@@ -709,8 +711,8 @@ forms use the same bounded PNG/JPEG data-URI decoder.
 
 ### Standalone audiobooks
 
-Open Library → Audiobooks to browse up to 500 top-level local MP3 and M4B files
-in Downloads and app Documents. Selecting a file reads its embedded title,
+Open Library → More → Audiobooks to browse up to 500 top-level local MP3, M4B and ABZ files
+in Downloads and app Documents. An [ABZ archive](ABZ.md) opens a playlist or numerically ordered track list and prepares only the selected audio member. Selecting a standalone file or archive track reads its embedded title,
 artist, duration and up to 2,000 AVFoundation chapter markers. Files without
 markers support 15-second skips. Playback starts explicitly and pauses when
 leaving the player, losing foreground activity, on interruption or on output
