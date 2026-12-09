@@ -16,6 +16,9 @@
 @property(nonatomic,readonly) BOOL audioCacheHit;
 @property(nonatomic,readonly) BOOL audioPrefetchHit;
 @property(nonatomic,readonly) NSUInteger audioCacheCount;
+// Cold-index duration probe accounting. Warm index restoration leaves both zero.
+@property(nonatomic,readonly) NSUInteger durationProbeCount;
+@property(nonatomic,readonly) NSUInteger durationProbeBytes;
 @property(nonatomic,readonly) NSArray *chapterPaths;
 @property(nonatomic,readonly) NSDictionary *cuesByChapter;
 // Set/capture on the publication's serial worker before rendering. Supported keys:

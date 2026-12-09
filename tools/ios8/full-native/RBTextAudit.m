@@ -1,6 +1,8 @@
 #import "RBTextAudit.h"
 #import "RBArchiveService.h"
 #import "RBNativeImage.h"
+#import "RBSMILTree.h"
+#import <AVFoundation/AVFoundation.h>
 #import <UIKit/UIKit.h>
 #import <libxml/parser.h>
 #import <libxml/tree.h>
@@ -53,26 +55,14 @@ static NSString *RBResolve(NSString *base,NSString *reference) {
     }
     return components.count?[components componentsJoinedByString:@"/"]:nil;
 }
-static NSNumber *RBClock(NSString *value) {
-    if(!value.length)return nil;
-    NSString *s=[value stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
-    double multiplier=1.0;
-    NSArray *units=@[@"min",@"ms",@"h",@"s"];
-    NSArray *multipliers=@[@60.0,@0.001,@3600.0,@1.0];
-    for(NSUInteger i=0;i<units.count;i++)if([s hasSuffix:units[i]]){
-        multiplier=[multipliers[i] doubleValue];s=[s substringToIndex:s.length-[units[i] length]];break;
-    }
-    NSArray *parts=[s componentsSeparatedByString:@":"];
-    if(parts.count>3||(![s isEqual:value]&&parts.count>1))return nil;
-    double seconds=0;
-    for(NSUInteger i=0;i<parts.count;i++){
-        NSScanner *scanner=[NSScanner scannerWithString:parts[i]];
-        double number=0;
-        if(![scanner scanDouble:&number]||!scanner.isAtEnd||!isfinite(number)||number<0||(i>0&&number>=60))return nil;
-        seconds=seconds*60+number;
-    }
-    return @(seconds*multiplier);
+typedef bool (^RBParVisitor)(const RBSMILPar *);
+static bool RBVisitParBlock(const RBSMILPar *par,void *context) {
+    RBParVisitor visitor=(__bridge RBParVisitor)context;
+    return visitor(par);
 }
+static const NSUInteger RBAudioSlotLimit=64*1024*1024;
+static const NSUInteger RBDurationProbeTotalLimit=512*1024*1024;
+static const NSUInteger RBDurationProbeCountLimit=256;
 static NSString *RBNorm(NSString *text) {
     // Whitespace normalization only; punctuation and repeated text remain significant.
     NSArray *parts=[text componentsSeparatedByCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
@@ -267,6 +257,8 @@ static NSAttributedString *RBReaderTypography(NSAttributedString *source,NSDicti
 @property(nonatomic,readwrite) BOOL indexCacheHit;
 @property(nonatomic,readwrite) BOOL audioCacheHit;
 @property(nonatomic,readwrite) BOOL audioPrefetchHit;
+@property(nonatomic,readwrite) NSUInteger durationProbeCount;
+@property(nonatomic,readwrite) NSUInteger durationProbeBytes;
 @property(nonatomic,strong) NSMutableDictionary *audioReceipts;
 @property(nonatomic,strong) NSMutableSet *verifiedAudio;
 @property(nonatomic,copy) NSString *prefetchedMember;
@@ -278,7 +270,7 @@ static NSAttributedString *RBReaderTypography(NSAttributedString *source,NSDicti
 @end
 @implementation RBTextAudit
 - (BOOL)adoptIndex:(NSDictionary *)index members:(NSSet *)members {
-    if(![index isKindOfClass:[NSDictionary class]]||[index[@"format"] integerValue]!=3||
+    if(![index isKindOfClass:[NSDictionary class]]||[index[@"format"] integerValue]!=4||
         ![index[@"title"] isKindOfClass:[NSString class]]||![index[@"author"] isKindOfClass:[NSString class]]||
         ![index[@"chapterTitles"] isKindOfClass:[NSDictionary class]]||
         ![index[@"navigation"] isKindOfClass:[NSArray class]]||![index[@"nonlinear"] isKindOfClass:[NSArray class]])return NO;
@@ -299,7 +291,7 @@ static NSAttributedString *RBReaderTypography(NSAttributedString *source,NSDicti
             if(![fragment isKindOfClass:[NSString class]]||!fragment.length||
                 !RBSafeCachedMember(resource)||![@[@"m4a",@"mp3"] containsObject:resource.pathExtension.lowercaseString]||
                 ![begin isKindOfClass:[NSNumber class]]||![end isKindOfClass:[NSNumber class]]||
-                !isfinite(begin.doubleValue)||!isfinite(end.doubleValue)||begin.doubleValue<0||end.doubleValue<=begin.doubleValue)return NO;
+                !RBSMILValidSeconds(begin.doubleValue)||!RBSMILValidSeconds(end.doubleValue)||end.doubleValue<=begin.doubleValue)return NO;
             [audio addObject:resource];
         }
     }
@@ -338,10 +330,72 @@ static NSAttributedString *RBReaderTypography(NSAttributedString *source,NSDicti
     if(!structure)return;
     NSString *path=[self.cache stringByAppendingPathComponent:@".publication-index-v1.plist"];
     NSString *receiptPath=[self.cache stringByAppendingPathComponent:@".publication-index-receipt-v1.plist"];
-    NSData *data=[NSPropertyListSerialization dataWithPropertyList:@{@"format":@3,@"chapters":self.chapterPaths,@"cues":self.cuesByChapter,@"title":self.bookTitle,@"author":self.author,@"chapterTitles":self.chapterTitles,@"navigation":self.navigationEntries,@"nonlinear":self.nonlinearChapters.allObjects,@"omitted":@(self.omittedSpineCount)} format:NSPropertyListBinaryFormat_v1_0 options:0 error:nil];
+    NSData *data=[NSPropertyListSerialization dataWithPropertyList:@{@"format":@4,@"chapters":self.chapterPaths,@"cues":self.cuesByChapter,@"title":self.bookTitle,@"author":self.author,@"chapterTitles":self.chapterTitles,@"navigation":self.navigationEntries,@"nonlinear":self.nonlinearChapters.allObjects,@"omitted":@(self.omittedSpineCount)} format:NSPropertyListBinaryFormat_v1_0 options:0 error:nil];
     if(!data||data.length>8*1024*1024||![data writeToFile:path options:NSDataWritingAtomic error:nil])return;
     NSString *digest=RBDigest(path,8*1024*1024);
     if(digest)[@{@"identity":self.publicationIdentity,@"structure":structure,@"digest":digest} writeToFile:receiptPath atomically:YES];
+}
+- (NSString *)durationProbeDirectory {
+    NSString *root=[NSSearchPathForDirectoriesInDomains(NSCachesDirectory,NSUserDomainMask,YES) firstObject];
+    return [root stringByAppendingPathComponent:@"NativeTextDurationProbe-v1"];
+}
+- (NSNumber *)probeDurationForAudio:(NSString *)member remainingBytes:(NSUInteger *)remaining error:(NSError **)error {
+    if(!remaining||!*remaining||!RBSafeCachedMember(member)){
+        RBFail(error,@"Audio duration probe budget exhausted");return nil;
+    }
+    NSFileManager *fm=[NSFileManager defaultManager];
+    NSString *folder=[self durationProbeDirectory];
+    if([fm fileExistsAtPath:folder]&&![fm removeItemAtPath:folder error:error])return nil;
+    NSUInteger limit=MIN(*remaining,RBAudioSlotLimit);
+    NSNumber *result=nil;
+    // Archive service validates member size, CRC, local paths and free space.
+    // Probe only one required source at a time; it never becomes a playback
+    // slot and cannot evict a prepared decoder. No audio session is started.
+    NSError *problem=nil;
+    @try {
+        NSArray *extracted=[self.archive extractArchive:self.bookPath intoFolder:folder mode:@"selected"
+                                  options:@{@"entries":@[member],@"maximumMemberBytes":@(limit)} error:&problem];
+        if(extracted){
+            NSString *filePath=[folder stringByAppendingPathComponent:member];
+            NSDictionary *attributes=[fm attributesOfItemAtPath:filePath error:&problem];
+            unsigned long long bytes=[attributes[NSFileSize] unsignedLongLongValue];
+            if(!attributes||!bytes||bytes>limit){
+                problem=RBError(@"Invalid or oversized audio duration probe");
+            }else{
+                *remaining-=(NSUInteger)bytes;
+                self.durationProbeCount++;self.durationProbeBytes+=(NSUInteger)bytes;
+                @autoreleasepool {
+                    NSURL *url=[NSURL fileURLWithPath:filePath];
+                    NSError *openError=nil;double duration=0;
+                    AVAudioFile *file=nil;
+                    @try {
+                        file=[[AVAudioFile alloc] initForReading:url error:&openError];
+                        double rate=file.processingFormat.sampleRate;
+                        if(file&&file.length>0&&isfinite(rate)&&rate>0)duration=(double)file.length/rate;
+                    }@catch(NSException *exception){duration=0;}
+                    // Use the compatibility decoder's duration when the
+                    // scheduled decoder cannot inspect this local resource.
+                    if(!RBSMILValidSeconds(duration)||duration<=0){
+                        AVAudioPlayer *player=nil;
+                        @try {player=[[AVAudioPlayer alloc] initWithContentsOfURL:url error:&openError];duration=player.duration;}
+                        @catch(NSException *exception){duration=0;}
+                    }
+                    if(RBSMILValidSeconds(duration)&&duration>0)result=@(duration);
+                    else problem=RBError(@"Cannot determine a positive source-audio duration");
+                }
+            }
+        }
+        if(![self.publicationIdentity isEqual:RBIdentity(self.bookPath)]){
+            result=nil;problem=RBError(@"Book changed during audio duration probe");
+        }
+    }@finally{
+        NSError *cleanupError=nil;
+        if([fm fileExistsAtPath:folder]&&![fm removeItemAtPath:folder error:&cleanupError]){
+            result=nil;problem=cleanupError?:RBError(@"Cannot remove temporary duration probe");
+        }
+    }
+    if(!result&&error)*error=problem?:RBError(@"Audio duration probe failed");
+    return result;
 }
 - (BOOL)prepareBookAtPath:(NSString *)path error:(NSError **)error {
     // The host selects a local, regular EPUB file. Keep only one publication
@@ -351,6 +405,10 @@ static NSAttributedString *RBReaderTypography(NSAttributedString *source,NSDicti
     self.archive=[RBArchiveService new];
     self.cache=[[NSSearchPathForDirectoriesInDomains(NSCachesDirectory,NSUserDomainMask,YES) firstObject] stringByAppendingPathComponent:@"NativeTextPrototype"];
     NSFileManager *fm=[NSFileManager defaultManager];
+    NSString *probeFolder=[self durationProbeDirectory];
+    // Remove only this app's disposable probe left by an interrupted launch.
+    if([fm fileExistsAtPath:probeFolder]&&![fm removeItemAtPath:probeFolder error:error])return NO;
+    self.durationProbeCount=0;self.durationProbeBytes=0;
     self.publicationIdentity=RBIdentity(self.bookPath);
     if(!self.publicationIdentity)return RBFail(error,@"Book file is missing");
     // All cached resources belong to this experiment's own Caches directory.
@@ -454,40 +512,70 @@ static NSAttributedString *RBReaderTypography(NSAttributedString *source,NSDicti
         chapterOverlay[overlay]=chapter;[orderedOverlays addObject:overlay];
     }
     if(!chapters.count)return RBFail(error,@"No readable XHTML spine entries");
-    NSSet *archiveMembers=[NSSet setWithArray:[self.archive entriesForArchive:self.bookPath error:error]?:@[]];
+    NSArray *archiveEntries=[self.archive entriesForArchive:self.bookPath error:error];
+    if(!archiveEntries)return NO;
+    NSSet *archiveMembers=[NSSet setWithArray:archiveEntries];
     NSSet *declaredAssets=[NSSet setWithArray:manifest.allValues];
+    NSMutableSet *requiresDuration=[NSMutableSet set];
+    NSUInteger cueCount=0;
     for(NSString *member in orderedOverlays){
         __block NSString *failure=nil;
         @autoreleasepool {
             xmlDocPtr smil=RBXML([NSData dataWithContentsOfFile:[self.cache stringByAppendingPathComponent:member]]);
             if(!smil)failure=@"Invalid SMIL document";
             else {
-            RBWalk(xmlDocGetRootElement(smil),^(xmlNodePtr n){
-                if(!RBIs(n,"par")||failure)return;
-                xmlNodePtr text=RBChild(n,"text"),audio=RBChild(n,"audio");
-                NSString *ref=RBProperty(text,"src");
-                NSRange hash=[ref rangeOfString:@"#"];
-                if(!ref.length||hash.location==NSNotFound){failure=@"SMIL reference has no fragment";return;}
-                NSString *chapter=RBResolve(member,[ref substringToIndex:hash.location]);
-                NSString *fragment=[[ref substringFromIndex:hash.location+1] stringByRemovingPercentEncoding];
-                if(!chapter.length||!fragment.length||![chapter isEqual:chapterOverlay[member]]){failure=@"SMIL text must reference its associated spine chapter";return;}
-                NSString *sound=RBResolve(member,RBProperty(audio,"src"));
-                NSString *beginValue=RBProperty(audio,"clipBegin");
-                NSNumber *begin=beginValue?RBClock(beginValue):@0;
-                NSNumber *end=RBClock(RBProperty(audio,"clipEnd"));
-                if(!audio||!sound||![archiveMembers containsObject:sound]||![declaredAssets containsObject:sound]||!begin||!end||[end doubleValue]<=[begin doubleValue]){failure=@"Unsupported or invalid timed audio reference";return;}
-                xmlChar *role=xmlGetNsProp(n,(const xmlChar *)"type",(const xmlChar *)"http://www.idpf.org/2007/ops");
-                NSDictionary *cue=@{@"fragment":fragment,@"audio":sound?:@"",@"begin":begin,@"end":end?:@0,@"role":RBString(role)?:@""};
-                if(role)xmlFree(role);
-                if(!cues[chapter])cues[chapter]=[NSMutableArray array];
-                [cues[chapter] addObject:cue];
-            });
-            xmlFreeDoc(smil);
+                RBParVisitor visit=^bool(const RBSMILPar *par){
+                    NSString *ref=RBString(par->text);
+                    NSRange hash=[ref rangeOfString:@"#"];
+                    if(!ref.length||hash.location==NSNotFound){failure=@"SMIL reference has no fragment";return false;}
+                    NSString *chapter=RBResolve(member,[ref substringToIndex:hash.location]);
+                    NSString *fragment=[[ref substringFromIndex:hash.location+1] stringByRemovingPercentEncoding];
+                    if(!chapter.length||!fragment.length||![chapter isEqual:chapterOverlay[member]]){
+                        failure=@"SMIL text must reference its associated spine chapter";return false;
+                    }
+                    NSString *sound=RBResolve(member,RBString(par->audio));
+                    if(!RBSafeCachedMember(sound)||![@[@"m4a",@"mp3"] containsObject:sound.pathExtension.lowercaseString]||
+                       ![archiveMembers containsObject:sound]||![declaredAssets containsObject:sound]){
+                        failure=@"Unsupported or invalid timed audio reference";return false;
+                    }
+                    NSMutableDictionary *cue=[@{@"fragment":fragment,@"audio":sound,@"begin":@(par->begin),
+                                              @"role":RBString(par->role)?:@""} mutableCopy];
+                    if(par->hasEnd)cue[@"end"]=@(par->end);
+                    else [requiresDuration addObject:sound];
+                    if(!cues[chapter])cues[chapter]=[NSMutableArray array];
+                    [cues[chapter] addObject:cue];
+                    return true;
+                };
+                size_t visited=0;
+                RBSMILStatus status=RBSMILVisitDocument(smil,100000-cueCount,RBVisitParBlock,(__bridge void *)visit,&visited);
+                if(status!=RBSMILOK&&!failure)failure=[NSString stringWithUTF8String:RBSMILStatusText(status)];
+                cueCount+=visited;
+                xmlFreeDoc(smil);
             }
         }
         if(failure)return RBFail(error,[NSString stringWithFormat:@"%@: %@",member,failure]);
     }
     if(chapters.count!=cues.count)return RBFail(error,@"A synchronized spine chapter is missing its timeline");
+    // Omitted clipEnd means the physical source duration, not the next
+    // SMIL cue or package media:duration. Do this after structural validation
+    // so each required source is probed once, irrespective of cue order.
+    if(requiresDuration.count>RBDurationProbeCountLimit)return RBFail(error,@"Too many audio duration probes required");
+    NSMutableDictionary *durations=[NSMutableDictionary dictionary];
+    NSUInteger remaining=RBDurationProbeTotalLimit;
+    for(NSString *member in [requiresDuration.allObjects sortedArrayUsingSelector:@selector(compare:)]){
+        NSError *problem=nil;
+        NSNumber *duration=[self probeDurationForAudio:member remainingBytes:&remaining error:&problem];
+        if(!duration)return RBFail(error,[NSString stringWithFormat:@"%@: %@",member,problem.localizedDescription?:@"Cannot determine audio duration"]);
+        durations[member]=duration;
+    }
+    for(NSString *chapter in chapters){
+        for(NSMutableDictionary *cue in cues[chapter]){
+            NSNumber *end=cue[@"end"],*duration=durations[cue[@"audio"]];double resolved=0;
+            if(!RBSMILResolveClip([cue[@"begin"] doubleValue],end!=nil,end.doubleValue,duration!=nil,duration.doubleValue,&resolved))
+                return RBFail(error,[NSString stringWithFormat:@"%@: invalid resolved audio interval",chapter]);
+            cue[@"end"]=@(resolved);
+        }
+    }
     NSMutableDictionary *titles=[NSMutableDictionary dictionary],*byChapter=[NSMutableDictionary dictionary];
     void (^appendNav)(NSString *,NSString *,NSString *,NSUInteger)=^(NSString *base,NSString *ref,NSString *label,NSUInteger depth){
         if(!ref.length||!label.length)return;
@@ -541,8 +629,9 @@ static NSAttributedString *RBReaderTypography(NSAttributedString *source,NSDicti
         if(byChapter[chapter])[navigation addObjectsFromArray:byChapter[chapter]];
         else [navigation addObject:@{@"chapter":chapter,@"fragment":@"",@"title":titles[chapter],@"depth":@0}];
     }
-    NSDictionary *index=@{@"format":@3,@"chapters":chapters,@"cues":cues,@"title":title.length?title:self.bookPath.lastPathComponent.stringByDeletingPathExtension,@"author":author?:@"",@"chapterTitles":titles,@"navigation":navigation,@"nonlinear":nonlinear,@"omitted":@(omitted)};
+    NSDictionary *index=@{@"format":@4,@"chapters":chapters,@"cues":cues,@"title":title.length?title:self.bookPath.lastPathComponent.stringByDeletingPathExtension,@"author":author?:@"",@"chapterTitles":titles,@"navigation":navigation,@"nonlinear":nonlinear,@"omitted":@(omitted)};
     if(![self adoptIndex:index members:memberSet])return RBFail(error,@"Invalid or unsupported publication timeline");
+    if(![self.publicationIdentity isEqual:RBIdentity(self.bookPath)])return RBFail(error,@"Book changed during publication indexing");
     [self commitIndexWithStructure:structure];
     return YES;
 }
@@ -695,7 +784,6 @@ static NSAttributedString *RBReaderTypography(NSAttributedString *source,NSDicti
 // Two verified audio slots, at most 64 MiB per file for this fixture.
 // All access is serialized by the host. A prefetch never evicts the
 // active player's resource and is rejected if its protection is stale.
-static const NSUInteger RBAudioSlotLimit=64*1024*1024;
 - (NSUInteger)audioCacheCount {return self.audioReceipts.count;}
 - (NSString *)audioReceiptPath {return [self.cache stringByAppendingPathComponent:@".audio-v2.plist"];}
 - (void)loadAudioReceipts {

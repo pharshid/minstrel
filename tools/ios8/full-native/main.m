@@ -6,6 +6,7 @@
 #import <DTCoreText/DTCoreTextLayoutFrame.h>
 #import <DTCoreText/DTCoreTextLayoutLine.h>
 #import "RBTextAudit.h"
+#import "RBSMILValidation.h"
 #import "RBPlaybackSession.h"
 #import "RBPageMap.h"
 #import "RBReadingStore.h"
@@ -52,6 +53,7 @@ static NSDictionary *RBMemory(void) {
 @property(nonatomic,strong) UIButton *fullscreenButton;
 @property(nonatomic) UIInterfaceOrientationMask lockedOrientationMask;
 @property(nonatomic) BOOL fullscreen;
+@property(nonatomic) BOOL smilTesting;
 @property(nonatomic) BOOL listeningTesting;
 @property(nonatomic) BOOL listeningBackgroundTesting;
 @property(nonatomic) BOOL listeningTestStarted;
@@ -209,6 +211,7 @@ static double RBListeningUptime(void){return [NSProcessInfo processInfo].systemU
 - (void)viewDidLoad {
     [super viewDidLoad];
     NSArray *args=[[NSProcessInfo processInfo] arguments];
+    self.smilTesting=[args containsObject:@"--verify-native-smil"];
     self.listeningBackgroundTesting=[args containsObject:@"--verify-native-listening-background"];
     self.listeningTesting=self.listeningBackgroundTesting||[args containsObject:@"--verify-native-listening"];
     self.appearanceTesting=[args containsObject:@"--verify-native-appearance"];
@@ -253,7 +256,7 @@ static double RBListeningUptime(void){return [NSProcessInfo processInfo].systemU
     // Independent validation launches always begin at their fixture's initial
     // chapter. Reopening books within a run still exercises saved positions.
     if(self.p0Testing||self.readerUITesting||self.appearanceTesting||self.listeningTesting)[[NSFileManager defaultManager] removeItemAtPath:RBReportPath(database) error:nil];
-    if(!self.catalogTesting&&!self.testing&&!self.transitionTesting&&!self.cacheRepairTest&&!self.lifecycleTesting&&!self.realInterruptionTesting&&!self.backgroundFallbackTesting&&!self.speedTesting)
+    if(!self.smilTesting&&!self.catalogTesting&&!self.testing&&!self.transitionTesting&&!self.cacheRepairTest&&!self.lifecycleTesting&&!self.realInterruptionTesting&&!self.backgroundFallbackTesting&&!self.speedTesting)
         self.readingStore=[[RBReadingStore alloc] initWithPath:RBReportPath(database) error:&storeError];
     self.storageFailed=storeError!=nil;
     [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(saveBeforeBackground:) name:UIApplicationDidEnterBackgroundNotification object:nil];
@@ -363,6 +366,7 @@ static double RBListeningUptime(void){return [NSProcessInfo processInfo].systemU
         UISwipeGestureRecognizer *swipe=[[UISwipeGestureRecognizer alloc] initWithTarget:self action:@selector(turnPage:)];
         swipe.direction=[direction unsignedIntegerValue];[self.reader addGestureRecognizer:swipe];[narrationTap requireGestureRecognizerToFail:swipe];
     }
+    if(self.smilTesting){RBRunSMILValidation(self);return;}
     if(self.catalogTesting){RBRunLibraryValidation(self);return;}
     NSString *path=nil;
     if(self.readerUITesting||self.appearanceTesting)path=RBReportPath(@"Minstrel-reader-fixture.epub");
@@ -377,7 +381,7 @@ static double RBListeningUptime(void){return [NSProcessInfo processInfo].systemU
     else {self.status.text=@"Copy a reflowable EPUB into Downloads or app Documents.";[self controls];}
 }
 - (BOOL)isTestLaunch {
-    return self.listeningTesting||self.appearanceTesting||self.catalogTesting||self.p0Testing||self.speedTesting||self.testing||self.transitionTesting||self.lifecycleTesting||self.libraryTesting||self.textLibraryTesting||self.storageWriteTest||self.storageRestoreTest||self.cacheRepairTest||self.readerUITesting||self.realInterruptionTesting||self.backgroundFallbackTesting;
+    return self.smilTesting||self.listeningTesting||self.appearanceTesting||self.catalogTesting||self.p0Testing||self.speedTesting||self.testing||self.transitionTesting||self.lifecycleTesting||self.libraryTesting||self.textLibraryTesting||self.storageWriteTest||self.storageRestoreTest||self.cacheRepairTest||self.readerUITesting||self.realInterruptionTesting||self.backgroundFallbackTesting;
 }
 - (void)openPublication:(NSString *)path {
     if(![RBLocalLibrary containsPath:path]){self.status.text=@"Local EPUB is no longer available.";return;}

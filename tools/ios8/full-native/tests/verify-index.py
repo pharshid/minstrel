@@ -1,6 +1,7 @@
 """Independently verify a device-exported publication index and structure receipts."""
 import argparse
 import hashlib
+import json
 import math
 import plistlib
 import posixpath
@@ -13,14 +14,16 @@ from zipfile import ZipFile
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("epub", type=Path)
 parser.add_argument("audit_directory", type=Path)
+parser.add_argument("--audio-durations", type=Path, help="Independent source-duration JSON map for omitted clip ends in format 4")
 args = parser.parse_args()
 root = args.audit_directory
+source_durations = json.loads(args.audio_durations.read_text()) if args.audio_durations else {}
 index_bytes = (root / "publication-index-v1.plist").read_bytes()
 structure_bytes = (root / "structure-v1.plist").read_bytes()
 index = plistlib.loads(index_bytes)
 structure = plistlib.loads(structure_bytes)
 receipt = plistlib.loads((root / "publication-index-receipt-v1.plist").read_bytes())
-assert index["format"] in (2, 3)
+assert index["format"] in (2, 3, 4)
 assert hashlib.sha256(index_bytes).hexdigest() == receipt["digest"]
 assert hashlib.sha256(structure_bytes).hexdigest() == receipt["structure"]
 assert structure["identity"] == receipt["identity"]
@@ -41,6 +44,7 @@ def clock(value):
     return float(value)
 
 expected = defaultdict(list)
+requires_duration = set()
 ordered = []
 complete_spine = []
 nonlinear = []
@@ -58,7 +62,7 @@ with ZipFile(args.epub) as archive:
         if itemref.get("linear") == "no":
             nonlinear.append(chapter)
         if not overlay:
-            if index["format"] == 3:
+            if index["format"] >= 3:
                 expected[chapter] = []
             continue
         ordered.append(chapter)
@@ -68,9 +72,14 @@ with ZipFile(args.epub) as archive:
             text, fragment = par.find("{*}text").get("src").split("#", 1)
             assert resolve(smil_path, text) == chapter
             audio = par.find("{*}audio")
-            expected[chapter].append((unquote(fragment), resolve(smil_path, audio.get("src")),
-                                      clock(audio.get("clipBegin", "0")), clock(audio.get("clipEnd"))))
-    if index["format"] == 3:
+            member = resolve(smil_path, audio.get("src"))
+            end = audio.get("clipEnd")
+            if end is None:
+                assert index["format"] >= 4, "Omitted ends require the format-4 index"
+                requires_duration.add(member)
+            expected[chapter].append((unquote(fragment), member,
+                                      clock(audio.get("clipBegin", "0")), clock(end) if end is not None else None))
+    if index["format"] >= 3:
         assert index["chapters"] == complete_spine, "Complete spine order differs"
         assert set(index["nonlinear"]) == set(nonlinear)
         assert index["omitted"] == 0
@@ -88,6 +97,12 @@ with ZipFile(args.epub) as archive:
         actual = index["cues"][chapter]
         assert len(actual) == len(cues), chapter
         for row, (fragment, audio, begin, end) in zip(actual, cues):
+            if audio in requires_duration:
+                assert audio in source_durations, f"Independent decoded source duration required: {audio}"
+                duration = float(source_durations[audio])
+                assert math.isfinite(duration) and duration > begin
+                end = duration if end is None else min(end, duration)
+            assert end is not None and end > begin
             assert row["fragment"] == fragment and row["audio"] == audio, chapter
             assert math.isclose(row["begin"], begin, abs_tol=1e-8, rel_tol=0), chapter
             assert math.isclose(row["end"], end, abs_tol=1e-8, rel_tol=0), chapter

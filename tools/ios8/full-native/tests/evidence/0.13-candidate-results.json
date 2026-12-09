@@ -1,0 +1,42 @@
+{
+  "milestone": "0.13",
+  "baseline": "544b640",
+  "candidate": "smil-v13-final",
+  "deviceInstalled": false,
+  "deviceTestsRun": false,
+  "deviceBlocker": "DTX capability handshake timed out after USB reconnection",
+  "hostChecks": {
+    "normal": 81,
+    "ubsan": 81,
+    "longDouble64": 81
+  },
+  "bookComparison": {
+    "chapters": 137,
+    "cues": 10181,
+    "clockAttributes": 20362,
+    "doubleDifferences": 0,
+    "roundedFrameDifferences": 0,
+    "maximumAbsoluteClockError": 0
+  },
+  "bookComparisonLongDouble64": {
+    "chapters": 137,
+    "cues": 10181,
+    "clockAttributes": 20362,
+    "doubleDifferences": 130,
+    "roundedFrameDifferences": 0,
+    "maximumAbsoluteClockError": 1.7763568394002505e-15
+  },
+  "priorIndexVerified": true,
+  "fixtureWalkerChecks": {
+    "valid": "accepted",
+    "empty-end": "rejected",
+    "past-eof": "structurally accepted; decoder rejection untested",
+    "undeclared": "structurally accepted; package rejection untested",
+    "invalid-clock": "rejected"
+  },
+  "nativeFixtureHarnessCompiled": true,
+  "nativeSourcesCompiled": 125,
+  "packageChecksPassed": true,
+  "ipaBytes": 731894,
+  "ipaSha256": "7ab2f7ebf619f52cb77631df4a6651ed0960467d8871475e8e01dfda3dc41737"
+}
