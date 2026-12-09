@@ -401,6 +401,21 @@ static bool CommitTransfer(void *context) {return [(__bridge RBOPDSTransfer *)co
 }
 @end
 
+id RBSTValidationTransfer(RBStorytellerSession *session,NSURL *url,BOOL catalog,NSString *title,void (^completion)(NSDictionary *,NSError *)){
+    if(![[NSBundle mainBundle].bundleIdentifier isEqual:@"local.dev.minstreltext.validation"]||
+       !session.isValid||!RBStorytellerSameOrigin(session.origin,url)||!completion)return nil;
+    if(catalog){
+        if(![url.path isEqual:@"/opds/v2/books"]||url.query)return nil;
+    }else if(!RBSTReadaloudBookUUID(session.origin,url))return nil;
+    RBOPDSTransfer *item=[RBOPDSTransfer new];item.URL=url;item.kind=catalog?RBOPDSCatalog:RBOPDSEPUB;item.title=title;
+    item.storytellerSession=session;
+    item.directory=NSSearchPathForDirectoriesInDomains(NSDocumentDirectory,NSUserDomainMask,YES).firstObject;
+    item.completion=completion;[item start];return item;
+}
+void RBSTCancelValidationTransfer(id transfer){
+    if([[NSBundle mainBundle].bundleIdentifier isEqual:@"local.dev.minstreltext.validation"]&&[transfer isKindOfClass:[RBOPDSTransfer class]])[transfer cancel];
+}
+
 @interface RBOPDSController ()
 @property(nonatomic,strong) NSDictionary *catalog;
 @property(nonatomic,strong) NSURL *initialURL;

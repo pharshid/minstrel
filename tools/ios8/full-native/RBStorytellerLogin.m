@@ -483,6 +483,58 @@ static OSStatus ForgetRemembered(NSURL *origin,NSString *expectedToken,NSString 
 }
 @end
 
+// Reuse the production authorization controller for a user-approved,
+// validation-bundle-only live test. The timer never approves a device; it
+// merely checks the ordinary exchange endpoint at its advertised interval.
+@interface RBSTValidationLoginController : RBStorytellerLoginController
+@property(nonatomic,copy) void(^observe)(NSDictionary *);
+@property(nonatomic,strong) NSTimer *validationTimer;
+@end
+@implementation RBSTValidationLoginController
+- (void)checkRemembered {
+    self.keychainUnavailable=YES;
+    [self begin];
+}
+- (void)setMessage:(NSString *)message {
+    [super setMessage:message];
+    if(!self.observe)return;
+    NSMutableDictionary *status=[@{@"phase":self.approvedSession.isValid?@"approved":self.authorization?@"awaitingApproval":@"signIn",
+        @"message":self.approvedSession.isValid?@"Account verified by the server.":message?:@""} mutableCopy];
+    if(self.authorization){
+        status[@"userCode"]=self.authorization[@"userCode"];
+        status[@"verificationURL"]=[self.authorization[@"verification"] absoluteString];
+        double remaining=MAX(0,self.deadline-[NSProcessInfo processInfo].systemUptime);
+        status[@"expiresAt"]=[NSDate dateWithTimeIntervalSinceNow:remaining];
+    }
+    self.observe(status);
+}
+- (void)viewDidAppear:(BOOL)animated {
+    [super viewDidAppear:animated];
+    if(!self.validationTimer&&!self.closed){
+        self.validationTimer=[NSTimer timerWithTimeInterval:1 target:self selector:@selector(validationTick) userInfo:nil repeats:YES];
+        [[NSRunLoop mainRunLoop] addTimer:self.validationTimer forMode:NSRunLoopCommonModes];
+    }
+}
+- (void)viewWillDisappear:(BOOL)animated {
+    [self.validationTimer invalidate];self.validationTimer=nil;
+    [super viewWillDisappear:animated];
+}
+- (void)validationTick {
+    if(self.closed){[self.validationTimer invalidate];self.validationTimer=nil;return;}
+    if(self.approvedSession.isValid&&!self.request){
+        [self.validationTimer invalidate];self.validationTimer=nil;
+        [self completeLoginRemembering:NO];return;
+    }
+    if(self.authorization&&!self.request&&[NSProcessInfo processInfo].systemUptime>=self.nextPoll)
+        [self checkApproval];
+}
+@end
+RBStorytellerLoginController *RBStorytellerValidationLogin(NSURL *origin,void (^observe)(NSDictionary *),void (^completion)(RBStorytellerSession *)){
+    if(![[NSBundle mainBundle].bundleIdentifier isEqual:@"local.dev.minstreltext.validation"]||!origin||!observe||!completion)return nil;
+    RBSTValidationLoginController *controller=[[RBSTValidationLoginController alloc] initWithOrigin:origin completion:completion];
+    controller.observe=observe;return controller;
+}
+
 NSDictionary *RBStorytellerLoginNativeValidation(void) {
     NSMutableDictionary *checks=[NSMutableDictionary dictionary];
     NSURL *origin=RBStorytellerOrigin(@"https://STORY.example:443/");

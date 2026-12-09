@@ -15,5 +15,8 @@ BOOL RBStorytellerSameOrigin(NSURL *origin, NSURL *url);
 @interface RBStorytellerLoginController : UITableViewController
 - (instancetype)initWithOrigin:(NSURL *)origin completion:(void (^)(RBStorytellerSession *session))completion;
 @end
+// Isolated live validation only: ordinary device-code authorization with
+// public user-code reporting. Never report the device code or bearer token.
+RBStorytellerLoginController *RBStorytellerValidationLogin(NSURL *origin,void (^observe)(NSDictionary *),void (^completion)(RBStorytellerSession *));
 NSDictionary *RBStorytellerLoginNativeValidation(void);
 NSDictionary *RBStorytellerKeychainNativeValidation(void);

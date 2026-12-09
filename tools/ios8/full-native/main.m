@@ -35,6 +35,7 @@
 #import "RBAppearanceValidation.h"
 #import "RBReaderUIValidation.h"
 #import "RBStorytellerConnectivity.h"
+#import "RBStorytellerLiveValidation.h"
 #import "RBRealInterruptionValidation.h"
 #import "RBBackgroundFallbackValidation.h"
 #import <DTCoreText/DTLinkButton.h>
@@ -2356,8 +2357,11 @@ static NSString *RBBookmarkExcerpt(NSString *text, NSUInteger anchor) {
 }
 - (BOOL)application:(UIApplication *)application didFinishLaunchingWithOptions:(NSDictionary *)options {
     self.window=[[UIWindow alloc] initWithFrame:[UIScreen mainScreen].bounds];
+    NSArray *arguments=[NSProcessInfo processInfo].arguments;
+    UIViewController *live=RBStorytellerLiveValidationRoot(arguments);
     UIViewController *probe=[UIViewController new];
-    if(RBRunStorytellerConnectivityIfRequested(probe,[NSProcessInfo processInfo].arguments))self.window.rootViewController=probe;
+    if(live)self.window.rootViewController=live;
+    else if(RBRunStorytellerConnectivityIfRequested(probe,arguments))self.window.rootViewController=probe;
     else self.window.rootViewController=[RBReader new];
     [self.window makeKeyAndVisible];
     return YES;
