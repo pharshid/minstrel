@@ -161,7 +161,7 @@ for attempt in range(3):
     if r.returncode == 0 or "Segmentation fault" not in r.stdout:
         break
 if r.returncode:print(r.stdout[-10000:]);raise SystemExit("Link failed")
-info={"CFBundleExecutable":"NativeText","CFBundleIdentifier":"local.dev.minstreltext","CFBundleName":"MinstrelText","CFBundleDisplayName":"Minstrel Text","CFBundleVersion":"13","CFBundleShortVersionString":"0.13","CFBundlePackageType":"APPL","MinimumOSVersion":"8.0","UIDeviceFamily":[2],"UIFileSharingEnabled":True,"UIBackgroundModes":["audio"],"UISupportedInterfaceOrientations":["UIInterfaceOrientationPortrait","UIInterfaceOrientationPortraitUpsideDown","UIInterfaceOrientationLandscapeLeft","UIInterfaceOrientationLandscapeRight"]}
+info={"CFBundleExecutable":"NativeText","CFBundleIdentifier":"local.dev.minstreltext","CFBundleName":"MinstrelText","CFBundleDisplayName":"Minstrel Text","CFBundleVersion":"14","CFBundleShortVersionString":"0.14","CFBundlePackageType":"APPL","MinimumOSVersion":"8.0","UIDeviceFamily":[2],"UIFileSharingEnabled":True,"UIBackgroundModes":["audio"],"UISupportedInterfaceOrientations":["UIInterfaceOrientationPortrait","UIInterfaceOrientationPortraitUpsideDown","UIInterfaceOrientationLandscapeLeft","UIInterfaceOrientationLandscapeRight"]}
 (app/"Info.plist").write_bytes(plistlib.dumps(info))
 def write_ipa(ipa):
     with zipfile.ZipFile(ipa, "w") as archive:

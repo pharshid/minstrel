@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run native C regressions, optionally followed by an offline ARMv7 build."""
+"""Run native C and offline catalog regressions before optional ARMv7 builds."""
 import argparse
 import os
 from pathlib import Path
@@ -39,14 +39,18 @@ def verify():
     sqlite = (flags("SQLITE_FLAGS") if "SQLITE_FLAGS" in os.environ
               else package_flags("sqlite3", ["-lsqlite3"]))
     suites = [
-        ("test-listening-policy", [], ["-lm"]),
-        ("test-smil", [], [*xml, "-lm"]),
-        ("test-book-search", ["RBBookSearch.c"], xml),
-        ("test-package-properties", [], xml),
-        ("bookmark-sql", [], sqlite),
+        ("test-listening-policy", [], ["-lm"], []),
+        ("test-smil", [], [*xml, "-lm"], []),
+        ("test-book-search", ["RBBookSearch.c"], xml, []),
+        ("test-package-properties", [], xml, []),
+        ("bookmark-sql", [], sqlite, []),
+        ("test-find-limits", [], [], []),
+        ("test-audiobook-time", [], ["-lm"], []),
+        ("catalog-fields", ["RBCatalogFields.c"], xml,
+         [native / "tests/catalog-fields.opf"]),
     ]
     with tempfile.TemporaryDirectory(prefix="minstrel-tests-") as directory:
-        for name, sources, libraries in suites:
+        for name, sources, libraries, arguments in suites:
             print("Running", name, flush=True)
             binary = Path(directory) / name
             command = [*compiler, "-std=c99", "-D_POSIX_C_SOURCE=200809L",
@@ -56,7 +60,11 @@ def verify():
             if subprocess.run(command).returncode:
                 raise SystemExit(f"{name} compilation failed. See compiler diagnostics and "
                                  "host development prerequisites in VERIFICATION.md.")
-            subprocess.run([binary], check=True)
+            subprocess.run([binary, *arguments], check=True)
+
+    print("Running offline OPDS catalog tests", flush=True)
+    subprocess.run([sys.executable, "-m", "unittest", "discover", "-v",
+                    "-s", native.parents[1] / "opds"], check=True)
 
     if args.build or args.repro:
         refs = args.refs.resolve()
