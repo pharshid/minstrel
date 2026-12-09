@@ -83,15 +83,18 @@ static NSDictionary *CanonicalMetadata(id input){
     return @{@"origin":origin.absoluteString,@"userID":user,@"bookUUID":book,@"formatUUID":format,@"format":@"readaloud",
              @"fingerprint":fp,@"etag":etag,@"sha256":sha.lowercaseString};
 }
-NSDictionary *RBSTAcquisitionMetadata(NSDictionary *details,NSHTTPURLResponse *response){
+static NSDictionary *ResponseMetadata(NSDictionary *details,NSHTTPURLResponse *response,BOOL range){
     NSURL *origin=RBStorytellerOrigin(details[@"origin"]);
     NSString *book=RBSTReadaloudBookUUID(origin,response.URL);
-    if(response.statusCode!=200||!book||!Exact(book,details[@"bookUUID"]))return nil;
+    if(response.statusCode!=(range?206:200)||!book||!Exact(book,details[@"bookUUID"]))return nil;
     NSString *size=Header(response,@"Content-Length",12),*modified=Header(response,@"Last-Modified",128);
-    NSString *encoding=Header(response,@"Content-Encoding",32);
-    if(!Digits(size,10)||![details[@"size"] isEqual:@([size longLongValue])]||
-       (encoding&&[encoding caseInsensitiveCompare:@"identity"]!=NSOrderedSame)||
-       Header(response,@"Content-Range",128))return nil;
+    NSString *encoding=Header(response,@"Content-Encoding",32),*contentRange=Header(response,@"Content-Range",128);
+    NSNumber *expected=Integer(details[@"size"],1,2147483648.0);
+    if(!expected||!Digits(size,10)||(encoding&&[encoding caseInsensitiveCompare:@"identity"]!=NSOrderedSame))return nil;
+    if(range){
+        NSString *exactRange=[NSString stringWithFormat:@"bytes 0-0/%lld",expected.longLongValue];
+        if(![size isEqual:@"1"]||!Exact(contentRange,exactRange))return nil;
+    }else if(![expected isEqual:@([size longLongValue])]||contentRange)return nil;
     NSDateFormatter *formatter=[NSDateFormatter new];formatter.locale=[[NSLocale alloc] initWithLocaleIdentifier:@"en_US_POSIX"];
     formatter.timeZone=[NSTimeZone timeZoneForSecondsFromGMT:0];formatter.dateFormat=@"EEE, dd MMM yyyy HH:mm:ss 'GMT'";formatter.lenient=NO;
     NSDate *date=modified?[formatter dateFromString:modified]:nil;
@@ -103,6 +106,8 @@ NSDictionary *RBSTAcquisitionMetadata(NSDictionary *details,NSHTTPURLResponse *r
     m[@"etag"]=etag;m[@"sha256"]=sha;
     return CanonicalMetadata(m);
 }
+NSDictionary *RBSTAcquisitionMetadata(NSDictionary *details,NSHTTPURLResponse *response){return ResponseMetadata(details,response,NO);}
+NSDictionary *RBSTRangeMetadata(NSDictionary *details,NSHTTPURLResponse *response){return ResponseMetadata(details,response,YES);}
 NSDictionary *RBSTParseBoundedBookDetail(NSData *data){
     if(!data.length||data.length>RBSTBookDetailLimit||!RBOPDSJSONWithinDepth(data.bytes,data.length))return nil;
     return Dict([NSJSONSerialization JSONObjectWithData:data options:0 error:nil]);

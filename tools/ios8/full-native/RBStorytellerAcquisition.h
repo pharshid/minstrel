@@ -6,6 +6,9 @@
 NSString *RBSTReadaloudBookUUID(NSURL *origin,NSURL *url);
 NSDictionary *RBSTReadaloudDetails(NSURL *origin,NSString *userID,NSString *bookUUID,NSDictionary *json);
 NSDictionary *RBSTAcquisitionMetadata(NSDictionary *details,NSHTTPURLResponse *response);
+// Exact single-byte range response from the pinned server. The server
+// calculates X-Storyteller-Hash over the complete file even for ranges.
+NSDictionary *RBSTRangeMetadata(NSDictionary *details,NSHTTPURLResponse *response);
 NSDictionary *RBSTParseBoundedBookDetail(NSData *data);
 enum { RBSTBookDetailLimit=2*1024*1024 };
 // Store a private candidate after full file verification and publication.
