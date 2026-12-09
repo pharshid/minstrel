@@ -4,7 +4,7 @@ Date: 2026-12-09
 
 ## Status and scope
 
-This is a **source-reviewed integration design**, not an implemented Minstrel feature or a successful live interoperability test. It targets the official published **Storyteller web-v2.14.23** release, source commit **deb8bbf4fcdcbb17fe05a19807da4b70304455ad**.
+This is a **source-reviewed integration design** for authentication and position interoperability. The [0.15 development candidate](MILESTONE-0.15.md) subsequently implemented the initial session-only device-authorization and scoped OPDS steps and passed offline native checks. Live authentication, secure storage, edition binding and progress synchronization are not established. It targets the official published **Storyteller web-v2.14.23** release, source commit **deb8bbf4fcdcbb17fe05a19807da4b70304455ad**.
 
 A native integration is feasible for explicitly publishing and retrieving a shared read-aloud sentence. Storyteller 2.14.23 cannot losslessly synchronize Minstrel's independent reading and listening anchors through its existing positions API. The server stores one timestamped Readium locator per user and book. Minstrel must retain its richer local state and treat the remote position as a separately selected shared location.
 
@@ -16,7 +16,7 @@ Sources: [pinned source revision][source-revision], [official tag comparison][so
 
 Server deployment is tracked separately in `/home/pharshid/workspace/storyteller-dev/VERSION.json` and that directory's operations README. This API source assessment does not establish server startup, authenticated live behavior, successful account onboarding, network access from an iPad, or physical-device execution. Use the deployment's current health evidence for runtime status.
 
-No Storyteller account, user identity, or book binding was assumed during this review. Initial admin onboarding at /init requires email, full name, username, and password. That identity selection remains a separate setup action. The existing native candidate build has no Storyteller integration from this work.
+No Storyteller account, user identity, or book binding was assumed during this review. Initial admin onboarding at /init requires email, full name, username, and password. That identity selection remains a separate setup action. The original assessment preceded the 0.15 implementation; the installed 0.14 reader remains anonymous-only.
 
 Source: [stable onboarding page][init-page].
 

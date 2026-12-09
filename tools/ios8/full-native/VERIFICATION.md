@@ -1,6 +1,6 @@
 # Full-native release verification
 
-Host/build and device results are separate gates. The installed 0.14 candidate passed the automated device suites and actual store migration documented in the [0.14 device report](MILESTONE-0.14-DEVICE.md). Manual and extended acceptance remain incomplete; the historical 0.13 reports do not certify new code.
+Host/build and device results are separate gates. The installed 0.14 candidate passed the automated device suites and actual store migration documented in the [0.14 device report](MILESTONE-0.14-DEVICE.md). Manual and extended acceptance remain incomplete; the historical 0.13 reports do not certify new code. The [0.15 authentication milestone](MILESTONE-0.15.md) uses a separate validation bundle and records its own offline native checks. Build that package using build.py --validation-bundle in a dedicated directory; its fixed ID is local.dev.minstreltext.validation. Confirm that bundle is absent before installing it and remove only that temporary test bundle after retaining its reports.
 
 ## Host regression and packaging
 

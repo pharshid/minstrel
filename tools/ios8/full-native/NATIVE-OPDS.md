@@ -2,7 +2,7 @@
 
 ## Reader workflow
 
-Open **Library → More → Online catalogs**, choose **URL**, and enter an HTTP or HTTPS OPDS catalog address. No catalog is contacted until the user enters an address or follows a displayed link. Catalog rows either open another catalog or offer an EPUB, M4B or MP3 download. A download requires the user to confirm the displayed format and server host.
+Open **Library → More → Online catalogs**, choose **URL**, and enter an anonymous HTTP or HTTPS OPDS catalog address. In the 0.15 candidate, choose **Storyteller** instead for browser-approved sign-in to an explicit HTTPS server origin; see [the 0.15 milestone](MILESTONE-0.15.md). No catalog is contacted until the user enters an address or follows a displayed link. Catalog rows either open another catalog or offer an EPUB, M4B or MP3 download. A download requires the user to confirm the displayed format and server host.
 
 The screen shows transfer progress and Stop. Finished EPUB files appear in Library; audio files appear in Audiobooks. Existing names receive a numeric suffix. Keep this screen open during a transfer. Leaving it or putting the app in the background cancels the transfer.
 
@@ -13,12 +13,12 @@ The native implementation is independent of the earlier offline Python reference
 - OPDS 1.2 Atom feeds and standalone entries with namespace-aware titles and direct links. Relative links inherit XML base from feed, entry and link elements. Foreign namespaced link attributes are ignored.
 - OPDS 2.0 top-level navigation and publications, standalone publication documents, one level of groups, and facet navigation. Plain and bounded localized title maps are displayed as text.
 - Explicit next, previous, first, last, start and up links. Pagination runs only when a user follows a row.
-- Direct EPUB, MP3 and MP4/M4B audio links using open-access/download relations or the generic acquisition fallback. Buy, borrow, subscribe, price-bearing and indirect-acquisition links are excluded. Generic acquisitions are attempted anonymously; they never trigger an authentication or purchase flow.
+- Direct EPUB, MP3 and MP4/M4B audio links using open-access/download relations or the generic acquisition fallback. Buy, borrow, subscribe, price-bearing and indirect-acquisition links are excluded. Generic acquisitions use the current catalog context: anonymous requests carry no bearer, while a signed-in Storyteller session supplies a bearer only within its selected HTTPS origin. A link never starts sign-in or a purchase flow.
 - User-driven navigation to complete Atom or OPDS publication entries. HTML browsing, cover fetching, scripts and URI templates are omitted.
 
 The format and relationship mapping follows the official [OPDS 1.2 specification](https://specs.opds.io/opds-1.2.html), [OPDS 2.0 specification](https://specs.opds.io/opds-2.0.html), and [relationship registry](https://registry.opds.io/rel.html).
 
-Authentication, lending, purchases, DRM unlocking, OpenSearch, server-side synchronization, download resumption and background transfers are not implemented. Nested groups beyond the first level are marked partial. Catalogs that exceed the input limit should expose smaller, paginated feeds.
+The 0.15 candidate implements Storyteller device authorization for the current catalog session; other authentication schemes, lending, purchases, DRM unlocking, OpenSearch, server-side synchronization, download resumption and background transfers are not implemented. Storyteller's audiobook-RPF ZIP acquisition is not a supported MP3/M4B or ABZ acquisition. Nested groups beyond the first level are marked partial. Catalogs that exceed the input limit should expose smaller, paginated feeds.
 
 ## Bounds and transfer behavior
 
@@ -39,7 +39,7 @@ Authentication, lending, purchases, DRM unlocking, OpenSearch, server-side synch
 
 Oversized or malformed optional collections are omitted and the feed reports partial coverage. XML DTD/entity declarations are rejected, and parsing does not load external resources. JSON nesting is checked before Foundation creates objects.
 
-An ephemeral NSURLSession uses fresh GET requests, no cookie store, no credential store, and no response cache. Every entered or catalog URL and each redirect target must be credential-free HTTP(S). HTTPS-to-HTTP redirects are rejected. Normal system certificate verification remains enabled; there is no trust override. Non-server-trust authentication challenges are cancelled. Failure messages do not print request URLs or response bodies.
+An ephemeral NSURLSession uses fresh GET requests, no cookie store, no credential store, and no response cache. Anonymous requests have no Authorization header. An explicitly signed-in Storyteller session supplies its in-memory bearer only to the same HTTPS host and effective port; external redirects and cross-origin links in that context are refused. Sign-out invalidates the shared catalog-session object; a verified 401 also invalidates it. Every entered or catalog URL and each redirect target must be credential-free HTTP(S). HTTPS-to-HTTP redirects are rejected. Normal system certificate verification remains enabled; there is no trust override. Non-server-trust authentication challenges are cancelled. Failure messages do not print request URLs or response bodies.
 
 NSURLSession delegates, parsing, file writes, validation, synchronization and publication share a serial work queue. Progress and completion callbacks run on the main queue. Stop records cancellation immediately under a short lock; it does not wait behind disk operations. The current system call may still finish before cleanup runs. Writes check cancellation between chunks of at most 64 KiB, and validation and synchronization check it before continuing.
 

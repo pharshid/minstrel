@@ -2,9 +2,9 @@
 
 ## Minstrel Text native iOS 8 development
 
-The `ios8-modernization` branch also contains **Minstrel Text**, a native Objective-C/Core Text reader for iPad mini 1 (ARMv7, iOS 8.4.1). Version 0.14 is installed and has passed the [automated physical-device gates](tools/ios8/full-native/MILESTONE-0.14-DEVICE.md); manual and extended acceptance remain pending. Start with the [native reader guide](tools/ios8/full-native/README.md), [current scope and remaining work](tools/ios8/full-native/ROADMAP.md), and [verification procedure](tools/ios8/full-native/VERIFICATION.md).
+The `ios8-modernization` branch also contains **Minstrel Text**, a native Objective-C/Core Text reader for iPad mini 1 (ARMv7, iOS 8.4.1). Version 0.14 is installed and has passed the [automated physical-device gates](tools/ios8/full-native/MILESTONE-0.14-DEVICE.md); manual and extended acceptance remain pending. The 0.15 development candidate adds [Storyteller device authorization](tools/ios8/full-native/MILESTONE-0.15.md), verified with an isolated iPad test app. Start with the [native reader guide](tools/ios8/full-native/README.md), [current scope and remaining work](tools/ios8/full-native/ROADMAP.md), and [verification procedure](tools/ios8/full-native/VERIFICATION.md).
 
-[Storyteller 2.14.23 is running on dev](tools/ios8/full-native/STORYTELLER-DEV.md), with private access and restart/persistence checks recorded. Initial administrator onboarding and Minstrel client authentication/synchronization remain separate work.
+[Storyteller 2.14.23 is running on dev](tools/ios8/full-native/STORYTELLER-DEV.md), with private access and restart/persistence checks recorded. The 0.15 candidate includes session-scoped, HTTPS Storyteller authentication for OPDS. Initial administrator onboarding, private HTTPS access, live authenticated acquisition, edition binding and progress synchronization remain separate work.
 
 The remainder of this README documents the original 2015 Cordova application. Its feature list, installation links and version number describe that historical application and do not establish native Minstrel Text support or current store availability.
 

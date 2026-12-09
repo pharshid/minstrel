@@ -116,7 +116,7 @@ The running image was built locally. Preserve it with `docker image save` as doc
 
 ## Remaining Minstrel integration
 
-The 0.14 app supports anonymous OPDS acquisition. Storyteller account authentication, authenticated catalog acquisition, verified edition binding and progress synchronization remain separate client work.
+The installed 0.14 app supports anonymous OPDS acquisition. The [0.15 candidate](MILESTONE-0.15.md) adds session-only Storyteller device authorization and authenticated same-origin OPDS acquisition, with offline native verification. Real-account login, trusted private HTTPS access, live acquisition, verified edition binding and progress synchronization remain separate acceptance or implementation work.
 
 Storyteller 2.14.23 stores one shared location per account/book, while Minstrel keeps independent reading and listening anchors. The reviewed integration design preserves both local anchors and offers explicit publication/retrieval of a shared sentence. It requires verified publication identity and conflict handling; arbitrary rendered character offsets are not portable Storyteller locations. Installing this server does not resolve those client semantics.
 
