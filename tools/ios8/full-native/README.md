@@ -12,6 +12,8 @@ The 0.14 candidate adds [rendered-text search](FULL-TEXT-SEARCH.md), [verified b
 
 Use **Contents** for Find in Book, Bookmarks, and Notes & Highlights. Select text for Highlight and Define. **Library → More** opens Audiobooks, Comics (CBZ), or Online catalogs. Returning to Library refreshes its local EPUB inventory.
 
+Storyteller client authentication and progress synchronization remain planned. The [pinned integration assessment](STORYTELLER-INTEGRATION.md) records its API, edition verification, sentence precision and single shared-position model.
+
 The [reading controls](READING-CONTROLS.md) and [playback guide](PLAYBACK-CONTROLS.md) describe earlier control validation. The [roadmap](ROADMAP.md) tracks remaining work. Build and milestone notes below include historical results.
 
 ## Build and installation
