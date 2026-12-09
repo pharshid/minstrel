@@ -1,0 +1,64 @@
+# Native OPDS catalogs
+
+## Reader workflow
+
+Open **Library → More → Online catalogs**, choose **URL**, and enter an HTTP or HTTPS OPDS catalog address. No catalog is contacted until the user enters an address or follows a displayed link. Catalog rows either open another catalog or offer an EPUB, M4B or MP3 download. A download requires the user to confirm the displayed format and server host.
+
+The screen shows transfer progress and Stop. Finished EPUB files appear in Library; audio files appear in Audiobooks. Existing names receive a numeric suffix. Keep this screen open during a transfer. Leaving it or putting the app in the background cancels the transfer.
+
+## Supported catalog subset
+
+The native implementation is independent of the earlier offline Python reference in tools/opds. It supports:
+
+- OPDS 1.2 Atom feeds and standalone entries with namespace-aware titles and direct links. Relative links inherit XML base from feed, entry and link elements. Foreign namespaced link attributes are ignored.
+- OPDS 2.0 top-level navigation and publications, standalone publication documents, one level of groups, and facet navigation. Plain and bounded localized title maps are displayed as text.
+- Explicit next, previous, first, last, start and up links. Pagination runs only when a user follows a row.
+- Direct EPUB, MP3 and MP4/M4B audio links using open-access/download relations or the generic acquisition fallback. Buy, borrow, subscribe, price-bearing and indirect-acquisition links are excluded. Generic acquisitions are attempted anonymously; they never trigger an authentication or purchase flow.
+- User-driven navigation to complete Atom or OPDS publication entries. HTML browsing, cover fetching, scripts and URI templates are omitted.
+
+The format and relationship mapping follows the official [OPDS 1.2 specification](https://specs.opds.io/opds-1.2.html), [OPDS 2.0 specification](https://specs.opds.io/opds-2.0.html), and [relationship registry](https://registry.opds.io/rel.html).
+
+Authentication, lending, purchases, DRM unlocking, OpenSearch, server-side synchronization, download resumption and background transfers are not implemented. Nested groups beyond the first level are marked partial. Catalogs that exceed the input limit should expose smaller, paginated feeds.
+
+## Bounds and transfer behavior
+
+| Input or operation | Bound |
+| --- | --- |
+| Decompressed feed data | 256 KiB |
+| XML/JSON nesting | 32 levels |
+| XML nodes | 10,000 |
+| Displayed catalog rows | 256 |
+| Links per publication or container | 32 |
+| Strings accepted from catalog fields | 4,096 units/bytes at their respective parser boundary |
+| Displayed titles | About 512 UTF-16 units, ending at a composed-character boundary |
+| Open catalog navigation stack | 12 view controllers including Library |
+| Redirects per request | 5 |
+| Completed acquisition | 2 GiB, counted with uint64_t |
+| Storage reserve | 64 MiB when free-space information is available |
+| EPUB admission metadata | 64 KiB container and 256 KiB OPF |
+
+Oversized or malformed optional collections are omitted and the feed reports partial coverage. XML DTD/entity declarations are rejected, and parsing does not load external resources. JSON nesting is checked before Foundation creates objects.
+
+An ephemeral NSURLSession uses fresh GET requests, no cookie store, no credential store, and no response cache. Every entered or catalog URL and each redirect target must be credential-free HTTP(S). HTTPS-to-HTTP redirects are rejected. Normal system certificate verification remains enabled; there is no trust override. Non-server-trust authentication challenges are cancelled. Failure messages do not print request URLs or response bodies.
+
+Acquisitions stream directly into a private .opds-partials directory under App Documents. No whole-file NSData is constructed. Known lengths are checked before accepting a response; every data chunk also checks the remaining 2 GiB budget. Unencoded responses must match Content-Length at completion. Encoded responses are bounded by delivered bytes, since NSURLSession can decompress them. Free space is checked before writing and periodically during the transfer; write and fsync failures cancel it.
+
+A completed temporary file is checked before publication. EPUB admission uses the existing bounded archive service to verify the ZIP directory and CRC-checked mimetype, container and package members. Shared namespace helpers validate the declared rootfile, metadata/manifest/spine sections, unique manifest identifiers and referenced spine identifiers. Audio admission requires AVAudioPlayer to recognize a positive finite duration. These are admission checks, not complete EPUB conformance, rendering support or full audio-decoding tests.
+
+Completed files become visible using same-filesystem link/unlink publication. Creating the destination hard link is atomic and fails if any file already uses that name, avoiding the overwrite race of a plain rename. Cancellation, transfer failure, validation failure and stale callbacks cannot publish a file. Normal cancellation and failure remove the temporary file. After a process kill, private partial files remain outside both Library and Audiobooks inventory. The first transfer of a later session examines at most 512 entries in the private partial directory and removes only regular UUID.part files that are not active; other filenames and directories are preserved.
+
+## Verification
+
+The portable test exercises the actual shared C implementation for URL resolution and rejection, redirect policy, type and acquisition relations, 32-level parsing bounds, XML base resolution, the 2^31 byte boundary, and atomic publication without overwriting an existing file:
+
+~~~sh
+cc -std=c99 -O2 -Wall -Wextra -Werror \
+  $(pkg-config --cflags libxml-2.0) \
+  tests/test-opds-core.c RBOPDSCore.c \
+  $(pkg-config --libs libxml-2.0) -o /tmp/minstrel-opds-core-test
+/tmp/minstrel-opds-core-test
+~~~
+
+RBOPDSNativeValidation supplies offline device assertions for actual Foundation/Atom row mapping, namespace exclusion, xml:base, pagination, OPDS 2.0 aliases/groups, malformed optional values, rejected addresses, EPUB metadata and input limits. It also invokes the transfer delegate with local response objects and tiny files to check orphan cleanup, cancellation, stale callbacks, incomplete lengths, oversized headers, 64-bit streaming limits and HTTPS downgrade rejection. It does not start a network session or modify the real library.
+
+The implementation has been compiled for ARMv7/iOS 8. Runtime validation of native fixtures, live NSURLSession redirects, actual multi-gigabyte downloads, cancellation while decoding, disk-full handling, old-system TLS compatibility and form-sheet interactions still requires the physical device. No real catalog was contacted during implementation.
