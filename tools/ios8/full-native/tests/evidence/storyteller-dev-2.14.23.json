@@ -1,0 +1,185 @@
+{
+  "before_restart": {
+    "checked_at_utc": "2026-12-09T08:39:37.902255+00:00",
+    "stage": "before-controlled-restart",
+    "ok": true,
+    "checks": {
+      "image_matches_pin": true,
+      "container_healthy": true,
+      "http_health": true,
+      "private_onboarding": true,
+      "loopback_only": true,
+      "resource_limits": true,
+      "restart_policy": true,
+      "node_and_secret": true,
+      "ffmpeg_available": true,
+      "whisper_help": true,
+      "default_model_present": true,
+      "native_alignment_binding": true,
+      "database_initialized": true
+    },
+    "image_id": "sha256:e39004105e7aa45739b6e9fb004d34b58786a36417019367d280d63162046f1c",
+    "container_started_at": "2026-12-09T08:37:20.567984214Z",
+    "health": {
+      "status": 200,
+      "path": "/api/health",
+      "content_type": "text/plain;charset=UTF-8",
+      "body": {
+        "status": "healthy",
+        "message": "All services are running"
+      }
+    },
+    "onboarding": {
+      "status": 200,
+      "path": "/init",
+      "content_type": "text/html; charset=utf-8",
+      "initial_form_fields": true
+    },
+    "api_docs": {
+      "status": 404,
+      "path": "/api/openapi"
+    },
+    "anonymous_books": {
+      "status": 401,
+      "path": "/api/v2/books"
+    },
+    "limits": {
+      "nano_cpus": 4000000000,
+      "memory": 8589934592,
+      "memory_swap": 10737418240
+    },
+    "ports": {
+      "8001/tcp": [
+        {
+          "HostIp": "127.0.0.1",
+          "HostPort": "8001"
+        }
+      ]
+    },
+    "restart_policy": {
+      "Name": "unless-stopped",
+      "MaximumRetryCount": 0
+    },
+    "node": {
+      "node": "v24.8.0",
+      "source_tag": "web-v2.14.23",
+      "uid": 1000,
+      "secret_file_readable": true,
+      "model_size": 77704715
+    },
+    "ffmpeg": {
+      "exit_code": 0,
+      "output": "ffmpeg version 8.0 Copyright (c) 2000-2025 the FFmpeg developers"
+    },
+    "whisper": {
+      "exit_code": 0,
+      "output": "usage: /home/storyteller/.local/share/ghost-story/whisper-cpp/1.8.3-st.2/linux-x64-cpu/bin/whisper-cli [options] file0 file1 ...\nsupported audio formats: flac, mp3, ogg, wav\n\noptions:\n  -h,        --help                 [default] show this help message and exit\n  -t N,      --threads N            [4      ] number of threads to use during computation",
+      "help_present": true
+    },
+    "native_align": {
+      "exit_code": 0,
+      "output": "PASS production native align binding: kitten/sitting=3; identical=0"
+    },
+    "database": {
+      "exists": true,
+      "inode": 17040369,
+      "uid": 1000,
+      "mode": "0o644",
+      "size": 1552384,
+      "table_count": 36,
+      "user_count": 0,
+      "schema_sha256": "345f66f8c1237969955ec7847a235b6dee590cb26135ff13bd7a9776995920c5"
+    },
+    "processes": "UID                 PID                 COMMAND\n1000                907638              tini\n1000                908022              next-server (v1\n1000                908582              readium"
+  },
+  "restart_acceptance": {
+    "checked_at_utc": "2026-12-09T08:41:29.469674+00:00",
+    "ok": true,
+    "deployment_method": "local build of exact official web-v2.14.23 source with documented packaging adaptations",
+    "source_commit": "deb8bbf4fcdcbb17fe05a19807da4b70304455ad",
+    "image_id": "sha256:e39004105e7aa45739b6e9fb004d34b58786a36417019367d280d63162046f1c",
+    "container_started_at_after_restart": "2026-12-09T08:39:57.619344699Z",
+    "checks": {
+      "pre_restart_gates_passed": true,
+      "image_unchanged": true,
+      "controlled_restart_observed": true,
+      "container_healthy_after_restart": true,
+      "http_healthy_after_restart": true,
+      "database_file_persisted": true,
+      "initialized_schema_persisted": true,
+      "data_directory_private": true,
+      "secret_file_private": true,
+      "no_administrator_created": true
+    },
+    "health_after_restart": {
+      "status": 200,
+      "body": {
+        "status": "healthy",
+        "message": "All services are running"
+      }
+    },
+    "database_after_restart": {
+      "inode": 17040369,
+      "size": 1552384,
+      "table_count": 36,
+      "user_count": 0,
+      "schema_sha256": "345f66f8c1237969955ec7847a235b6dee590cb26135ff13bd7a9776995920c5"
+    },
+    "before_restart_evidence": "runtime-before-restart.json",
+    "readability_evidence": "runtime-readability.json",
+    "historical_api_docs": {
+      "path": "/api/openapi",
+      "observed_status": 404
+    },
+    "onboarding_url_on_dev": "http://127.0.0.1:8001/init",
+    "limits": "No books imported; no real-book transcription/alignment, browser account creation, Minstrel synchronization or device validation performed."
+  },
+  "runtime_readability": {
+    "uid": 1000,
+    "checked": 4901,
+    "failures": [],
+    "failure_count": 0,
+    "checked_at_utc": "2026-12-09T08:37:15.981180+00:00",
+    "image": "storyteller-local/web@sha256:e39004105e7aa45739b6e9fb004d34b58786a36417019367d280d63162046f1c",
+    "image_id": "sha256:e39004105e7aa45739b6e9fb004d34b58786a36417019367d280d63162046f1c",
+    "network": "none",
+    "host_mounts": false,
+    "exit_code": 0
+  },
+  "application": "Storyteller",
+  "server_version": "2.14.23",
+  "deployment_directory": "/home/pharshid/workspace/storyteller-dev",
+  "recorded_date_user_timezone": "2026-12-09",
+  "user_timezone": "Asia/Tehran",
+  "root_independent_verification": {
+    "checked_at_utc": "2026-12-09T08:41:55.303068+00:00",
+    "job_reference": "r-e3d39cf8df08",
+    "ok": true,
+    "checks": {
+      "image_matches_final_pin": true,
+      "container_running": true,
+      "container_healthy": true,
+      "http_healthy": true,
+      "loopback_binding": true,
+      "resource_limits": true,
+      "restart_policy": true
+    },
+    "image_id": "sha256:e39004105e7aa45739b6e9fb004d34b58786a36417019367d280d63162046f1c",
+    "container_started_at": "2026-12-09T08:39:57.619344699Z",
+    "http_status": 200,
+    "health": {
+      "status": "healthy",
+      "message": "All services are running"
+    }
+  },
+  "scope_limits": {
+    "administrator_created": false,
+    "books_imported": false,
+    "real_book_transcription_or_alignment_tested": false,
+    "authenticated_interoperability_tested": false,
+    "minstrel_auth_or_sync_implemented": false,
+    "ipad_installed_or_tested": false,
+    "full_backup_restore_tested": false,
+    "host_reboot_tested": false
+  }
+}
