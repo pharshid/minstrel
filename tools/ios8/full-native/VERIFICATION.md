@@ -1,6 +1,6 @@
 # Full-native release verification
 
-The 0.14 candidate's host/build results and its device results are separate gates. The latest accepted device baseline remains 0.13; its reports do not certify new code.
+Host/build and device results are separate gates. The installed 0.14 candidate passed the automated device suites and actual store migration documented in the [0.14 device report](MILESTONE-0.14-DEVICE.md). Manual and extended acceptance remain incomplete; the historical 0.13 reports do not certify new code.
 
 ## Host regression and packaging
 
@@ -32,7 +32,7 @@ CBZ and ABZ launches skip ordinary EPUB startup and the user's reading store. Mi
 
 ## Physical acceptance on iPad mini 1 (iPad2,6), iOS 8.4.1
 
-Prior outcomes are in the [0.13 device report](MILESTONE-0.13-DEVICE.md). Every item below is pending for 0.14 until fresh results are retained.
+Fresh 0.14 automated evidence and normal-launch results are in the [0.14 device report](MILESTONE-0.14-DEVICE.md). The checklist below describes broader manual/extended acceptance; a programmatic assertion is not a substitute for its remaining physical observations.
 
 - [ ] Cold launch and reopen a real EPUB. Confirm paused reading/listening anchors and per-book appearance across process restart and a second device reboot. Exercise brightness through actual background/foreground transitions.
 - [ ] Search within a chapter and across the book, including repeated accented text, cancellation, a no-result query and a book exceeding the scan budget. Verify the selected occurrence after reflow, bookmark/relaunch navigation and clear partial-result feedback.
@@ -42,4 +42,5 @@ Prior outcomes are in the [0.13 device report](MILESTONE-0.13-DEVICE.md). Every 
 - [ ] With an explicitly selected catalog, exercise OPDS navigation, pagination and live EPUB/MP3/M4B acquisition. Test Stop during transfer/finalization, background cancellation, existing-name collisions, low storage, interrupted transport, invalid content and successful library refresh. Confirm no partial file becomes a local publication.
 - [ ] Run sustained synchronized EPUB playback across chapter boundaries, lock/unlock, physical accessory controls and real interruptions. Record audible discontinuities, source-time drift and foreground/background behavior for both backends.
 - [ ] Exercise VoiceOver speech/gestures, selector focus, audio-slider adjustment, touch targets, share-sheet presentation and physical rotation. Inspect a representative publication corpus for clipped text, missing images, table layout, script direction and annotation/narration highlight alignment.
-- [ ] Check schema migration with a backed-up pre-0.14 reading store, preserving bookmarks and independent positions. Exercise supported backup/recovery procedures and retain fresh machine reports plus manual observations with the candidate.
+- [x] Verify the backed-up pre-0.14 ordinary store migrates to schema 5 without losing the three original position rows; verify SQLite integrity and a second ordinary process launch. Bookmark/annotation persistence checks passed in the isolated model suite.
+- [ ] Exercise full backup restoration and retain fresh manual observations with the candidate.

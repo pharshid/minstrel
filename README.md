@@ -2,7 +2,7 @@
 
 ## Minstrel Text native iOS 8 development
 
-The `ios8-modernization` branch also contains **Minstrel Text**, a native Objective-C/Core Text reader for iPad mini 1 (ARMv7, iOS 8.4.1). Its development candidate is 0.14; the latest device-validated milestone is 0.13. Start with the [native reader guide](tools/ios8/full-native/README.md), [current scope and remaining work](tools/ios8/full-native/ROADMAP.md), and [verification procedure](tools/ios8/full-native/VERIFICATION.md).
+The `ios8-modernization` branch also contains **Minstrel Text**, a native Objective-C/Core Text reader for iPad mini 1 (ARMv7, iOS 8.4.1). Version 0.14 is installed and has passed the [automated physical-device gates](tools/ios8/full-native/MILESTONE-0.14-DEVICE.md); manual and extended acceptance remain pending. Start with the [native reader guide](tools/ios8/full-native/README.md), [current scope and remaining work](tools/ios8/full-native/ROADMAP.md), and [verification procedure](tools/ios8/full-native/VERIFICATION.md).
 
 [Storyteller 2.14.23 is running on dev](tools/ios8/full-native/STORYTELLER-DEV.md), with private access and restart/persistence checks recorded. Initial administrator onboarding and Minstrel client authentication/synchronization remain separate work.
 

@@ -1,6 +1,6 @@
 # Milestone 0.14 — native reader, catalog and format candidate
 
-**Host-validated development candidate; physical acceptance pending.** Recorded 9 December 2026 (Asia/Tehran). The latest device-validated baseline remains [0.13](MILESTONE-0.13-DEVICE.md). This session did not install the new IPA or execute its native assertions on the iPad.
+**Historical pre-installation host/build receipt.** The same binary was subsequently installed and passed the [automated physical-device gates](MILESTONE-0.14-DEVICE.md); manual and extended acceptance remain pending. Recorded 9 December 2026 (Asia/Tehran). The latest device-validated baseline remains [0.13](MILESTONE-0.13-DEVICE.md). This session did not install the new IPA or execute its native assertions on the iPad.
 
 Source: `f49a33cd06be216b2ce7fefdbcb98261d976e0f9` on `ios8-modernization`. The source tree was clean when the combined build started. Subsequent report/documentation commits do not change the recorded binary. [Machine-readable evidence](tests/evidence/0.14-candidate-results.json) · [Current roadmap](ROADMAP.md) · [Verification procedure](VERIFICATION.md).
 

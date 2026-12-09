@@ -1,6 +1,6 @@
 # Minstrel Text: zero-JavaScript rendering experiment
 
-**Development candidate: 0.14. Latest device-validated milestone: 0.13, installed as reading-v13-identity on iPad mini 1 (iPad2,6), ARMv7, iOS 8.4.1.** The new candidate has not been installed or accepted on the physical iPad. See the [0.14 candidate report](MILESTONE-0.14.md), [0.13 device report](MILESTONE-0.13-DEVICE.md), [recorded device results](tests/evidence/0.13-device-results.json), [current roadmap](ROADMAP.md), and [verification procedure](VERIFICATION.md).
+**Installed candidate: 0.14 on iPad mini 1 (iPad2,6), ARMv7, iOS 8.4.1. Automated physical-device suites passed; manual and extended acceptance remain incomplete.** See the [0.14 device report](MILESTONE-0.14-DEVICE.md), [recorded device results](tests/evidence/0.14-device-results.json), [0.14 host/build report](MILESTONE-0.14.md), [historical 0.13 device report](MILESTONE-0.13-DEVICE.md), [current roadmap](ROADMAP.md), and [verification procedure](VERIFICATION.md).
 
 ## Supported scope
 
@@ -8,7 +8,7 @@ Minstrel Text is an experimental native reader for local reflowable EPUBs, CBZ c
 
 Both EPUB audio backends support 0.5–2× pitch-preserving playback, tap-to-play, seeking, and independent reading and listening positions. The local library provides cached covers, metadata, sorting and progress. Readers can set per-book appearance, display controls, a sleep timer and optional resume rewind. The persistent position key tolerates mount-device changes for the same local file. Replacing or copying a file can change its identity.
 
-The 0.14 candidate adds [rendered-text search](FULL-TEXT-SEARCH.md), [verified bookmark navigation](BOOKMARKS.md), [persistent highlights, notes, export and dictionary lookup](ANNOTATIONS.md), [local MP3/M4B playback](AUDIOBOOKS.md), [ABZ audiobook archives](ABZ.md), [CBZ reading](COMICS.md), [native OPDS browsing and downloads](NATIVE-OPDS.md), and catalog filtering by declared series, subject and language. These workflows require the current candidate's physical acceptance; historical device results do not validate them.
+The 0.14 candidate adds [rendered-text search](FULL-TEXT-SEARCH.md), [verified bookmark navigation](BOOKMARKS.md), [persistent highlights, notes, export and dictionary lookup](ANNOTATIONS.md), [local MP3/M4B playback](AUDIOBOOKS.md), [ABZ audiobook archives](ABZ.md), [CBZ reading](COMICS.md), [native OPDS browsing and downloads](NATIVE-OPDS.md), and catalog filtering by declared series, subject and language. The current 0.14 native automated results cover reader UI, offline OPDS, archive validation and catalog workflows; actual live acquisition, real standalone audio codecs and manual physical interactions still require acceptance.
 
 Use **Contents** for Find in Book, Bookmarks, and Notes & Highlights. Select text for Highlight and Define. **Library → More** opens Audiobooks, Comics (CBZ), or Online catalogs. Returning to Library refreshes its local EPUB inventory.
 
