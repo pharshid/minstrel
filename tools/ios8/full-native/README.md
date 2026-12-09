@@ -1,6 +1,6 @@
 # Minstrel Text: zero-JavaScript rendering experiment
 
-**Installed candidate: 0.14 on iPad mini 1 (iPad2,6), ARMv7, iOS 8.4.1. Automated physical-device suites passed; manual and extended acceptance remain incomplete.** The [0.16 development candidate](MILESTONE-0.16.md) includes [0.15 Storyteller device authorization](MILESTONE-0.15.md) and a verified edition/shared-sentence model. Both passed offline native regressions in separate validation bundles; neither replaced the installed 0.14 reader. See the [0.14 device report](MILESTONE-0.14-DEVICE.md), [recorded device results](tests/evidence/0.14-device-results.json), [0.14 host/build report](MILESTONE-0.14.md), [historical 0.13 device report](MILESTONE-0.13-DEVICE.md), [current roadmap](ROADMAP.md), and [verification procedure](VERIFICATION.md).
+**Installed candidate: 0.14 on iPad mini 1 (iPad2,6), ARMv7, iOS 8.4.1. Automated physical-device suites passed; manual and extended acceptance remain incomplete.** The [0.17 development candidate](MILESTONE-0.17.md) retains [0.15 Storyteller device authorization](MILESTONE-0.15.md) and a verified edition/shared-sentence model. Both passed offline native regressions in separate validation bundles; neither replaced the installed 0.14 reader. See the [0.14 device report](MILESTONE-0.14-DEVICE.md), [recorded device results](tests/evidence/0.14-device-results.json), [0.14 host/build report](MILESTONE-0.14.md), [historical 0.13 device report](MILESTONE-0.13-DEVICE.md), [current roadmap](ROADMAP.md), and [verification procedure](VERIFICATION.md).
 
 ## Supported scope
 
@@ -12,7 +12,7 @@ The 0.14 candidate adds [rendered-text search](FULL-TEXT-SEARCH.md), [verified b
 
 Use **Contents** for Find in Book, Bookmarks, and Notes & Highlights. Select text for Highlight and Define. **Library → More** opens Audiobooks, Comics (CBZ), or Online catalogs. Returning to Library refreshes its local EPUB inventory.
 
-[Storyteller 2.14.23 is deployed on dev](STORYTELLER-DEV.md), with healthy startup and persistent database state verified through a controlled restart. Initial administrator onboarding remains pending. The 0.15 candidate implements browser-approved, HTTPS-only Storyteller sign-in and same-origin authenticated OPDS acquisition. Real-account interoperability, durable account sessions and progress synchronization remain planned; the [pinned integration assessment](STORYTELLER-INTEGRATION.md) records its API, edition verification, sentence precision and single shared-position model.
+[Storyteller 2.14.23 is deployed on dev](STORYTELLER-DEV.md), with healthy startup and persistent database state verified through a controlled restart. One administrator account is now registered; Windows access uses port 18080. The 0.15 candidate implements browser-approved, HTTPS-only Storyteller sign-in and same-origin authenticated OPDS acquisition. Real-account interoperability, durable account sessions and progress synchronization remain planned; the [pinned integration assessment](STORYTELLER-INTEGRATION.md) records its API, edition verification, sentence precision and single shared-position model.
 
 The [reading controls](READING-CONTROLS.md) and [playback guide](PLAYBACK-CONTROLS.md) describe earlier control validation. The [roadmap](ROADMAP.md) tracks remaining work. Build and milestone notes below include historical results.
 

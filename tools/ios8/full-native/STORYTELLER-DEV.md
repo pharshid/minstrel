@@ -132,3 +132,7 @@ Storyteller 2.14.23 stores one shared location per account/book, while Minstrel 
 ## Private HTTPS gateway (0.16 session)
 
 A dedicated, loopback-only Caddy gateway now serves the existing server at https://127.0.0.1:8443. Host TLS 1.2 with P-256/RSA-SHA256, certificate verification, server health, setup page and unauthenticated 401 checks passed. Windows localhost can reach both 8001 and 8443. The server still has zero users; automated setup did not create an account. Complete the normal setup screen at http://127.0.0.1:8001/init before enabling LAN access. The iPad's trust store and host firewall were not changed. See the [0.16 milestone](MILESTONE-0.16.md) and the separate deployment gateway/README.md.
+
+## Windows access and onboarding update (0.17)
+
+Use http://127.0.0.1:18080 on Windows. The dedicated loopback-only paced forwarding service resolves the observed large-response WSL transport stalls; setup HTML and all 23 referenced static assets passed Windows-side transfer checks. One administrator account now exists after the access fix. No credentials were obtained by the assistant. The original server and HTTPS gateway stay loopback-only; no iPad trust or LAN listener changes. See the [0.17 milestone](MILESTONE-0.17.md).
