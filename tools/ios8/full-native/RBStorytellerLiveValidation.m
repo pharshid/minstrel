@@ -1,4 +1,5 @@
 #import "RBStorytellerLiveValidation.h"
+#import "RBStorytellerLiveReaderValidation.h"
 #import "RBStorytellerLogin.h"
 #import "RBStorytellerAcquisition.h"
 #import "RBStorytellerPosition.h"
@@ -168,7 +169,12 @@ static NSString *ReportPath(void){
                 owner.checks[@"liveDownloadedFixtureHashAndRenderedSentence"]=@(valid);
                 if(!valid){[owner finish:NO message:error.localizedDescription?:@"The verified fixture did not render its expected single spoken fragment."];return;}
                 owner.rendered=rendered;owner.locator=locator;
-                [owner pullInitial];
+                if([[NSProcessInfo processInfo].arguments containsObject:@"--verify-storyteller-reader-live"]){
+                    if(!RBSTBeginLiveReaderValidation(owner.view.window,owner.account,owner.localPath,binding,locator,owner.report)){
+                        [owner finish:NO message:@"The exact synthetic reader validation handoff was refused."];return;
+                    }
+                    owner.finished=YES;owner.account=nil;
+                }else [owner pullInitial];
             });
         }
     });

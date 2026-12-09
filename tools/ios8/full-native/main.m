@@ -36,6 +36,7 @@
 #import "RBReaderUIValidation.h"
 #import "RBStorytellerConnectivity.h"
 #import "RBStorytellerLiveValidation.h"
+#import "RBStorytellerLiveReaderValidation.h"
 #import "RBStorytellerReader.h"
 #import "RBStorytellerLogin.h"
 #import "RBStorytellerAcquisition.h"
@@ -78,7 +79,7 @@ static NSDictionary *RBMemory(void) {
 @property(nonatomic) NSUInteger renderGeneration;
 @property(nonatomic) NSUInteger chapterRequestGeneration;
 @property(nonatomic) NSUInteger annotationRequestGeneration;
-@property(nonatomic) BOOL readerUITesting;
+@property(nonatomic) BOOL readerUITesting,storytellerLiveReaderTesting;
 @property(nonatomic) BOOL comicTesting,comicTestStarted;
 @property(nonatomic) BOOL abzTesting,abzTestStarted;
 @property(nonatomic) BOOL readerUITestStarted;
@@ -248,6 +249,7 @@ static double RBListeningUptime(void){return [NSProcessInfo processInfo].systemU
     self.catalogObservation=[args containsObject:@"--observe-native-library"];
     self.catalogObservationRunID=[NSUUID UUID].UUIDString;
     self.readerUITesting=[args containsObject:@"--verify-native-reader-ui"];
+    self.storytellerLiveReaderTesting=[[NSBundle mainBundle].bundleIdentifier isEqual:@"local.dev.minstreltext.validation"]&&[args containsObject:@"--verify-storyteller-reader-live"];
     self.comicTesting=[args containsObject:@"--verify-native-comics"];
     self.abzTesting=[args containsObject:@"--verify-native-abz"];
     self.p0Testing=[args containsObject:@"--verify-native-p0"];
@@ -283,10 +285,10 @@ static double RBListeningUptime(void){return [NSProcessInfo processInfo].systemU
     [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(restoreBookBrightness:) name:UIApplicationWillResignActiveNotification object:nil];
     self.view.backgroundColor=RBReadingBackground(self.typographyOptions);
     NSError *storeError=nil;
-    NSString *database=self.listeningTesting?@"native-listening-test.sqlite":self.appearanceTesting?@"native-appearance-test.sqlite":self.p0Testing?@"native-p0-test.sqlite":self.readerUITesting?@"native-reader-ui-test.sqlite":self.textLibraryTesting?@"native-plain-test.sqlite":self.libraryTesting?@"native-library-test.sqlite":((self.storageWriteTest||self.storageRestoreTest)?@"native-reading-test.sqlite":@"native-reading.sqlite");
+    NSString *database=self.storytellerLiveReaderTesting?@"native-storyteller-reader-live.sqlite":self.listeningTesting?@"native-listening-test.sqlite":self.appearanceTesting?@"native-appearance-test.sqlite":self.p0Testing?@"native-p0-test.sqlite":self.readerUITesting?@"native-reader-ui-test.sqlite":self.textLibraryTesting?@"native-plain-test.sqlite":self.libraryTesting?@"native-library-test.sqlite":((self.storageWriteTest||self.storageRestoreTest)?@"native-reading-test.sqlite":@"native-reading.sqlite");
     // Independent validation launches always begin at their fixture's initial
     // chapter. Reopening books within a run still exercises saved positions.
-    if(self.p0Testing||self.readerUITesting||self.appearanceTesting||self.listeningTesting)[[NSFileManager defaultManager] removeItemAtPath:RBReportPath(database) error:nil];
+    if(self.p0Testing||self.readerUITesting||self.appearanceTesting||self.listeningTesting||self.storytellerLiveReaderTesting)[[NSFileManager defaultManager] removeItemAtPath:RBReportPath(database) error:nil];
     if(!self.abzTesting&&!self.comicTesting&&!self.smilTesting&&!self.catalogTesting&&!self.testing&&!self.transitionTesting&&!self.cacheRepairTest&&!self.lifecycleTesting&&!self.realInterruptionTesting&&!self.backgroundFallbackTesting&&!self.speedTesting)
         self.readingStore=[[RBReadingStore alloc] initWithPath:RBReportPath(database) error:&storeError];
     self.storageFailed=storeError!=nil;
@@ -402,6 +404,9 @@ static double RBListeningUptime(void){return [NSProcessInfo processInfo].systemU
     if(self.comicTesting){self.status.text=@"Preparing comic verification…";[self controls];return;}
     if(self.smilTesting){RBRunSMILValidation(self);return;}
     if(self.catalogTesting){RBRunLibraryValidation(self);return;}
+    // The authenticated validation handoff opens only the already verified
+    // synthetic publication; do not discover or auto-open any other book.
+    if(self.storytellerLiveReaderTesting){self.status.text=@"Preparing acquired test publication…";[self controls];return;}
     NSString *path=nil;
     if(self.readerUITesting||self.appearanceTesting)path=RBReportPath(@"Minstrel-reader-fixture.epub");
     else if(self.backgroundFallbackTesting)path=RBReportPath(@"Minstrel-background-fallback-fixture.epub");
@@ -435,7 +440,7 @@ static double RBListeningUptime(void){return [NSProcessInfo processInfo].systemU
 }
 - (void)dealloc {[[NSNotificationCenter defaultCenter] removeObserver:self];}
 - (BOOL)isTestLaunch {
-    return self.abzTesting||self.comicTesting||self.smilTesting||self.listeningTesting||self.appearanceTesting||self.catalogTesting||self.p0Testing||self.speedTesting||self.testing||self.transitionTesting||self.lifecycleTesting||self.libraryTesting||self.textLibraryTesting||self.storageWriteTest||self.storageRestoreTest||self.cacheRepairTest||self.readerUITesting||self.realInterruptionTesting||self.backgroundFallbackTesting;
+    return self.storytellerLiveReaderTesting||self.abzTesting||self.comicTesting||self.smilTesting||self.listeningTesting||self.appearanceTesting||self.catalogTesting||self.p0Testing||self.speedTesting||self.testing||self.transitionTesting||self.lifecycleTesting||self.libraryTesting||self.textLibraryTesting||self.storageWriteTest||self.storageRestoreTest||self.cacheRepairTest||self.readerUITesting||self.realInterruptionTesting||self.backgroundFallbackTesting;
 }
 - (void)openPublication:(NSString *)path {
     if(![RBLocalLibrary containsPath:path]){self.status.text=@"Local EPUB is no longer available.";return;}
@@ -2484,6 +2489,11 @@ static NSString *RBBookmarkExcerpt(NSString *text, NSUInteger anchor) {
 
 
 @end
+
+UIViewController *RBSTMakeLiveReader(void){
+    if(![[NSBundle mainBundle].bundleIdentifier isEqual:@"local.dev.minstreltext.validation"]||![[NSProcessInfo processInfo].arguments containsObject:@"--verify-storyteller-reader-live"])return nil;
+    return [RBReader new];
+}
 
 @interface RBApp : UIResponder<UIApplicationDelegate>
 @property(nonatomic,strong) UIWindow *window;
