@@ -224,10 +224,26 @@ static BOOL RBSelectStorytellerContentsEntry(UIViewController *reader) {
             [frames addObject:[NSValue valueWithCGRect:frame]];
         }
         UIView *text=[r valueForKey:@"reader"],*transport=[r valueForKey:@"playbackControls"];
-        CGFloat overhead=56+44+(transport.hidden?0:transport.bounds.size.height);
+        CGFloat pageFooterHeight=viewport.width>=600?0:44;
+        CGFloat overhead=52+pageFooterHeight+(transport.hidden?0:transport.bounds.size.height);
         ok=ok&&fabs(text.bounds.size.height-(viewport.height-overhead))<1;
+        UIButton *previousPage=[r valueForKey:@"previousPageButton"],*nextPage=[r valueForKey:@"nextPageButton"];
+        UILabel *pageLabel=[r valueForKey:@"pageLabel"];
+        BOOL pageNavigationOK=previousPage.frame.size.height==44&&nextPage.frame.size.height==44;
+        if(viewport.width>=600){
+            UIEdgeInsets inset=((UIScrollView *)text).contentInset;
+            pageNavigationOK=pageNavigationOK&&fabs(previousPage.frame.origin.x)<.5&&fabs(CGRectGetMaxX(nextPage.frame)-viewport.width)<.5&&
+                CGRectGetMinY(previousPage.frame)>=CGRectGetMinY(text.frame)&&CGRectGetMaxY(previousPage.frame)<=CGRectGetMaxY(text.frame)&&
+                inset.left>=48&&inset.right>=48&&[[r valueForKey:@"footerDivider"] isHidden]&&
+                CGRectGetMinY(pageLabel.frame)>=0&&CGRectGetMaxY(pageLabel.frame)<=52&&
+                !CGRectIntersectsRect(pageLabel.frame,[[r valueForKey:@"chapterLabel"] frame]);
+        }else{
+            pageNavigationOK=pageNavigationOK&&fabs(previousPage.frame.origin.y-CGRectGetMaxY(text.frame))<.5&&
+                fabs(nextPage.frame.origin.y-CGRectGetMaxY(text.frame))<.5&&![[r valueForKey:@"footerDivider"] isHidden];
+        }
+        ok=ok&&pageNavigationOK;
         ok=ok&&[[r valueForKey:@"textButton"] isHidden]&&[[r valueForKey:@"resourcesButton"] isHidden]&&[[r valueForKey:@"previousButton"] isHidden]&&[[r valueForKey:@"nextButton"] isHidden];
-        [details addObject:@{@"width":@(viewport.width),@"height":@(viewport.height),@"readingHeight":@(text.bounds.size.height),@"chromeHeight":@(overhead)}];
+        [details addObject:@{@"width":@(viewport.width),@"height":@(viewport.height),@"readingHeight":@(text.bounds.size.height),@"chromeHeight":@(overhead),@"pageFooterHeight":@(pageFooterHeight),@"pageNavigationOK":@(pageNavigationOK)}];
     }
     r.view.frame=original;[r viewDidLayoutSubviews];
     self.report[[[r valueForKey:@"publication"] timedChapterCount]?@"timedReaderLayout":@"textReaderLayout"]=details;

@@ -1,0 +1,383 @@
+{
+  "schemaVersion": 1,
+  "release": {
+    "version": "0.27",
+    "build": 27,
+    "baseCommit": "3d9a9047c24bafd4fb0876d842edee1d9ef0fe30",
+    "sourceCommit": null,
+    "sourceCommitStatus": "The integrated source commit is recorded in SOURCE-COMMIT.txt and release-manifest.json."
+  },
+  "device": {
+    "model": "iPad2,6",
+    "modelName": "iPad mini 1",
+    "operatingSystem": "iOS",
+    "operatingSystemVersion": "8.4.1"
+  },
+  "scope": "Automated responsive-reader layout, native reader/appearance/catalog checks, both EPUB audio-backend regression suites, ordinary-app installation/data preservation, two normal launches and isolated-validation cleanup. Manual physical-input acceptance is separate.",
+  "build": {
+    "nativeSourceCount": 159,
+    "hostRegression": {
+      "ok": true,
+      "cSuites": 12,
+      "offlinePythonSuites": 2,
+      "totalSuites": 14,
+      "warningsTreatedAsErrors": true
+    },
+    "reproducibility": {
+      "ok": true,
+      "independentBuilds": 2,
+      "objectsCompared": 159,
+      "ordinaryUnsignedAndSignedIPAsMatched": true
+    },
+    "artifacts": {
+      "reader-signed": {
+        "bytes": 1274169,
+        "sha256": "d9de18cf018a37c6f6393ef61c2bced3464d788b3b7b00e2eb8114b81016a6fe",
+        "executableSha256": "48d1a474dbb00f4a43fc6e5e901b76750895ab4cdf08487a706e0ae042df2e43",
+        "version": "0.27",
+        "build": "27",
+        "bundle": "local.dev.minstreltext",
+        "objectCount": 159
+      },
+      "validation-signed": {
+        "bytes": 1274183,
+        "sha256": "4e2f86b6bfa1e9d677887e6f2e7422a9728d5dfc4255b2c2f855bf9757301250",
+        "executableSha256": "48d1a474dbb00f4a43fc6e5e901b76750895ab4cdf08487a706e0ae042df2e43",
+        "version": "0.27",
+        "build": "27",
+        "bundle": "local.dev.minstreltext.validation",
+        "objectCount": 159
+      }
+    }
+  },
+  "readerUI": {
+    "ok": true,
+    "checksPassed": 97,
+    "captionsView": {
+      "checksPassed": 26,
+      "checksTotal": 26,
+      "ok": true
+    },
+    "secondaryUI": {
+      "checksPassed": 11,
+      "checksTotal": 11,
+      "ok": true
+    },
+    "keychainFallback": {
+      "checksPassed": 4,
+      "checksTotal": 4,
+      "ok": true
+    }
+  },
+  "pageChrome": {
+    "responsiveViewports": [
+      {
+        "chromeHeight": 228.0,
+        "height": 568.0,
+        "pageFooterHeight": 44.0,
+        "pageNavigationOK": true,
+        "readingHeight": 340.0,
+        "width": 320.0
+      },
+      {
+        "chromeHeight": 140.0,
+        "height": 1024.0,
+        "pageFooterHeight": 0.0,
+        "pageNavigationOK": true,
+        "readingHeight": 884.0,
+        "width": 768.0
+      },
+      {
+        "chromeHeight": 140.0,
+        "height": 768.0,
+        "pageFooterHeight": 0.0,
+        "pageNavigationOK": true,
+        "readingHeight": 628.0,
+        "width": 1024.0
+      }
+    ],
+    "textOnlyViewports": [
+      {
+        "chromeHeight": 96.0,
+        "height": 568.0,
+        "pageFooterHeight": 44.0,
+        "pageNavigationOK": true,
+        "readingHeight": 472.0,
+        "width": 320.0
+      },
+      {
+        "chromeHeight": 52.0,
+        "height": 1024.0,
+        "pageFooterHeight": 0.0,
+        "pageNavigationOK": true,
+        "readingHeight": 972.0,
+        "width": 768.0
+      },
+      {
+        "chromeHeight": 52.0,
+        "height": 768.0,
+        "pageFooterHeight": 0.0,
+        "pageNavigationOK": true,
+        "readingHeight": 716.0,
+        "width": 1024.0
+      }
+    ],
+    "headerHeightPoints": 52,
+    "widePageFooterHeightPoints": 0,
+    "narrowPageFooterHeightPoints": 44,
+    "sideNavigationTargetPoints": 44,
+    "minimumHorizontalReadingInsetPoints": 48,
+    "verticalSpaceRecoveredPointsAtWideWidths": 48,
+    "method": "Compared with the preceding 56-point header plus 44-point page-footer row; 44-point side controls remain outside the text column."
+  },
+  "appearance": {
+    "ok": true,
+    "checksPassed": 29,
+    "checksTotal": 29,
+    "fullscreenExitAndAnchor": true,
+    "fullscreenLayout": true
+  },
+  "catalog": {
+    "ok": true,
+    "checksPassed": 40,
+    "checksTotal": 40
+  },
+  "epubRegression": {
+    "passed": 10,
+    "total": 10,
+    "allPassed": true,
+    "suites": [
+      {
+        "case": "p0-engine",
+        "ok": true,
+        "runID": "9D75D43E-E0F9-421F-9C22-B46F5F22237E",
+        "checksPassed": 35
+      },
+      {
+        "case": "listening-engine",
+        "ok": true,
+        "runID": "0CECDD32-5BAE-406C-A4C6-5622371484B5",
+        "sameProcess": true,
+        "checksPassed": 17
+      },
+      {
+        "case": "transitions-engine",
+        "ok": true,
+        "runID": "38A23D1F-50FF-4D72-B1AC-FA0817EADC9F"
+      },
+      {
+        "case": "prepared-engine",
+        "ok": true,
+        "runID": "7C07F491-D934-4EE7-9F46-761093B3D085"
+      },
+      {
+        "case": "lifecycle-engine",
+        "ok": true,
+        "runID": "FEF73908-B671-4924-902D-55C90C228F5F",
+        "sameProcess": true,
+        "backgroundSeconds": 60.00282787499964,
+        "foregroundFollowVerified": true
+      },
+      {
+        "case": "p0-player",
+        "ok": true,
+        "runID": "269AA321-72E5-4C7B-914B-5F4051A70AE3",
+        "checksPassed": 35
+      },
+      {
+        "case": "listening-player",
+        "ok": true,
+        "runID": "C8B6F0B8-D370-4EAA-B841-616D6C2578C4",
+        "sameProcess": true,
+        "checksPassed": 17
+      },
+      {
+        "case": "transitions-player",
+        "ok": true,
+        "runID": "CBCB7FA1-2D69-41C8-AB56-245B2D56BA23"
+      },
+      {
+        "case": "prepared-player",
+        "ok": true,
+        "runID": "3E709059-4C5D-4B47-ACC9-A64FCF153EF6"
+      },
+      {
+        "case": "lifecycle-player",
+        "ok": true,
+        "runID": "F6565B42-36A0-4A05-8B8F-0E7464D3566A",
+        "sameProcess": true,
+        "backgroundSeconds": 60.01994154166687,
+        "foregroundFollowVerified": true
+      }
+    ]
+  },
+  "visualEvidence": {
+    "previews": [
+      {
+        "mode": "selection",
+        "runID": "C329CCFC-CCB9-442B-B4B4-D7CAB0006522",
+        "processID": "2988",
+        "observationOnly": true
+      },
+      {
+        "mode": "captions",
+        "runID": "FC04F63E-F23C-47CA-A94C-18BF64DDC75D",
+        "processID": "3026",
+        "observationOnly": true
+      }
+    ],
+    "systemScreenshots": [
+      {
+        "file": "preview-selection.png",
+        "bytes": 170906,
+        "sha256": "13f8d0076c9df29bff1149d840d803340312b4ad1528f1d06355701ed9414863"
+      },
+      {
+        "file": "preview-captions.png",
+        "bytes": 40170,
+        "sha256": "c52c80f1997ef78c182a0a34905d5d561903273934e2c36a16f576a54e1cae10"
+      },
+      {
+        "file": "ordinary-final.png",
+        "bytes": 193461,
+        "sha256": "327e39af882c68c73af2671dc86eccd390762dfa1a53e28d5259a3ff1dbaee8b"
+      }
+    ],
+    "scope": "System screenshots and observation-only run IDs; capture alone does not establish manual visual approval."
+  },
+  "deployment": {
+    "status": "installed-and-two-distinct-ordinary-startups-verified",
+    "ordinaryInstalled": true,
+    "bundle": "local.dev.minstreltext",
+    "version": "0.27",
+    "build": 27,
+    "databasePreservation": {
+      "preupgrade": {
+        "integrity": "ok",
+        "schema": 5,
+        "bytes": 40960,
+        "installedVersion": "0.26",
+        "installedBuild": "26",
+        "readingPositionRows": 3,
+        "bookmarkRows": 0,
+        "annotationRows": 0
+      },
+      "postinstall": {
+        "integrity": "ok",
+        "schema": 5,
+        "bytes": 40960,
+        "installedVersion": "0.27",
+        "installedBuild": "27",
+        "readingPositionRows": 3,
+        "bookmarkRows": 0,
+        "annotationRows": 0,
+        "databaseBytesUnchanged": true,
+        "allStoredRowsExceptUpdateTimePreserved": true,
+        "tableRowsPreserved": {
+          "reading_position": true,
+          "bookmark": true,
+          "annotation": true,
+          "sqlite_sequence": true
+        }
+      },
+      "firstLaunch": {
+        "integrity": "ok",
+        "schema": 5,
+        "bytes": 40960,
+        "installedVersion": "0.27",
+        "installedBuild": "27",
+        "readingPositionRows": 3,
+        "bookmarkRows": 0,
+        "annotationRows": 0,
+        "databaseBytesUnchanged": false,
+        "allStoredRowsExceptUpdateTimePreserved": true,
+        "tableRowsPreserved": {
+          "reading_position": true,
+          "bookmark": true,
+          "annotation": true,
+          "sqlite_sequence": true
+        }
+      },
+      "secondLaunch": {
+        "integrity": "ok",
+        "schema": 5,
+        "bytes": 40960,
+        "installedVersion": "0.27",
+        "installedBuild": "27",
+        "readingPositionRows": 3,
+        "bookmarkRows": 0,
+        "annotationRows": 0,
+        "databaseBytesUnchanged": false,
+        "allStoredRowsExceptUpdateTimePreserved": true,
+        "tableRowsPreserved": {
+          "reading_position": true,
+          "bookmark": true,
+          "annotation": true,
+          "sqlite_sequence": true
+        }
+      },
+      "final": {
+        "integrity": "ok",
+        "schema": 5,
+        "bytes": 40960,
+        "installedVersion": "0.27",
+        "installedBuild": "27",
+        "readingPositionRows": 3,
+        "bookmarkRows": 0,
+        "annotationRows": 0,
+        "databaseBytesUnchanged": false,
+        "allStoredRowsExceptUpdateTimePreserved": true,
+        "tableRowsPreserved": {
+          "reading_position": true,
+          "bookmark": true,
+          "annotation": true,
+          "sqlite_sequence": true
+        }
+      }
+    },
+    "ordinaryStartups": [
+      {
+        "phase": "first-launch",
+        "runID": "02354F18-6E5A-4A1F-B9F6-59D0F49E13F9",
+        "readySeconds": 3.1294797083332924,
+        "startedPaused": true,
+        "freshProcess": true
+      },
+      {
+        "phase": "second-launch",
+        "runID": "72E83A58-FB07-419C-896E-CD23865A2556",
+        "readySeconds": 2.9416367500002707,
+        "startedPaused": true,
+        "freshProcess": true
+      }
+    ],
+    "finalForeground": {
+      "ok": true,
+      "version": "0.27",
+      "build": "27",
+      "ordinaryProcessPreserved": true,
+      "processID": 3141,
+      "runID": "72E83A58-FB07-419C-896E-CD23865A2556",
+      "startedPaused": true
+    },
+    "validationCleanup": {
+      "ok": true,
+      "checks": {
+        "ordinaryVersion27InstalledBeforeCleanup": true,
+        "onlyIsolatedValidationBundleRequestedForUninstall": true,
+        "validationAppAbsentAfterCleanup": true,
+        "ordinaryVersion27InstalledAfterCleanup": true
+      },
+      "counts": {
+        "validationBundlesRemoved": 1,
+        "validationBundlesRemaining": 0
+      }
+    }
+  },
+  "limitations": [
+    "Manual finger ergonomics and VoiceOver speech/gestures were not established by automated assertions.",
+    "Physical headphone/lock-screen accessory input and real competing audio-session interruptions remain unverified.",
+    "Long-duration playback endurance and device-reboot restoration remain separate acceptance tasks.",
+    "The 44-point footer fallback remains on widths below 600 points; the iPad layout uses side-margin page controls."
+  ]
+}

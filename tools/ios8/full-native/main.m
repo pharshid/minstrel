@@ -404,9 +404,9 @@ static double RBListeningUptime(void){return [NSProcessInfo processInfo].systemU
     self.moreButton.accessibilityHint=@"Search, bookmarks, notes, full screen, and other reading actions.";
     RBStyleActionButton(self.captionsButton,@"caption",nil,@"Read-along captions");
     self.typographyButton=[self button:@"Aa" action:@selector(showTypography)];self.typographyButton.accessibilityLabel=@"Reading appearance";
-    self.fullscreenButton=[self button:@"Full screen" action:@selector(toggleFullscreen)];
-    self.fullscreenButton.accessibilityLabel=@"Enter full screen";
-    self.fullscreenButton.accessibilityHint=@"Hides the toolbars. An exit button remains available.";
+    self.fullscreenButton=[self button:nil action:@selector(toggleFullscreen)];
+    RBStyleActionButton(self.fullscreenButton,@"collapse",nil,@"Exit full screen");
+    self.fullscreenButton.accessibilityHint=@"Returns to the reader controls.";
     self.textButton=[self button:@"Select" action:@selector(showSelectableText)];self.textButton.accessibilityLabel=@"Select text on this page";
     self.resourcesButton=[self button:@"Links & media" action:@selector(showPageResources)];self.resourcesButton.accessibilityLabel=@"Links, notes, images and tables";
     self.status=[RBReaderStatusLabel new];self.status.font=[UIFont preferredFontForTextStyle:UIFontTextStyleSubheadline];self.status.numberOfLines=0;
@@ -546,9 +546,14 @@ static double RBListeningUptime(void){return [NSProcessInfo processInfo].systemU
 }
 - (UIEdgeInsets)readingInsetsForWidth:(CGFloat)width {
     UIEdgeInsets margins=RBReadingMargins(self.typographyOptions);
-    // Keep a comfortable line length in landscape without shrinking user margins.
+    // On iPad, the page arrows live in the side margins instead of a full-width
+    // footer. Preserve a clear 4-point gutter around their 44-point targets.
     CGFloat inset=MAX(margins.left,(width-760)/2);
-    margins.left=inset;margins.right=inset;return margins;
+    if(width>=600)inset=MAX(inset,48);
+    margins.left=inset;margins.right=inset;
+    // Full-screen keeps its page counter inside the existing lower reading margin.
+    if(self.fullscreen&&width>=600)margins.bottom=MAX(margins.bottom,32);
+    return margins;
 }
 - (void)dismissStatus {self.statusMessageGeneration++;self.statusBanner.hidden=YES;}
 - (void)updateStatusPresentation {
@@ -591,7 +596,7 @@ static double RBListeningUptime(void){return [NSProcessInfo processInfo].systemU
     self.pageMask.hidden=!hasBook||self.captionsMode||self.reader.scrollEnabled;
     self.previousPageButton.hidden=!hasBook||self.captionsMode;self.nextPageButton.hidden=self.previousPageButton.hidden;
     self.previousPageButton.accessibilityElementsHidden=self.previousPageButton.hidden;self.nextPageButton.accessibilityElementsHidden=self.nextPageButton.hidden;
-    self.pageLabel.hidden=!hasBook;self.footerDivider.hidden=!hasBook;
+    self.pageLabel.hidden=!hasBook;self.footerDivider.hidden=!hasBook||self.view.bounds.size.width>=600;
     if(self.captionsMode)self.pageLabel.text=@"Read-along captions";
     else if(self.pageMap.pages.count)self.pageLabel.text=[NSString stringWithFormat:@"Page %lu of %lu",(unsigned long)self.pageIndex+1,(unsigned long)self.pageMap.pages.count];
     self.emptyTitle.hidden=hasBook||self.busy;self.emptyDescription.hidden=self.emptyTitle.hidden;self.emptyLibraryButton.hidden=self.emptyTitle.hidden;
@@ -1107,6 +1112,8 @@ static NSString *RBBookmarkExcerpt(NSString *text, NSUInteger anchor) {
     CGSize screen=[UIScreen mainScreen].bounds.size;
     CGFloat narrow=MIN(screen.width,screen.height);
     UIEdgeInsets inset=RBReadingMargins(options);
+    if(screen.width>=600){CGFloat horizontal=MAX(inset.left,48);inset.left=horizontal;inset.right=horizontal;}
+    if([options[@"fullscreen"] boolValue]&&screen.width>=600)inset.bottom=MAX(inset.bottom,32);
     options[@"maximumImageWidth"]=@(MAX(160,narrow-inset.left-inset.right));
     options[@"maximumImageHeight"]=@(MAX(160,narrow-248-inset.top-inset.bottom));
     return options;
@@ -1130,6 +1137,15 @@ static NSString *RBBookmarkExcerpt(NSString *text, NSUInteger anchor) {
     self.view.tintColor=accent;[self.playbackControls applyReadingOptions:self.typographyOptions];
     [self.captionsView applyReadingOptions:self.typographyOptions];
     self.topDivider.backgroundColor=RBReaderSeparator(self.typographyOptions);self.footerDivider.backgroundColor=self.topDivider.backgroundColor;
+    UIColor *pageControlBackground=[background colorWithAlphaComponent:.92];
+    for(UIButton *button in @[self.previousPageButton,self.nextPageButton]){
+        button.backgroundColor=pageControlBackground;button.tintColor=accent;
+        button.layer.cornerRadius=22;button.layer.masksToBounds=YES;
+        button.layer.borderWidth=0.5/[UIScreen mainScreen].scale;button.layer.borderColor=RBReaderSeparator(self.typographyOptions).CGColor;
+    }
+    BOOL floatingPageCounter=self.fullscreen&&self.view.bounds.size.width>=600;
+    self.pageLabel.backgroundColor=floatingPageCounter?pageControlBackground:[UIColor clearColor];
+    self.pageLabel.layer.cornerRadius=floatingPageCounter?12:0;self.pageLabel.clipsToBounds=floatingPageCounter;
     self.statusBanner.backgroundColor=background;self.statusBanner.layer.borderWidth=1/[UIScreen mainScreen].scale;self.statusBanner.layer.borderColor=self.topDivider.backgroundColor.CGColor;
     self.loadingIndicator.color=accent;
 }
@@ -1506,28 +1522,51 @@ static NSString *RBBookmarkExcerpt(NSString *text, NSUInteger anchor) {
     if(marginsChanged)self.reader.contentInset=margins;
     CGFloat libraryWidth=w>=600?96:44;
     [self.libraryButton setTitle:w>=600?@"Library":nil forState:UIControlStateNormal];
-    self.libraryButton.frame=CGRectMake(8,6,libraryWidth,44);
+    self.libraryButton.frame=CGRectMake(8,4,libraryWidth,44);
     CGFloat right=w-8;
     for(UIButton *button in @[self.moreButton,self.typographyButton,self.captionsButton,self.contentsButton]){
-        if(button.hidden)continue;right-=44;button.frame=CGRectMake(right,6,44,44);right-=4;
+        if(button.hidden)continue;right-=44;button.frame=CGRectMake(right,4,44,44);right-=4;
     }
     CGFloat titleLeft=libraryWidth+20,titleWidth=MAX(0,right-titleLeft-4);
-    self.header.frame=CGRectMake(titleLeft,self.captionsMode?16:7,titleWidth,23);
-    self.chapterLabel.frame=CGRectMake(titleLeft,30,titleWidth,20);
-    self.topDivider.frame=CGRectMake(0,55,w,1/[UIScreen mainScreen].scale);
+    self.header.frame=CGRectMake(titleLeft,self.captionsMode?13:5,titleWidth,21);
+    self.topDivider.frame=CGRectMake(0,51,w,1/[UIScreen mainScreen].scale);
+    CGFloat pageFooterHeight=w>=600?0:44;
     CGFloat transportHeight=self.playbackControls.hidden?0:[RBPlaybackControls heightForWidth:w];
     CGFloat transportTop=h-transportHeight;
     self.playbackControls.frame=CGRectMake(0,transportTop,w,transportHeight);
-    CGFloat pageTop=transportTop-44,readerTop=self.fullscreen?0:56;
+    CGFloat pageTop=transportTop-pageFooterHeight,readerTop=self.fullscreen?0:52;
     self.reader.frame=CGRectMake(0,readerTop,w,MAX(80,pageTop-readerTop));
     self.captionsView.frame=self.reader.frame;
     self.footerDivider.frame=CGRectMake(0,pageTop,w,1/[UIScreen mainScreen].scale);
-    self.previousPageButton.frame=CGRectMake(8,pageTop,48,44);
-    self.nextPageButton.frame=CGRectMake(w-56,pageTop,48,44);
-    self.pageLabel.frame=CGRectMake(64,pageTop,MAX(0,w-128),44);
-    if(self.fullscreen){
-        self.fullscreenButton.frame=CGRectMake(w-108,pageTop,44,44);
-        self.pageLabel.frame=CGRectMake(64,pageTop,MAX(0,w-180),44);
+    if(w>=600){
+        CGFloat sideY=readerTop+MAX(0,(pageTop-readerTop-44)/2);
+        self.previousPageButton.frame=CGRectMake(0,sideY,44,44);
+        self.nextPageButton.frame=CGRectMake(w-44,sideY,44,44);
+        CGFloat indicatorWidth=MIN(120,MAX(0,titleWidth));
+        CGFloat chapterWidth=MAX(0,titleWidth-indicatorWidth-8);
+        self.chapterLabel.frame=CGRectMake(titleLeft,28,chapterWidth,18);
+        self.pageLabel.font=[UIFont systemFontOfSize:12];
+        if(self.fullscreen){
+            self.fullscreenButton.frame=CGRectMake(w-52,4,44,44);
+            self.pageLabel.frame=CGRectMake((w-168)/2,transportTop-28,168,24);
+            self.pageLabel.textAlignment=NSTextAlignmentCenter;
+        }else{
+            self.pageLabel.frame=CGRectMake(titleLeft+chapterWidth+8,28,indicatorWidth,18);
+            self.pageLabel.textAlignment=NSTextAlignmentRight;
+        }
+        self.footerDivider.hidden=YES;
+    }else{
+        self.chapterLabel.frame=CGRectMake(titleLeft,28,titleWidth,18);
+        self.previousPageButton.frame=CGRectMake(8,pageTop,48,44);
+        self.nextPageButton.frame=CGRectMake(w-56,pageTop,48,44);
+        self.pageLabel.font=[UIFont systemFontOfSize:15];
+        self.pageLabel.frame=CGRectMake(64,pageTop,MAX(0,w-128),44);
+        self.pageLabel.textAlignment=NSTextAlignmentCenter;
+        self.footerDivider.hidden=!self.chapter;
+        if(self.fullscreen){
+            self.fullscreenButton.frame=CGRectMake(w-108,pageTop,44,44);
+            self.pageLabel.frame=CGRectMake(64,pageTop,MAX(0,w-180),44);
+        }
     }
     self.pageLabel.adjustsFontSizeToFitWidth=YES;self.pageLabel.minimumScaleFactor=.85;
     CGFloat messageWidth=MIN(w-32,680);

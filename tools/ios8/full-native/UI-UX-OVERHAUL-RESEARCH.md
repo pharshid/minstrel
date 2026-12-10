@@ -195,3 +195,15 @@ Primary sources checked online on 9 December 2026. Current Apple guidance suppli
 - **T2** — EDRLab, [Listening (Desktop)](https://support.thoriumreader.com/hc/en-us/articles/26704637551260-Listening-Desktop), updated 13 May 2026.
 - **T3** — EDRLab, [Thorium Desktop 3.5.0 change log](https://github.com/edrlab/thorium-reader/blob/develop/changelogs/CHANGELOG-v3.5.0.md).
 - **E1** — W3C, [EPUB 3.3, section 9.3.2.3: overlay granularity](https://www.w3.org/TR/epub-33/), Recommendation 13 January 2026.
+
+## Phase II — reclaiming the reading canvas (0.27)
+
+The 0.26 device review showed that a full-width 44-point page footer continued to consume vertical space even when the reader already had a stable top toolbar and a separate audio dock. The second polish phase applies the same Norman principles without hiding page navigation or shrinking its touch targets:
+
+- **Mapping:** previous/next page controls move to the left/right reading margins, adjacent to the page area they affect. Their 44 × 44 point targets remain directly operable.
+- **Signifiers and feedback:** the current page count moves beside the chapter context in the header. In full-screen mode it remains visible as a compact bottom-center indicator, and the exit control uses a standard collapse icon with an explicit accessibility label.
+- **Constraints:** a 48-point minimum horizontal inset protects the text column from the side controls. Layouts below 600 points retain the original footer rather than squeezing the reading column.
+- **Hierarchy and efficiency:** the header decreases from 56 to 52 points while keeping 44-point toolbar targets. The wide iPad layout removes the dedicated page-footer row, recovering 48 vertical points in the measured reader viewport.
+- **Consistency:** the same page-map insets are used for rendering and image sizing; the layout is validated at 320, 768 and 1024 points, in both timed and text-only reader states.
+
+The 0.27 physical-device assertions pass for the wide side-navigation layout and the narrow footer fallback. The full-screen appearance suite also passes its entry/exit and anchor-preservation checks. These are automated geometry and behavior results, not a claim that manual touch ergonomics or VoiceOver have been certified.

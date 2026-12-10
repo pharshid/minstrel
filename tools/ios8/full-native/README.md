@@ -1,22 +1,21 @@
 # Minstrel Text: native iOS 8 reader
 
-**Current installed development version: [0.26, build 26](MILESTONE-0.26.md).** The ordinary Minstrel Text app is installed on the target iPad mini 1 (iPad2,6), ARMv7 and iOS 8.4.1. This version adds an application-owned standalone audiobook session, background-playback lifecycle handling, shared Now Playing and remote-command routing, sleep timers, safe ABZ lease handoff, and focused library/reader refinements.
+**Current installed development version: [0.27, build 27](MILESTONE-0.27.md).** The ordinary Minstrel Text app is installed on the target iPad mini 1 (iPad2,6), ARMv7 and iOS 8.4.1. This phase removes the dedicated page-footer row on iPad widths, moves previous/next page controls into the side margins, places the page counter in the header, and reduces the header from 56 to 52 points. The measured reading viewport gains 48 vertical points at 768- and 1024-point widths. A 44-point footer remains as a responsive fallback below 600 points.
 
-Fresh exports immediately before and after ordinary-app installation contained the same 40,960-byte reading database. Integrity was OK, schema was 5, and all three position records were preserved byte-for-byte at that installation boundary. **Ordinary-app normal-launch checks and final previews remain pending.** This installation result does not establish preservation after those launches.
-
-| Fresh 0.26 gate | Recorded result |
+| Fresh 0.27 gate | Recorded result |
 | --- | --- |
-| Host regression and build reproducibility | All 14 suites passed; all 159 objects and signed/unsigned ordinary IPAs matched across two staging roots. |
-| MP3 standalone playback/lifecycle | 75/75 checks, including EPUB ownership handoffs and sleep behavior; 64.309 seconds in the actual background. |
-| M4B playback/chapters/lifecycle | 49/49 checks; three embedded chapters; 65.448 seconds in the actual background. |
-| ABZ selected-track playback/lease cleanup | 50/50 checks; 63.936 seconds in the actual background. |
-| Fresh-process audiobook persistence | Six passing seed/restore runs across MP3, M4B and ABZ; each pair restored 8 seconds at 1.25×, paused, in a different process. |
-| Reader and related UI groups | Reader 97/97; captions 26/26; controls 26/26; secondary UI 11/11; appearance 29/29; catalog 40/40. Nested groups are not added to the reader total. |
-| Existing EPUB playback regressions | P0 engine 35/35 passed; nine remaining runs are pending. |
+| Host regression and build reproducibility | All 14 suites passed; all 159 objects and signed/unsigned ordinary IPAs matched across two independent builds. |
+| Responsive reader layout | Reader 97/97; side targets 44 × 44 points; 48-point horizontal inset; no page footer at iPad widths; narrow-width footer fallback passed. |
+| Captions and secondary UI | Captions 26/26; secondary UI 11/11; Keychain fallback 4/4. |
+| Appearance and catalog | Appearance 29/29, including full-screen exit/anchor checks; catalog 40/40. |
+| Existing EPUB playback regressions | All ten P0, listening, transition, prepared-resource and lifecycle gates passed across AVAudioEngine and AVAudioPlayer. Both lifecycle runs exceeded 60 seconds and returned to the original process/cue. |
+| System previews | Selection and captions previews captured in separate observation-only runs. |
+| Ordinary app deployment | 0.26 → 0.27 in place; schema-5 database byte-identical immediately after installation; all stored rows preserved through two normal launches. |
+| Cleanup | Temporary validation app removed; ordinary 0.27 remains installed. |
 
-Acceptance remains in progress. The remaining EPUB runs and ordinary launches/previews are blocked on the legacy debugger's launch-observation issue; earlier results do not substitute for fresh receipts. Physical gestures, VoiceOver, lock-screen/accessory input, real interruptions, prolonged listening and device-reboot restoration remain separate limits. See the [0.26 milestone](MILESTONE-0.26.md), [current roadmap](ROADMAP.md) and [verification procedure](VERIFICATION.md).
+The 0.27 automated acceptance scope is complete. Manual gestures, VoiceOver speech/gestures, physical lock-screen/accessory input, real competing interruptions, prolonged listening and device-reboot restoration remain separate limits. See the [0.27 milestone](MILESTONE-0.27.md), [sanitized device evidence](tests/evidence/0.27-device-results.json), [current roadmap](ROADMAP.md) and [verification procedure](VERIFICATION.md).
 
-The [0.25 milestone](MILESTONE-0.25.md) and its [sanitized release evidence](tests/evidence/0.25-device-results.json) record the earlier reader overhaul, selection/caption work, installation and normal launches. Those are historical results. Earlier evidence remains in the [0.14 device report](MILESTONE-0.14-DEVICE.md) and [baseline summary](tests/evidence/0.14-device-results.json).
+The [0.26 milestone](MILESTONE-0.26.md) records the application-owned standalone audiobook session, background playback, Now Playing/remote commands, sleep controls, ABZ lease handling and its MP3/M4B/ABZ acceptance. The [0.25 milestone](MILESTONE-0.25.md) and its [sanitized evidence](tests/evidence/0.25-device-results.json) record the earlier reader selection/caption overhaul. Earlier evidence remains in the [0.14 device report](MILESTONE-0.14-DEVICE.md) and [baseline summary](tests/evidence/0.14-device-results.json).
 
 ## Supported scope
 
@@ -26,7 +25,7 @@ Both EPUB audio backends support 0.5–2× pitch-preserving playback, explicit p
 
 The 0.14 milestone introduced [rendered-text search](FULL-TEXT-SEARCH.md), [verified bookmark navigation](BOOKMARKS.md), [persistent highlights, notes, export and dictionary lookup](ANNOTATIONS.md), [local MP3/M4B playback](AUDIOBOOKS.md), [ABZ audiobook archives](ABZ.md), [CBZ reading](COMICS.md), [native OPDS browsing and downloads](NATIVE-OPDS.md), and catalog filtering by declared series, subject and language. Its native automated results cover reader UI, offline OPDS, archive validation and catalog workflows. Later Storyteller acceptance is recorded below. Fresh 0.26 standalone MP3, M4B and ABZ fixture playback is recorded above; broader media compatibility and manual physical interactions require separate acceptance.
 
-### Everyday controls in 0.26
+### Everyday controls
 
 Long press a word on the rendered page, then drag the in-page selection handles to adjust the selection. The selection menu offers **Copy**, **Define** and **Highlight**. When the selected passage has synchronized narration, **Listen from here** explicitly moves playback to that passage. An ordinary text tap only clears an existing selection; it does not seek, start audio or open a selection popup.
 
@@ -40,6 +39,8 @@ Long press a word on the rendered page, then drag the in-page selection handles 
 | **Read-along captions** | Show only the current verified narrated fragment, with native selectable text and scrolling for a long passage. |
 | **Standalone player: Back / Done** | Leave the player screen while retaining the selected audio session and its playback state. |
 | **Standalone player: Close audio** | Stop the selected audiobook and release its decoder and, after pending metadata work finishes, its extracted ABZ lease. |
+
+On 0.27, the page count appears beside chapter context in the header. Previous/next page actions use the side margins on iPad layouts, with 44-point targets and a 48-point text gutter; the dedicated footer is retained only below 600 points. Full-screen keeps a compact page indicator and an explicit exit control.
 
 The 0.26 standalone player provides Play/Pause, a source-time slider, −15/+30-second skips, speed, embedded chapter navigation, and a countdown or end-of-track sleep timer. Browsing Audiobooks does not pause EPUB narration. Explicit Play transfers audio ownership; opening a file or choosing a different ABZ track does not autoplay. The application session continues playback while browsing or backgrounded; the recorded 0.26 fixture runs verified the real background intervals listed above and return to each original process. See [AUDIOBOOKS.md](AUDIOBOOKS.md) and [ABZ.md](ABZ.md) for lifecycle and validation scope. ABZ next-track selection remains explicit; no automatic or gapless playlist progression is claimed.
 
@@ -770,4 +771,4 @@ The [0.23 live reader candidate](MILESTONE-0.23.md) compiles the end-to-end read
 
 The [0.24 selection milestone](MILESTONE-0.24.md) corrects the symbolicated iOS 8 touch crash and provides inline selection, Copy, Define and Highlight on the native rendered page. The first isolated build passed 85/85 physical-device reader assertions; the final debug-navigation build passed host/reproducibility checks but awaited repeat on-device testing after USB pairing recovery at that checkpoint.
 
-The [0.25 UI/UX milestone](MILESTONE-0.25.md) separates Contents from Reading tools, keeps playback explicit, groups transport controls, adds verified prerecorded read-along captions, and revises library, note and standalone-player layouts. Its new native component gates cover 26 caption checks and 11 secondary-UI checks; the complete candidate suite and ordinary deployment require their own fresh evidence. The target remains legacy iOS/ARMv7 with development signing. Encrypted/DRM publications, broad EPUB visual conformance, standalone-audio background/lock-screen integration, current-candidate extended playback and full accessibility acceptance remain outside the established parity claim.
+The [0.25 UI/UX milestone](MILESTONE-0.25.md) separates Contents from Reading tools, keeps playback explicit, groups transport controls, adds verified prerecorded read-along captions, and revises library, note and standalone-player layouts. The 0.27 milestone adds a second reader-canvas density pass. The target remains legacy iOS/ARMv7 with development signing. Encrypted/DRM publications, broad EPUB visual conformance, physical accessory input, extended playback and full accessibility acceptance remain outside the established parity claim.
