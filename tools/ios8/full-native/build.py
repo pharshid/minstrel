@@ -63,7 +63,13 @@ assert s.count(old)==1
 s=s.replace(old,"")
 old="if (CGRectEqualToRect(contentFrame, self.attributedTextContentView.frame))"
 assert s.count(old)==1
-f.write_text(s.replace(old,"if (!CGRectEqualToRect(contentFrame, self.attributedTextContentView.frame))"))
+s=s.replace(old,"if (!CGRectEqualToRect(contentFrame, self.attributedTextContentView.frame))")
+# UIScrollView already reserves the reading margins in both contentFrame and
+# contentOffset. The pinned DT view copied the same insets into its layouter,
+# doubling horizontal margins and shrinking the line width a second time.
+old="self.attributedTextContentView.edgeInsets = self.contentInset;"
+assert s.count(old)==1
+f.write_text(s.replace(old,"self.attributedTextContentView.edgeInsets = UIEdgeInsetsZero;"))
 # CoreText's optional direct pointers are NULL for some iOS 8 glyph runs.
 # The pinned DTCoreText implementation dereferenced the NULL string index
 # pointer in physical tap testing. Use the documented copying APIs in both
@@ -214,7 +220,7 @@ for attempt in range(3):
     if r.returncode == 0 or "Segmentation fault" not in r.stdout:
         break
 if r.returncode:print(r.stdout[-10000:]);raise SystemExit("Link failed")
-info={"CFBundleExecutable":"NativeText","CFBundleIdentifier":"local.dev.minstreltext","CFBundleName":"MinstrelText","CFBundleDisplayName":"Minstrel Text","CFBundleVersion":"29","CFBundleShortVersionString":"0.29","CFBundlePackageType":"APPL","MinimumOSVersion":"8.0","UIDeviceFamily":[2],"UIFileSharingEnabled":True,"UIBackgroundModes":["audio"],"UISupportedInterfaceOrientations":["UIInterfaceOrientationPortrait","UIInterfaceOrientationPortraitUpsideDown","UIInterfaceOrientationLandscapeLeft","UIInterfaceOrientationLandscapeRight"]}
+info={"CFBundleExecutable":"NativeText","CFBundleIdentifier":"local.dev.minstreltext","CFBundleName":"MinstrelText","CFBundleDisplayName":"Minstrel Text","CFBundleVersion":"30","CFBundleShortVersionString":"0.30","CFBundlePackageType":"APPL","MinimumOSVersion":"8.0","UIDeviceFamily":[2],"UIFileSharingEnabled":True,"UIBackgroundModes":["audio"],"UISupportedInterfaceOrientations":["UIInterfaceOrientationPortrait","UIInterfaceOrientationPortraitUpsideDown","UIInterfaceOrientationLandscapeLeft","UIInterfaceOrientationLandscapeRight"]}
 if a.validation_bundle:
     info.update(CFBundleIdentifier="local.dev.minstreltext.validation",CFBundleName="MinstrelValidation",CFBundleDisplayName="Minstrel Checks")
 # Reuse the project's original opaque iPad artwork for Home, Spotlight and Settings.

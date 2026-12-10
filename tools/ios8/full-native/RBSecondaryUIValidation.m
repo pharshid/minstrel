@@ -1,5 +1,6 @@
 #import "RBSecondaryUIValidation.h"
 #import "RBLibraryController.h"
+#import "RBLocalLibrary.h"
 #import <math.h>
 
 // Kept beside the private production note editor so validation uses its actual
@@ -144,8 +145,36 @@ NSDictionary *RBValidateSecondaryUI(void) {
     if(sourceItem.enabled&&sourceItem.target&&sourceItem.action)[[UIApplication sharedApplication] sendAction:sourceItem.action to:sourceItem.target from:sourceItem forEvent:nil];
     checks[@"librarySourcesUsesVisibleAnchorWithoutSelectingABook"]=@(sourceItem&&sources==1&&sourceAnchor==sourceItem&&opens==0&&library.visibleRows.count==3);
 
+    NSArray *menuEntries=@[
+        @{@"title":@"A longer chapter title with several words and accented text: café, naïve, résumé",@"detail":@"A description that must wrap completely without covering the title or the checkmark.",@"icon":@"contents",@"selected":@YES},
+        @{@"title":@"Reading place",@"detail":@"Return to the saved location without changing the listening clock."},
+        @{@"title":@"Reading help",@"icon":@"help",@"disclosure":@YES}];
+    RBSelectionController *menu=[[RBSelectionController alloc] initWithTitle:@"Reading tools" entries:menuEntries selection:nil];(void)menu.view;
+    BOOL menuOK=YES;NSMutableArray *menuDetails=[NSMutableArray array];
+    for(NSNumber *size in @[@320,@540,@768]){
+        menu.view.frame=CGRectMake(0,0,size.doubleValue,600);[menu viewDidLayoutSubviews];
+        UITableView *table=menu.tableView;table.frame=menu.view.bounds;[table layoutIfNeeded];
+        CGFloat column=-1;
+        for(NSUInteger j=0;j<menuEntries.count;j++){
+            NSIndexPath *index=[NSIndexPath indexPathForRow:j inSection:0];
+            CGFloat h=[menu tableView:table heightForRowAtIndexPath:index];
+            UITableViewCell *cell=[menu tableView:table cellForRowAtIndexPath:index];
+            cell.frame=CGRectMake(0,0,size.doubleValue,h);[cell setNeedsLayout];[cell layoutIfNeeded];
+            UILabel *title=cell.textLabel,*detail=cell.detailTextLabel;
+            CGRect tb=title.frame,db=detail.frame,bounds=cell.contentView.bounds;
+            CGSize needed=[title sizeThatFits:CGSizeMake(tb.size.width,CGFLOAT_MAX)];
+            BOOL fits=h>=44&&RBSecondaryInside(tb,bounds)&&needed.height<=tb.size.height+1;
+            if(column<0)column=tb.origin.x;else fits=fits&&fabs(column-tb.origin.x)<.51;
+            if(detail.text.length){CGSize d=[detail sizeThatFits:CGSizeMake(db.size.width,CGFLOAT_MAX)];fits=fits&&!detail.hidden&&RBSecondaryInside(db,bounds)&&RBSecondarySeparate(tb,db)&&d.height<=db.size.height+1;}
+            else fits=fits&&detail.hidden;
+            if(cell.imageView.image)fits=fits&&RBSecondaryInside(cell.imageView.frame,bounds)&&RBSecondarySeparate(cell.imageView.frame,tb);
+            fits=fits&&cell.accessibilityLabel.length>0&&(j!=0||cell.accessoryType==UITableViewCellAccessoryCheckmark);
+            menuOK=menuOK&&fits;[menuDetails addObject:@{@"width":size,@"row":@(j),@"height":@(h),@"title":RBSecondaryFrame(tb),@"detail":RBSecondaryFrame(db),@"fits":@(fits)}];
+        }
+    }
+    checks[@"menuRowsWrapAndAlignWithoutClipping"]=@(menuOK);
     NSDictionary *notes=RBNoteEditorUIValidation();[checks addEntriesFromDictionary:notes[@"checks"]?:@{}];
     BOOL ok=[notes[@"ok"] boolValue];for(NSNumber *value in checks.allValues)ok=ok&&value.boolValue;
-    return @{@"ok":@(ok),@"checks":checks,@"libraryLayoutDetails":layoutDetails,@"noteEditor":notes,
+    return @{@"ok":@(ok),@"checks":checks,@"libraryLayoutDetails":layoutDetails,@"menuLayoutDetails":menuDetails,@"noteEditor":notes,
         @"scope":@"Native UIKit layout and programmatic actions with synthetic data. No physical gestures, system preference changes, network or user storage."};
 }

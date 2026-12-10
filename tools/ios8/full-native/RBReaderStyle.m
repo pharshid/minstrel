@@ -27,7 +27,11 @@ UIImage *RBReaderIcon(NSString *name,CGFloat side) {
     }else if([name isEqual:@"contents"]){
         for(NSUInteger i=0;i<3;i++){CGFloat y=6+i*6;RBIconLine(path,8,y,21,y);[[UIBezierPath bezierPathWithOvalInRect:CGRectMake(2.5,y-1,2,2)] fill];}
     }else if([name isEqual:@"appearance"]){
-        [@"Aa" drawInRect:CGRectMake(1,1,24,22) withAttributes:@{NSFontAttributeName:[UIFont fontWithName:@"Georgia" size:21]?:[UIFont systemFontOfSize:21],NSForegroundColorAttributeName:[UIColor blackColor]}];
+        NSDictionary *attributes=@{NSFontAttributeName:[UIFont fontWithName:@"Georgia" size:18]?:[UIFont systemFontOfSize:18],NSForegroundColorAttributeName:[UIColor blackColor]};
+        CGSize size=[@"Aa" sizeWithAttributes:attributes];[@"Aa" drawAtPoint:CGPointMake((24-size.width)/2,(24-size.height)/2) withAttributes:attributes];
+    }else if([name isEqual:@"help"]){
+        [path appendPath:[UIBezierPath bezierPathWithOvalInRect:CGRectMake(3,3,18,18)]];
+        [@"?" drawAtPoint:CGPointMake(8,3) withAttributes:@{NSFontAttributeName:[UIFont boldSystemFontOfSize:14],NSForegroundColorAttributeName:[UIColor blackColor]}];
     }else if([name isEqual:@"more"]){
         for(NSUInteger i=0;i<3;i++)[[UIBezierPath bezierPathWithOvalInRect:CGRectMake(4+i*7,10.5,3,3)] fill];
     }else if([name isEqual:@"back"]||[name isEqual:@"forward"]){
@@ -85,8 +89,11 @@ UIImage *RBReaderIcon(NSString *name,CGFloat side) {
 void RBStyleActionButton(UIButton *button,NSString *iconName,NSString *visibleTitle,NSString *accessibilityLabel) {
     [button setImage:RBReaderIcon(iconName,24) forState:UIControlStateNormal];[button setTitle:visibleTitle forState:UIControlStateNormal];
     button.titleLabel.font=[UIFont systemFontOfSize:16];button.titleLabel.numberOfLines=1;button.titleLabel.adjustsFontSizeToFitWidth=YES;button.titleLabel.minimumScaleFactor=0.9;
-    button.imageView.contentMode=UIViewContentModeCenter;button.contentEdgeInsets=UIEdgeInsetsMake(0,4,0,4);
-    button.titleEdgeInsets=UIEdgeInsetsMake(0,iconName.length&&visibleTitle.length?4:0,0,0);
+    button.imageView.contentMode=UIViewContentModeCenter;
+    BOOL paired=iconName.length&&visibleTitle.length;
+    button.contentEdgeInsets=UIEdgeInsetsMake(0,paired?8:4,0,paired?8:4);
+    button.imageEdgeInsets=UIEdgeInsetsMake(0,paired?-2:0,0,paired?2:0);
+    button.titleEdgeInsets=UIEdgeInsetsMake(0,paired?3:0,0,paired?-3:0);
     button.isAccessibilityElement=YES;button.accessibilityLabel=accessibilityLabel?:visibleTitle;button.accessibilityTraits=UIAccessibilityTraitButton;button.exclusiveTouch=YES;
 }
 void RBStyleNavigationController(UINavigationController *navigation) {
@@ -96,12 +103,14 @@ void RBStyleNavigationController(UINavigationController *navigation) {
 }
 void RBStyleTableView(UITableView *table) {
     table.tintColor=RBReaderAccent(nil);table.backgroundColor=[UIColor colorWithWhite:0.97 alpha:1];table.separatorColor=RBReaderSeparator(nil);
-    table.separatorInset=UIEdgeInsetsMake(0,16,0,0);table.rowHeight=56;table.estimatedRowHeight=56;
+    table.separatorInset=UIEdgeInsetsMake(0,20,0,20);table.rowHeight=56;table.estimatedRowHeight=56;
+    table.layoutMargins=UIEdgeInsetsMake(0,20,0,20);
     if(!table.tableFooterView)table.tableFooterView=[UIView new];
 }
 void RBStyleCell(UITableViewCell *cell) {
     cell.textLabel.font=[UIFont preferredFontForTextStyle:UIFontTextStyleBody];cell.textLabel.textColor=[UIColor colorWithWhite:0.13 alpha:1];
     cell.detailTextLabel.font=[UIFont preferredFontForTextStyle:UIFontTextStyleFootnote];cell.detailTextLabel.textColor=RBReaderSecondary(nil);
     cell.tintColor=RBReaderAccent(nil);cell.backgroundColor=[UIColor whiteColor];
-    cell.separatorInset=UIEdgeInsetsMake(0,16,0,0);
+    cell.separatorInset=UIEdgeInsetsMake(0,20,0,20);cell.preservesSuperviewLayoutMargins=NO;cell.layoutMargins=UIEdgeInsetsMake(0,20,0,20);
+    UIView *selected=[UIView new];selected.backgroundColor=[RBReaderAccent(nil) colorWithAlphaComponent:.09];cell.selectedBackgroundView=selected;
 }

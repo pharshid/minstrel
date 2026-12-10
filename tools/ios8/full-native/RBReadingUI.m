@@ -245,7 +245,7 @@ UIColor *RBReadingForeground(NSDictionary *options) {
             index=[indices[glyph] unsignedIntegerValue];break;
         }
     }
-    if(index==NSNotFound||index>=text.length)return NSNotFound;
+    if(index==NSNotFound||index>=text.length||!NSLocationInRange(index,self.selectionScope))return NSNotFound;
     unichar character=[text.string characterAtIndex:index];
     if(character==0xFFFC||[[NSCharacterSet whitespaceAndNewlineCharacterSet] characterIsMember:character])return NSNotFound;
     NSDictionary *attributes=[text attributesAtIndex:index effectiveRange:NULL];
@@ -336,7 +336,14 @@ NSUInteger RBNarrationCueAtTextIndex(NSUInteger index,NSArray *cues,NSDictionary
     if(section==3)return @"Reset restores the original reading defaults. Done saves; Cancel leaves the book unchanged.";
     return @"Your place stays saved when the text reflows.";
 }
-- (CGFloat)tableView:(UITableView *)tableView heightForRowAtIndexPath:(NSIndexPath *)indexPath {return indexPath.section==3&&indexPath.row==0?MAX(160,[self.options[@"fontSize"] doubleValue]*6):MAX(60,[UIFont preferredFontForTextStyle:UIFontTextStyleBody].lineHeight*2+20);}
+- (CGFloat)tableView:(UITableView *)tableView heightForRowAtIndexPath:(NSIndexPath *)indexPath {
+    // Match the native row's actual font and accessory, allowing wrapped
+    // labels and a large-type preview rather than truncating to two lines.
+    UITableViewCell *cell=[self tableView:tableView cellForRowAtIndexPath:indexPath];
+    CGFloat width=MAX(40,tableView.bounds.size.width-72-(cell.accessoryView?cell.accessoryView.bounds.size.width+12:0));
+    CGSize measured=[cell.textLabel sizeThatFits:CGSizeMake(width,CGFLOAT_MAX)];
+    return MAX(indexPath.section==3&&indexPath.row==0?128:60,MAX(ceil(measured.height)+24,cell.accessoryView.bounds.size.height+16));
+}
 - (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath {
     UITableViewCell *cell=[[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
     cell.selectionStyle=UITableViewCellSelectionStyleNone;
@@ -391,6 +398,7 @@ NSUInteger RBNarrationCueAtTextIndex(NSUInteger index,NSArray *cues,NSDictionary
         BOOL increase=direction.boolValue;UIButton *button=[UIButton buttonWithType:UIButtonTypeSystem];
         button.frame=CGRectMake(increase?52:0,0,44,44);button.tag=tag*2+(increase?1:0);
         [button setTitle:increase?@"+":@"−" forState:UIControlStateNormal];button.titleLabel.font=[UIFont systemFontOfSize:24];
+        button.layer.cornerRadius=10;button.layer.borderWidth=1/[UIScreen mainScreen].scale;button.layer.borderColor=RBReaderSeparator(self.options).CGColor;
         button.enabled=increase?value<maximum-.0001:value>minimum+.0001;
         button.accessibilityLabel=[NSString stringWithFormat:@"%@ %@",increase?@"Increase":@"Decrease",label.lowercaseString];button.accessibilityValue=cell.textLabel.text;
         [button addTarget:self action:@selector(adjustReadingValue:) forControlEvents:UIControlEventTouchUpInside];[adjuster addSubview:button];

@@ -1,5 +1,7 @@
 # Native reader roadmap
 
+**[0.30 UI polish candidate](MILESTONE-0.30.md)** passes the isolated device suite: single-inset margins, safe whole-line page cuts with blank top and bottom margins, inset side arrows, aligned and measured menu rows, and consistent control styling. Reader 101/101, playback controls 30/30, secondary UI 12/12, appearance 31/31, catalog 40/40 and four focused EPUB gates passed. First/middle page system screenshots were reviewed. Ordinary deployment and remaining clean previews are pending due to a DVT capability-handshake failure. The ordinary installed version remains 0.29.
+
 The current installed development version is [0.29: cold audio queue stability](MILESTONE-0.29.md), build 29. It retains the [0.28 compact dock](MILESTONE-0.28.md) and [0.27 side-navigation layout](MILESTONE-0.27.md).
 
 The 0.29 milestone mitigates the 0.28 paused-seek engine crash sequence by deferring cold file commands until explicit Play. Its 24 repeated paused seeks, PCM/AAC comparisons, delayed handoff cases, focused EPUB gates, reader and appearance tests passed. The root cause of the earlier crash remains unproven; physical and extended acceptance are still separate. See [0.29 evidence](tests/evidence/0.29-device-results.json). Prioritize manual dock and accessibility acceptance, long-duration/locked playback, real interruption testing and the remaining product gaps below.

@@ -86,3 +86,7 @@ Then use a real timed EPUB on the ordinary app. Expand and collapse while narrat
 ## 0.29 cold audio queue stability
 
 Require zero queued file commands during cold open and paused seek; explicit Play must prime the queue and preserve source position. Execute the backend controls (including 24 cold paused seeks), AAC, sustained PCM and delayed-handoff modes. Retain the cold-start latency, sample comparison and failed attempts. Run fresh P0/listening on both backends and reader/appearance checks on the final identical validation executable. Preserve ordinary database rows across in-place installation and two normal paused launches. See [0.29 milestone](MILESTONE-0.29.md) for precise acceptance limits.
+
+## 0.30 reader visual polish candidate
+
+Verify complete page-map line/text coverage, each page's glyph ink within its clip band, and no neighboring line ink inside that band. Check actual top/bottom masks, single-inset text width, selection scope and preserved positions on first, middle and last pages at default and enlarged typography. Retain real system screenshots, not only drawViewHierarchy captures, which omit tiled glyphs on iOS 8. Validate wrapped menu titles/details and accessory separation at compact and tablet widths. Recheck reader, appearance, catalog and focused EPUB P0/listening gates on both backends. See [MILESTONE-0.30.md](MILESTONE-0.30.md) for passed gates and the pending ordinary upgrade.

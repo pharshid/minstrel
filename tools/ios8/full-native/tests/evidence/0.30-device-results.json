@@ -1,0 +1,824 @@
+{
+  "release": {
+    "version": "0.30",
+    "build": 30,
+    "baseCommit": "4040cddf5369659672bf46ac02b18a04c34db3e1",
+    "device": "iPad2,6",
+    "ios": "8.4.1",
+    "scope": "Device-tested 0.30 candidate; ordinary 0.29 retained pending installation and normal-launch verification"
+  },
+  "build": {
+    "nativeSourceCount": 159,
+    "hostRegression": {
+      "ok": true,
+      "nativeCSuites": 12,
+      "offlineOPDSPythonTests": 2
+    },
+    "reproducibility": {
+      "ok": true,
+      "objectsCompared": 159,
+      "signedAndUnsignedOrdinaryIPAsMatched": true
+    },
+    "artifacts": {
+      "reader-signed": {
+        "bytes": 1297631,
+        "sha256": "29f46b59be9e34729cbe989a61927befe77ad8402188b8b63277585ceffda5d0",
+        "executableSha256": "30a45e3396b4fe699c6b11f3fd779318c386d7e680206cc01c46a11e895e3e66",
+        "bundle": "local.dev.minstreltext"
+      },
+      "validation-signed": {
+        "bytes": 1297645,
+        "sha256": "97ce582a562ad0a615014ad4510847b08a8ce85b3158c9312cb5862798e751c0",
+        "executableSha256": "30a45e3396b4fe699c6b11f3fd779318c386d7e680206cc01c46a11e895e3e66",
+        "bundle": "local.dev.minstreltext.validation"
+      }
+    }
+  },
+  "reader": {
+    "ok": true,
+    "runID": "0C925FE8-90AC-4F13-9668-CD52E41DDA36",
+    "checks": {
+      "SVGGeometryAndColorPixels": true,
+      "annotationAddKeepsReadingListeningAndNarration": true,
+      "annotationDeleteRefreshesWithoutMovingPositions": true,
+      "annotationIntentFixtureAvailable": true,
+      "bookmarkTimedFixtureRange": true,
+      "captionsExitRestoresUnchangedBookPage": true,
+      "captionsRenderListeningChapterWithoutReplacingReadingChapter": true,
+      "captionsShowVerifiedNarrationWithoutPageHighlight": true,
+      "captionsToggleDoesNotSeekPlayOrWritePositions": true,
+      "crossChapterBookmarkPreservesListening": true,
+      "crossChapterBookmarkRetainsExactAnchor": true,
+      "crossChapterFragmentNavigation": true,
+      "currentAnnotationOpenPreservesMainPositionsAndOptions": true,
+      "defaultPagesKeepWholeGlyphsAndBlankMargins": true,
+      "dockCollapseRestoresPageWithoutSeekOrPositionWrite": true,
+      "dockExpansionPreservesPausedReaderAndListeningAnchors": true,
+      "exactReflowAnchorRetained": true,
+      "explicitListenHasVerifiedSelectedWord": true,
+      "explicitListenMenuDispatchesSelectedVerifiedPassage": true,
+      "fontFamilyAndSizeApplied": true,
+      "footnoteAndLocalLinks": true,
+      "footnoteKeepsReadingPosition": true,
+      "inlineCopyExactText": true,
+      "inlineDefineDispatchesSelectedTerm": true,
+      "inlineDragExtendsSelection": true,
+      "inlineHighlightPersistsWithoutPopup": true,
+      "inlineLongPressSelectsOnRenderedPage": true,
+      "inlineRealPublicationGlyphHit": true,
+      "inlineSelectionClearsOnReflow": true,
+      "inlineSelectionHandlesAndEditingMenu": true,
+      "largeTypeReflowKeepsWholeGlyphsAndBlankMargins": true,
+      "listeningPositionRecordingKeepsAnnotationIntent": true,
+      "longTextAndFragmentIndex": true,
+      "nativeCaptionsViewFixtures": true,
+      "nativeFootnoteText": true,
+      "nativeSVGImageDetail": true,
+      "nativeSecondaryUIFixtures": true,
+      "nativeSelectableText": true,
+      "nativeTableContent": true,
+      "nativeTextSelectionRange": true,
+      "naturalTimedToUntimedTransition": true,
+      "offlineOPDSFixtures": true,
+      "offlineStorytellerAcquisitionFixtures": true,
+      "offlineStorytellerKeychainFixtures": true,
+      "offlineStorytellerPositionFixtures": true,
+      "offlineStorytellerSyncFixtures": true,
+      "ordinaryFootnoteTailRetained": true,
+      "ordinaryTableRowRetained": true,
+      "ordinaryTapDoesNotSeekPlayOrOpenPopup": true,
+      "oversizedTableCaptionMarked": true,
+      "oversizedTableCellMarked": true,
+      "pageArrowsNavigateAcrossSectionBoundaries": true,
+      "persistentHighlightAppearsOnReadingSurface": true,
+      "persistentHighlightSurvivesAppearanceAndRotation": true,
+      "rasterAndSVGMetadata": true,
+      "readableLimitPublicationUnchanged": true,
+      "readableLimitWorkerAvailable": true,
+      "rejectedBookmarkPreservesListening": true,
+      "rejectedBookmarkPreservesReadingAndFollow": true,
+      "renderedFindCancellation": true,
+      "renderedFindExactRepeatedRange": true,
+      "renderedFindRowLimit": true,
+      "safeGlyphHitTestingRegression": true,
+      "sameChapterBookmarkPersistsExactAnchor": true,
+      "sameChapterBookmarkPreservesListening": true,
+      "staleAnnotationOpenRejectedAfter_followChoice": true,
+      "staleAnnotationOpenRejectedAfter_manualReading": true,
+      "staleAnnotationOpenRejectedAfter_resumeListening": true,
+      "staleAnnotationOpenRejectedAfter_resumeReading": true,
+      "storytellerActualRenderedSentenceLocator": true,
+      "syncReaderAppliesAndPersistsOnlyListeningAnchorWithoutAutoplay": true,
+      "syncReaderAppliesAndPersistsOnlyReadingAnchor": true,
+      "syncReaderAuthenticatedActionsAvailable": true,
+      "syncReaderAuthenticatedMoreSelection": true,
+      "syncReaderExplicitPlayUsesAppliedListeningCueWithoutFollowing": true,
+      "syncReaderListeningPublishRequiresExplicitConfirmation": true,
+      "syncReaderMoreExposesBoundEdition": true,
+      "syncReaderMoreSelectionOpensController": true,
+      "syncReaderPreviewDoesNotMoveLocalAnchors": true,
+      "syncReaderPublishRequiresExplicitConfirmation": true,
+      "syncReaderPullGatePersistsAfterReopen": true,
+      "syncReaderPullGateSurvivesReopening": true,
+      "syncReaderRequiresVerifiedAccount": true,
+      "syncReaderSignOutClearsSharedSession": true,
+      "syncReaderStalePreviewCannotCommit": true,
+      "syncReaderSyntheticAccountFixture": true,
+      "syncReaderSyntheticEditionBinding": true,
+      "syncReaderUncertainPublishRequiresPull": true,
+      "syncReaderUnknownWritePersistsPullGate": true,
+      "syncReaderVerifiedSyntheticRemoteSentence": true,
+      "tableRowsAndHeaders": true,
+      "textReaderCompactChromeAnd44PointTargets": true,
+      "timedReaderCompactChromeAnd44PointTargets": true,
+      "timedToTextFixtureReady": true,
+      "timedToUntimedRetainsListeningResume": true,
+      "typographyControlsAvailable": true,
+      "typographyPreservesReadingAnchor": true,
+      "typographyPreservesText": true,
+      "viewportReflowPreservesAnchor": true,
+      "visibleParagraphAccessibility": true,
+      "whitespaceHeavyFootnoteRejected": true
+    },
+    "playbackControls": {
+      "accessibilitySeekAdjustsAndClamps": 1,
+      "allActionsHaveAccessibilityLabels": true,
+      "compactDockHidesSecondaryActionsAccessibly": true,
+      "compactDockReclaimsVerticalSpace": 1,
+      "disabledFollowKeepsVisibleTitle": true,
+      "expandControlTogglesSecondaryActions": 1,
+      "expandedDockRestoresSecondaryActions": true,
+      "failedWithoutListeningPositionDisablesPlay": 1,
+      "loadingAllowsPauseButNotSeekOrSkip": 1,
+      "portraitLandscapeCompactTargets": true,
+      "savedListeningAnchorRestoresBeforeTimelineTransport": true,
+      "scrubCancelRestoresLatestClock": 1,
+      "scrubCommitsOnceInSourceSeconds": 1,
+      "scrubDoesNotSeekOrFollowClock": 1,
+      "shortSectionKeepsExactSeekRange": 1,
+      "sleepCountdownAndRewindLabel": 1,
+      "sleepSectionModeLabel": 1,
+      "sourceSecondsUnaffectedByRate": 1,
+      "speedAdjustmentsAndBounds": 1,
+      "speedAdjustmentsUse44PointTargets": true,
+      "tapHitsNativeVisibleGlyph": 1,
+      "tapMapsNarrowestTimedRange": 1,
+      "tapRejectsMarginAndOffscreen": 1,
+      "tapRejectsNativeLink": 1,
+      "tapRejectsUntimedAndMissingText": 1,
+      "tapRejectsWhitespace": 1,
+      "tapTrailingGlyphStaysInCue": 1,
+      "transportAndPositionCallbacks": 1,
+      "transportSymbolsAndSeparatePositionActions": 1,
+      "voiceOverFollowsVisualControlOrder": true
+    },
+    "dockReflow": {
+      "collapsedOK": true,
+      "compactDockHeight": 52.0,
+      "compactPageHeight": 920.0,
+      "expandedDockHeight": 104,
+      "expandedOK": true,
+      "expandedPageHeight": 868.0,
+      "pausedTime": 0.0,
+      "semanticAnchor": 0
+    },
+    "pageBoundaries": {
+      "defaultPagesKeepWholeGlyphsAndBlankMargins": {
+        "expectedTextWidth": 656.0,
+        "lineCount": 311,
+        "oversizedLine": false,
+        "pageCount": 10,
+        "samples": [
+          {
+            "bottomMargin": 53.0,
+            "clipBottom": 930.0,
+            "clipTop": 27.0,
+            "firstLine": 0,
+            "fits": true,
+            "inkBottom": 923.0,
+            "inkTop": 35.0,
+            "lineCount": 11,
+            "page": 1,
+            "topMargin": 16.0,
+            "visible": true
+          },
+          {
+            "bottomMargin": 32.0,
+            "clipBottom": 5558.0,
+            "clipTop": 4638.0,
+            "firstLine": 145,
+            "fits": true,
+            "inkBottom": 5558.0,
+            "inkTop": 4638.0,
+            "lineCount": 33,
+            "page": 6,
+            "topMargin": 20.0,
+            "visible": true
+          },
+          {
+            "bottomMargin": 22.0,
+            "clipBottom": 9253.0,
+            "clipTop": 8322.0,
+            "firstLine": 278,
+            "fits": true,
+            "inkBottom": 9248.0,
+            "inkTop": 8323.0,
+            "lineCount": 33,
+            "page": 10,
+            "topMargin": 19.0,
+            "visible": true
+          }
+        ],
+        "textWidth": 656.0,
+        "unsafeBoundary": false
+      },
+      "largeTypeReflowKeepsWholeGlyphsAndBlankMargins": {
+        "expectedTextWidth": 656.0,
+        "lineCount": 373,
+        "oversizedLine": false,
+        "pageCount": 22,
+        "samples": [
+          {
+            "bottomMargin": 45.0,
+            "clipBottom": 969.0,
+            "clipTop": 58.0,
+            "firstLine": 0,
+            "fits": true,
+            "inkBottom": 969.0,
+            "inkTop": 61.0,
+            "lineCount": 7,
+            "page": 1,
+            "topMargin": 16.0,
+            "visible": true
+          },
+          {
+            "bottomMargin": 19.0,
+            "clipBottom": 11447.0,
+            "clipTop": 10510.0,
+            "firstLine": 186,
+            "fits": true,
+            "inkBottom": 11445.0,
+            "inkTop": 10512.0,
+            "lineCount": 18,
+            "page": 12,
+            "topMargin": 16.0,
+            "visible": true
+          },
+          {
+            "bottomMargin": 607.0,
+            "clipBottom": 20399.0,
+            "clipTop": 20050.0,
+            "firstLine": 366,
+            "fits": true,
+            "inkBottom": 20399.0,
+            "inkTop": 20052.0,
+            "lineCount": 7,
+            "page": 22,
+            "topMargin": 16.0,
+            "visible": true
+          }
+        ],
+        "textWidth": 656.0,
+        "unsafeBoundary": false
+      }
+    },
+    "menuRows": [
+      {
+        "detail": {
+          "height": 52.0,
+          "width": 200.0,
+          "x": 56.0,
+          "y": 103.0
+        },
+        "fits": true,
+        "height": 167.0,
+        "row": 0,
+        "title": {
+          "height": 87.0,
+          "width": 200.0,
+          "x": 56.0,
+          "y": 12.0
+        },
+        "width": 320
+      },
+      {
+        "detail": {
+          "height": 34.0,
+          "width": 244.0,
+          "x": 56.0,
+          "y": 38.0
+        },
+        "fits": true,
+        "height": 84.0,
+        "row": 1,
+        "title": {
+          "height": 22.0,
+          "width": 244.0,
+          "x": 56.0,
+          "y": 12.0
+        },
+        "width": 320
+      },
+      {
+        "detail": {
+          "height": 0.0,
+          "width": 200.0,
+          "x": 56.0,
+          "y": 37.0
+        },
+        "fits": true,
+        "height": 52.0,
+        "row": 2,
+        "title": {
+          "height": 22.0,
+          "width": 200.0,
+          "x": 56.0,
+          "y": 15.0
+        },
+        "width": 320
+      },
+      {
+        "detail": {
+          "height": 34.0,
+          "width": 420.0,
+          "x": 56.0,
+          "y": 59.0
+        },
+        "fits": true,
+        "height": 105.0,
+        "row": 0,
+        "title": {
+          "height": 43.0,
+          "width": 420.0,
+          "x": 56.0,
+          "y": 12.0
+        },
+        "width": 540
+      },
+      {
+        "detail": {
+          "height": 18.0,
+          "width": 464.0,
+          "x": 56.0,
+          "y": 38.0
+        },
+        "fits": true,
+        "height": 68.0,
+        "row": 1,
+        "title": {
+          "height": 22.0,
+          "width": 464.0,
+          "x": 56.0,
+          "y": 12.0
+        },
+        "width": 540
+      },
+      {
+        "detail": {
+          "height": 0.0,
+          "width": 420.0,
+          "x": 56.0,
+          "y": 37.0
+        },
+        "fits": true,
+        "height": 52.0,
+        "row": 2,
+        "title": {
+          "height": 22.0,
+          "width": 420.0,
+          "x": 56.0,
+          "y": 15.0
+        },
+        "width": 540
+      },
+      {
+        "detail": {
+          "height": 18.0,
+          "width": 648.0,
+          "x": 56.0,
+          "y": 38.0
+        },
+        "fits": true,
+        "height": 68.0,
+        "row": 0,
+        "title": {
+          "height": 22.0,
+          "width": 648.0,
+          "x": 56.0,
+          "y": 12.0
+        },
+        "width": 768
+      },
+      {
+        "detail": {
+          "height": 18.0,
+          "width": 692.0,
+          "x": 56.0,
+          "y": 38.0
+        },
+        "fits": true,
+        "height": 68.0,
+        "row": 1,
+        "title": {
+          "height": 22.0,
+          "width": 692.0,
+          "x": 56.0,
+          "y": 12.0
+        },
+        "width": 768
+      },
+      {
+        "detail": {
+          "height": 0.0,
+          "width": 648.0,
+          "x": 56.0,
+          "y": 37.0
+        },
+        "fits": true,
+        "height": 52.0,
+        "row": 2,
+        "title": {
+          "height": 22.0,
+          "width": 648.0,
+          "x": 56.0,
+          "y": 15.0
+        },
+        "width": 768
+      }
+    ],
+    "secondaryChecks": {
+      "libraryCompactAndTabletControlsRemainReachable": true,
+      "libraryRowsFitAndKeepTwoAccessiblePositions": true,
+      "libraryScopedSearchAndEmptyRecoveryDoNotOpenABook": true,
+      "librarySearchTextFieldAndScopesNeverOverlap": true,
+      "librarySortActionsChangeOrderAndNotifyOnce": true,
+      "librarySourcesUsesVisibleAnchorWithoutSelectingABook": 1,
+      "menuRowsWrapAndAlignWithoutClipping": true,
+      "noteCancelProtectsChangedDraftWithoutSaving": 1,
+      "noteFailedSaveKeepsEditableDraftAndFeedback": 1,
+      "noteLargeTypeLayoutKeepsEditorAndStatusAboveKeyboard": true,
+      "noteLimitRejectsOverflowWithoutTruncatingCharacters": 1,
+      "noteSuccessfulSaveClosesOnceAndRejectsDuplicateAction": 1
+    },
+    "timedReaderLayout": [
+      {
+        "chromeHeight": 228.0,
+        "height": 568.0,
+        "pageFooterHeight": 44.0,
+        "pageNavigationOK": true,
+        "readingHeight": 340.0,
+        "width": 320.0
+      },
+      {
+        "chromeHeight": 104.0,
+        "height": 1024.0,
+        "pageFooterHeight": 0.0,
+        "pageNavigationOK": true,
+        "readingHeight": 920.0,
+        "width": 768.0
+      },
+      {
+        "chromeHeight": 104.0,
+        "height": 768.0,
+        "pageFooterHeight": 0.0,
+        "pageNavigationOK": true,
+        "readingHeight": 664.0,
+        "width": 1024.0
+      }
+    ],
+    "textReaderLayout": [
+      {
+        "chromeHeight": 96.0,
+        "height": 568.0,
+        "pageFooterHeight": 44.0,
+        "pageNavigationOK": true,
+        "readingHeight": 472.0,
+        "width": 320.0
+      },
+      {
+        "chromeHeight": 52.0,
+        "height": 1024.0,
+        "pageFooterHeight": 0.0,
+        "pageNavigationOK": true,
+        "readingHeight": 972.0,
+        "width": 768.0
+      },
+      {
+        "chromeHeight": 52.0,
+        "height": 768.0,
+        "pageFooterHeight": 0.0,
+        "pageNavigationOK": true,
+        "readingHeight": 716.0,
+        "width": 1024.0
+      }
+    ]
+  },
+  "appearance": {
+    "ok": true,
+    "runID": "D3501F7D-C4F4-436D-96F4-990E5AA5A7EA",
+    "checks": {
+      "appearanceDoesNotChangeStoredPositions": true,
+      "appearanceWhileNarrationContinues": true,
+      "appliedBookAppearanceAndMargins": true,
+      "boundedOptions": true,
+      "brightnessOwnershipAndExternalChange": true,
+      "cancelLeavesSavedBookAppearance": true,
+      "dockReflowDoesNotSeekOrReplacePlayingDecoder": true,
+      "dockReflowWhileNarratingPreservesIndependentPositions": true,
+      "fixtureBooksAvailable": true,
+      "foregroundBrightnessReapplied": true,
+      "fullscreenExitAndAnchor": true,
+      "fullscreenExitRestoresLayout": true,
+      "fullscreenHidesChromeAndExpandsPage": true,
+      "longTextFixture": true,
+      "marginReflowPreservesTextAnchor": true,
+      "nativeContentWidthChanged": true,
+      "nativeDisplayControlsAvailable": true,
+      "nativeSettingsSections": true,
+      "perBookIsolation": true,
+      "persistentAppearanceRepository": true,
+      "physicalScreenBrightnessApplied": true,
+      "physicalScreenBrightnessRestored": true,
+      "publicOrientationMaskPolicy": true,
+      "readerUsesLockedOrientationMask": true,
+      "readingAppearance44PointAdjusters": true,
+      "reopenedBookAppearanceAndAnchor": true,
+      "resetDefaultsPreservesAnchor": true,
+      "secondBookOwnAppearance": true,
+      "secondBookUsesLegacyDefaults": true,
+      "settingsDraftChanged": true,
+      "unlockAndSystemBrightness": true
+    },
+    "dockWhilePlaying": {
+      "backend": "AVAudioEngine",
+      "before": 0.023219954648526078,
+      "clockContinuous": true,
+      "collapsed": 0.23219954648526078,
+      "collapsedOK": true,
+      "expanded": 0.11609977324263039,
+      "expandedOK": true,
+      "semanticAnchor": 0,
+      "wallSeconds": 0.20354791666613892
+    }
+  },
+  "catalog": {
+    "ok": true,
+    "runID": "19981611-E7E6-4ACD-8DB5-54FDA42463D0",
+    "checks": {
+      "accessibleCell": true,
+      "actualMobyCover": true,
+      "actualMobyMetadata": true,
+      "authorSort": true,
+      "badCoverCRCRejected": true,
+      "boundedArchiveReadRejectsOversize": true,
+      "boundedReads": true,
+      "coldMetadataScans": true,
+      "declaredOrganization": true,
+      "epub2CoverAndAuthor": true,
+      "epub3CoverAndTitle": true,
+      "fixturesAvailable": true,
+      "incrementalAddedChangedRemoved": true,
+      "independentPositionsSaved": true,
+      "independentProgress": true,
+      "invalidArchiveIsolated": true,
+      "isolatedDatabases": true,
+      "missingMemberRejected": true,
+      "nativeAuthorSort": true,
+      "nativeCellCoverAndProgress": true,
+      "nativeTitleSort": true,
+      "noCoverPlaceholder": true,
+      "noExtractedDirectories": true,
+      "oldPositionNotAppliedToReplacement": true,
+      "organizationKeepsProgressAndSelection": true,
+      "persistentMetadataAndCovers": true,
+      "recentSort": true,
+      "replacementInvalidation": true,
+      "scopedOrganization": true,
+      "searchAuthor": true,
+      "secondWarmNoReads": true,
+      "seriesSort": true,
+      "sourceTimeSummary": true,
+      "staleSummaryNotClaimed": true,
+      "summaryPersisted": true,
+      "temporaryCopiesRemoved": true,
+      "textOnlyProgress": true,
+      "titleSort": true,
+      "unchangedNoArchiveReads": true,
+      "unsafeMemberRejected": true
+    }
+  },
+  "focusedEPUB": [
+    {
+      "ok": true,
+      "runID": "919B6830-BCEB-4DCF-B28A-87C7C35D00DD",
+      "backend": "AVAudioEngine",
+      "checks": {
+        "automaticRewindResumesCorrectly": true,
+        "backgroundTimerArmed": true,
+        "canceledTimerDoesNotPause": true,
+        "coldPausedOpenHasNoFileCommands": true,
+        "coldPausedSeekHasNoFileCommands": true,
+        "controlsLayoutAndAccessibility": true,
+        "countdownArmed": true,
+        "explicitPlayPrimesColdQueue": true,
+        "manualSeekAfterPause": true,
+        "manualSeekCancelsRewind": true,
+        "pausedSourceSeek": true,
+        "preparedEndOfSection": true,
+        "realBackgroundTimerPausedBeforeReturn": true,
+        "resumeAfterSectionEndAdvances": true,
+        "sectionTimerArmed": true,
+        "sectionTimerPreventsHandoff": true,
+        "sleepPauseRemainsPaused": true,
+        "timedChapterReady": true,
+        "timedPauseAtDoubleSpeed": true,
+        "timerCancellationAccepted": true
+      },
+      "case": "listening-engine",
+      "backgroundSeconds": 13.340829968452454,
+      "backgroundSourceAdvance": 3.1579138321995464,
+      "sameProcess": true,
+      "initialPausedQueue": 0,
+      "pausedSeekQueue": 0,
+      "firstPlayingQueue": 2
+    },
+    {
+      "ok": true,
+      "runID": "54625FA7-3793-45CD-8C98-063DC6AF67CC",
+      "backend": "AVAudioEngine",
+      "checks": {
+        "audioHandoffPreservesIndependentReading": true,
+        "databaseContainsDifferentReadingAndListeningChapters": true,
+        "explicitFollowAfterLegacyReadingReveal": true,
+        "followDoesNotRestartPausedAudio": true,
+        "followLayoutKeepsNarrationAndReadingAnchor": true,
+        "followRevealsCueAndKeepsReadingAnchor": true,
+        "foregroundFollowSuccessorAvailable": true,
+        "independentChapterAnchorsSaved": true,
+        "legacyPausedReadingAnchorRestored": true,
+        "legacyPausedReadingSnapshotSaved": true,
+        "legacyPausedReadingSurvivesForegroundAndCue": true,
+        "manualReadingAnchorVisible": true,
+        "manualReadingPositionSaved": true,
+        "nextLinearAudioChapterAvailable": true,
+        "playbackControlsAndHitTesting": true,
+        "positionStorageAndMigration": true,
+        "readingModeBeforeAudioHandoff": true,
+        "readingResumePreservesPausedAudio": true,
+        "readyAudioThenAutomaticForegroundFollow": true,
+        "reopenRestoresIndependentPausedAudio": true,
+        "reopenRestoresIndependentReading": true,
+        "reopenRetainsFollowAndResumeMode": true,
+        "reopenedListeningResumesAndFollows": true,
+        "resumeListeningRestoresAudioAndFollow": true,
+        "resumeReadingDoesNotPauseOrSeekAudio": true,
+        "resumeReadingRestoresManualAnchor": true,
+        "seekPreservesIndependentReading": true,
+        "seekUsesLogicalChapterTime": true,
+        "tapEnablesFollowWithoutOverwritingReading": true,
+        "tapStartsSelectedCue": true,
+        "tapTargetHasNarration": true,
+        "timedReaderAndPositionModelReady": true,
+        "untimedNavigationKeepsListeningSession": true,
+        "untimedReadingAnchorIsIndependent": true,
+        "untimedSectionAvailable": true
+      },
+      "case": "p0-engine"
+    },
+    {
+      "ok": true,
+      "runID": "5CAD9215-C0DE-4BC3-B303-6F681DC4F5DE",
+      "backend": "AVAudioPlayer",
+      "checks": {
+        "automaticRewindResumesCorrectly": true,
+        "backgroundTimerArmed": true,
+        "canceledTimerDoesNotPause": true,
+        "controlsLayoutAndAccessibility": true,
+        "countdownArmed": true,
+        "manualSeekAfterPause": true,
+        "manualSeekCancelsRewind": true,
+        "pausedSourceSeek": true,
+        "preparedEndOfSection": true,
+        "realBackgroundTimerPausedBeforeReturn": true,
+        "resumeAfterSectionEndAdvances": true,
+        "sectionTimerArmed": true,
+        "sectionTimerPreventsHandoff": true,
+        "sleepPauseRemainsPaused": true,
+        "timedChapterReady": true,
+        "timedPauseAtDoubleSpeed": true,
+        "timerCancellationAccepted": true
+      },
+      "case": "listening-player",
+      "backgroundSeconds": 13.001086958332962,
+      "backgroundSourceAdvance": 3.0511791383219955,
+      "sameProcess": true
+    },
+    {
+      "ok": true,
+      "runID": "E2419610-22A7-4568-8F28-15FAA3E6AA8E",
+      "backend": "AVAudioPlayer",
+      "checks": {
+        "audioHandoffPreservesIndependentReading": true,
+        "databaseContainsDifferentReadingAndListeningChapters": true,
+        "explicitFollowAfterLegacyReadingReveal": true,
+        "followDoesNotRestartPausedAudio": true,
+        "followLayoutKeepsNarrationAndReadingAnchor": true,
+        "followRevealsCueAndKeepsReadingAnchor": true,
+        "foregroundFollowSuccessorAvailable": true,
+        "independentChapterAnchorsSaved": true,
+        "legacyPausedReadingAnchorRestored": true,
+        "legacyPausedReadingSnapshotSaved": true,
+        "legacyPausedReadingSurvivesForegroundAndCue": true,
+        "manualReadingAnchorVisible": true,
+        "manualReadingPositionSaved": true,
+        "nextLinearAudioChapterAvailable": true,
+        "playbackControlsAndHitTesting": true,
+        "positionStorageAndMigration": true,
+        "readingModeBeforeAudioHandoff": true,
+        "readingResumePreservesPausedAudio": true,
+        "readyAudioThenAutomaticForegroundFollow": true,
+        "reopenRestoresIndependentPausedAudio": true,
+        "reopenRestoresIndependentReading": true,
+        "reopenRetainsFollowAndResumeMode": true,
+        "reopenedListeningResumesAndFollows": true,
+        "resumeListeningRestoresAudioAndFollow": true,
+        "resumeReadingDoesNotPauseOrSeekAudio": true,
+        "resumeReadingRestoresManualAnchor": true,
+        "seekPreservesIndependentReading": true,
+        "seekUsesLogicalChapterTime": true,
+        "tapEnablesFollowWithoutOverwritingReading": true,
+        "tapStartsSelectedCue": true,
+        "tapTargetHasNarration": true,
+        "timedReaderAndPositionModelReady": true,
+        "untimedNavigationKeepsListeningSession": true,
+        "untimedReadingAnchorIsIndependent": true,
+        "untimedSectionAvailable": true
+      },
+      "case": "p0-player"
+    }
+  ],
+  "visualPreviews": [
+    {
+      "mode": "page",
+      "runID": "5510B240-5295-4F1F-A23F-F1593C170E0B",
+      "processID": "3530",
+      "observationOnly": true,
+      "screenshotSha256": "984192f3c2c3202d589f4f0f6df3c026de694109a4e6d2980fe3b8377b3aa850",
+      "screenshotBytes": 91667
+    },
+    {
+      "mode": "page-middle",
+      "runID": "D88C4BE0-BC63-4F67-AF1C-4C59DA4279F3",
+      "processID": "3556",
+      "observationOnly": true,
+      "foregroundCommandFailed": true,
+      "screenshotSha256": "cb40aa5059989f8531f83a0a0aa2e30393b72b1abd26dcce8bd6a6ee9cdd6765",
+      "screenshotBytes": 273537
+    }
+  ],
+  "visualReview": {
+    "inspectedSystemScreenshots": [
+      "preview-page.png",
+      "preview-page-middle.png",
+      "appearance-screen.png",
+      "0.29 manual observation baseline"
+    ],
+    "findings": [
+      "First and middle candidate fixture pages have visibly complete leading and trailing text lines, blank page-edge clearance and no neighboring-line fragments in the inspected images.",
+      "The first page includes large raster/vector illustrations within the text column.",
+      "The middle page begins with a complete paragraph-ending line; widow/orphan prevention is not implemented.",
+      "Inline table text remains flattened; dedicated readable table view is unchanged.",
+      "Appearance result screenshot has a temporary test-status overlay."
+    ],
+    "notCaptured": [
+      "page-last",
+      "appearance observation-only modal",
+      "dock-expanded observation-only preview"
+    ],
+    "blocker": "DVT launch/foreground capability handshake failed after the completed acceptance suites. USB remained paired and DDI mounted; restarting the host usbmuxd did not recover DVT. System screenshot and file read remained usable."
+  },
+  "ordinaryDeployment": {
+    "attempted": false,
+    "installedVersion": "0.29",
+    "installedBuild": 29,
+    "baselineDatabaseIntegrity": "ok",
+    "baselineSchema": 5,
+    "baselineBytes": 40960,
+    "baselineTableCounts": {
+      "reading_position": 3,
+      "bookmark": 0,
+      "annotation": 0,
+      "sqlite_sequence": 0
+    },
+    "candidateInstalledInValidationBundle": true,
+    "temporaryTestBundlesRetained": true,
+    "reason": "Ordinary upgrade deferred because reliable normal-launch verification is blocked by DVT handshake timeout."
+  },
+  "limits": [
+    "Page ink geometry checks cover the selected fixture at default and enlarged typography; screenshots cover first and middle pages and the appearance-test result. Final-page masks were checked programmatically, but clean final-page screenshot was not obtained.",
+    "Continuous scrolling fallback protects against potentially clipped tall/overlapping content; not an exhaustive EPUB/CSS corpus test.",
+    "Widow/orphan paragraph control and richer inline tables remain unimplemented.",
+    "Physical finger ergonomics, actual rotation, spoken VoiceOver, accessories and prolonged locked playback remain pending. Full standalone audiobook, prepared-boundary, transition and extended lifecycle matrices were not repeated.",
+    "Prior 0.29 genuine competing audio-session test remains historical; the earlier intermittent AVFoundation crash root cause remains unproven."
+  ]
+}

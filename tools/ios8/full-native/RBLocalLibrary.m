@@ -36,6 +36,40 @@
 }
 @end
 
+static CGFloat RBMenuTextHeight(NSString *text,UIFont *font,CGFloat width) {
+    if(!text.length)return 0;
+    CGRect rect=[text boundingRectWithSize:CGSizeMake(MAX(1,width),CGFLOAT_MAX)
+        options:NSStringDrawingUsesLineFragmentOrigin|NSStringDrawingUsesFontLeading
+        attributes:@{NSFontAttributeName:font} context:nil];
+    return MAX(ceil(font.lineHeight),ceil(rect.size.height));
+}
+
+// One text column for all rows, even when some entries have no icon.
+// Measure and lay out the same width so iOS 8 subtitle cells do not
+// truncate a wrapped title or vertically overlap a detail line.
+@interface RBSelectionCell : UITableViewCell
+@property(nonatomic) BOOL reserveIcon;
+@property(nonatomic) CGFloat measuredTextWidth;
+@end
+@implementation RBSelectionCell
+- (void)layoutSubviews {
+    [super layoutSubviews];
+    CGRect bounds=self.contentView.bounds;
+    CGFloat left=self.reserveIcon?56:20;
+    CGFloat width=MAX(1,MIN(self.measuredTextWidth,CGRectGetWidth(bounds)-left-20));
+    CGFloat titleHeight=RBMenuTextHeight(self.textLabel.text,self.textLabel.font,width);
+    CGFloat detailHeight=RBMenuTextHeight(self.detailTextLabel.text,self.detailTextLabel.font,width);
+    CGFloat gap=detailHeight?4:0;
+    CGFloat y=MAX(0,floor((CGRectGetHeight(bounds)-titleHeight-detailHeight-gap)/2));
+    self.textLabel.frame=CGRectMake(left,y,width,titleHeight);
+    self.detailTextLabel.frame=CGRectMake(left,y+titleHeight+gap,width,detailHeight);
+    self.detailTextLabel.hidden=detailHeight==0;
+    self.imageView.frame=CGRectMake(20,floor((CGRectGetHeight(bounds)-24)/2),24,24);
+    self.imageView.contentMode=UIViewContentModeCenter;
+    self.imageView.hidden=!self.imageView.image;
+}
+@end
+
 @interface RBSelectionController ()<UISearchBarDelegate>
 @property(nonatomic,strong) NSArray *entries;
 @property(nonatomic,strong) NSArray *filtered;
@@ -44,11 +78,13 @@
 @property(nonatomic,strong) UILabel *emptyLabel;
 @property(nonatomic,copy) NSString *query;
 @property(nonatomic) CGFloat measuredWidth;
+@property(nonatomic) BOOL reserveIcon;
 @end
 @implementation RBSelectionController
 - (instancetype)initWithTitle:(NSString *)title entries:(NSArray *)entries selection:(void(^)(NSDictionary *))selection {
     if((self=[super initWithStyle:UITableViewStylePlain])){
         self.title=title;self.entries=[entries copy]?:@[];self.filtered=self.entries;self.selection=selection;
+        for(NSDictionary *entry in self.entries)if([entry[@"icon"] length]){self.reserveIcon=YES;break;}
     }return self;
 }
 - (void)viewDidLoad {
@@ -96,22 +132,27 @@
 }
 - (void)searchBarSearchButtonClicked:(UISearchBar *)bar {[bar resignFirstResponder];}
 - (NSInteger)tableView:(UITableView *)table numberOfRowsInSection:(NSInteger)section {return self.filtered.count;}
+- (CGFloat)textWidthForEntry:(NSDictionary *)entry table:(UITableView *)table {
+    BOOL accessory=[entry[@"selected"] boolValue]||[entry[@"disclosure"] boolValue];
+    return MAX(1,table.bounds.size.width-40-(self.reserveIcon?36:0)-(accessory?44:0));
+}
 - (CGFloat)tableView:(UITableView *)table heightForRowAtIndexPath:(NSIndexPath *)indexPath {
     NSDictionary *entry=self.filtered[indexPath.row];
-    BOOL accessory=[entry[@"selected"] boolValue]||[entry[@"disclosure"] boolValue];
-    CGFloat width=MAX(100,table.bounds.size.width-32-(accessory?36:0)-([entry[@"icon"] length]?40:0));
+    CGFloat width=[self textWidthForEntry:entry table:table];
     UIFont *body=[UIFont preferredFontForTextStyle:UIFontTextStyleBody],*detail=[UIFont preferredFontForTextStyle:UIFontTextStyleFootnote];
-    CGRect titleBounds=[(entry[@"title"]?:@"") boundingRectWithSize:CGSizeMake(width,CGFLOAT_MAX) options:NSStringDrawingUsesLineFragmentOrigin attributes:@{NSFontAttributeName:body} context:nil];
-    CGRect detailBounds=[(entry[@"detail"]?:@"") boundingRectWithSize:CGSizeMake(width,CGFLOAT_MAX) options:NSStringDrawingUsesLineFragmentOrigin attributes:@{NSFontAttributeName:detail} context:nil];
-    return MAX(52,ceil(titleBounds.size.height)+ceil(detailBounds.size.height)+(detailBounds.size.height>0?28:24));
+    CGFloat titleHeight=RBMenuTextHeight(entry[@"title"],body,width),detailHeight=RBMenuTextHeight(entry[@"detail"],detail,width);
+    return MAX(52,titleHeight+detailHeight+(detailHeight?4:0)+24);
 }
 - (UITableViewCell *)tableView:(UITableView *)table cellForRowAtIndexPath:(NSIndexPath *)indexPath {
-    UITableViewCell *cell=[table dequeueReusableCellWithIdentifier:@"entry"];
-    if(!cell)cell=[[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:@"entry"];
+    RBSelectionCell *cell=(RBSelectionCell *)[table dequeueReusableCellWithIdentifier:@"entry"];
+    if(!cell)cell=[[RBSelectionCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:@"entry"];
     RBStyleCell(cell);NSDictionary *entry=self.filtered[indexPath.row];BOOL selected=[entry[@"selected"] boolValue],enabled=!entry[@"enabled"]||[entry[@"enabled"] boolValue];
+    cell.reserveIcon=self.reserveIcon;cell.measuredTextWidth=[self textWidthForEntry:entry table:table];
     cell.textLabel.text=entry[@"title"];cell.detailTextLabel.text=entry[@"detail"];cell.textLabel.numberOfLines=0;cell.detailTextLabel.numberOfLines=0;
+    cell.textLabel.lineBreakMode=NSLineBreakByWordWrapping;cell.detailTextLabel.lineBreakMode=NSLineBreakByWordWrapping;
     cell.imageView.image=RBReaderIcon(entry[@"icon"],24);cell.imageView.tintColor=RBReaderAccent(nil);
     cell.accessoryType=selected?UITableViewCellAccessoryCheckmark:[entry[@"disclosure"] boolValue]?UITableViewCellAccessoryDisclosureIndicator:UITableViewCellAccessoryNone;
+    cell.separatorInset=UIEdgeInsetsMake(0,self.reserveIcon?56:20,0,20);
     cell.userInteractionEnabled=enabled;cell.selectionStyle=enabled?UITableViewCellSelectionStyleDefault:UITableViewCellSelectionStyleNone;
     cell.textLabel.textColor=enabled?[UIColor colorWithWhite:0.13 alpha:1]:RBReaderSecondary(nil);
     cell.isAccessibilityElement=YES;cell.accessibilityLabel=[entry[@"detail"] length]?[NSString stringWithFormat:@"%@. %@",entry[@"title"]?:@"",entry[@"detail"]]:entry[@"title"];

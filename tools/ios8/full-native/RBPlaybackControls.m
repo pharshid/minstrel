@@ -111,7 +111,7 @@ static NSString *RBSpokenPlaybackTime(double seconds) {
         RBStyleActionButton(_moreButton,@"more",nil,@"Show more playback controls");
         _moreButton.accessibilityValue=@"Collapsed";
         _moreButton.accessibilityHint=@"Reveals sleep timer, reading position, listening position and page-follow controls.";
-        _moreButton.layer.cornerRadius=22;
+        _moreButton.layer.cornerRadius=12;
         _sleepIndicator=[UIView new];_sleepIndicator.backgroundColor=RBReaderAccent(nil);_sleepIndicator.layer.cornerRadius=4;
         _sleepIndicator.layer.borderWidth=1/[UIScreen mainScreen].scale;_sleepIndicator.layer.borderColor=RBReadingBackground(nil).CGColor;
         _sleepIndicator.isAccessibilityElement=NO;_sleepIndicator.userInteractionEnabled=NO;_sleepIndicator.hidden=YES;[_moreButton addSubview:_sleepIndicator];
@@ -203,6 +203,11 @@ static NSString *RBSpokenPlaybackTime(double seconds) {
     self.seekSlider.minimumTrackTintColor=RBReaderAccent(options);
     self.seekSlider.maximumTrackTintColor=[options[@"theme"] isEqual:@"night"]?[UIColor colorWithWhite:0.38 alpha:1]:[UIColor colorWithWhite:0.68 alpha:1];
     self.playButton.backgroundColor=RBReaderAccent(options);self.playButton.tintColor=RBReadingBackground(options);
+    UIColor *accent=RBReaderAccent(options),*rule=RBReaderSeparator(options);
+    for(UIButton *button in @[self.rateButton,self.sleepButton,self.readingButton,self.listeningButton]){
+        button.layer.cornerRadius=10;button.layer.borderWidth=1/[UIScreen mainScreen].scale;button.layer.borderColor=rule.CGColor;
+        button.backgroundColor=[accent colorWithAlphaComponent:.045];
+    }
     [self.followButton setTitleColor:RBReaderAccent(options) forState:UIControlStateNormal];
     [self.followButton setTitleColor:[RBReaderAccent(options) colorWithAlphaComponent:0.65] forState:UIControlStateHighlighted];
     [self.followButton setTitleColor:RBReaderSecondary(options) forState:UIControlStateDisabled];

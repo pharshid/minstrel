@@ -29,6 +29,7 @@
 @interface UIViewController (RBReaderValidationEntryPoints)
 - (NSUInteger)visibleTextAnchor;
 - (void)rebuildPagesAtOffset:(NSUInteger)offset;
+- (void)showPage:(NSUInteger)index persist:(BOOL)persist;
 - (void)applyTypographyOptions:(NSDictionary *)options;
 - (void)showTypography;
 - (void)showContents;
@@ -233,9 +234,9 @@ static BOOL RBSelectStorytellerContentsEntry(UIViewController *reader) {
         BOOL pageNavigationOK=previousPage.frame.size.height==44&&nextPage.frame.size.height==44;
         if(viewport.width>=600){
             UIEdgeInsets inset=((UIScrollView *)text).contentInset;
-            pageNavigationOK=pageNavigationOK&&fabs(previousPage.frame.origin.x)<.5&&fabs(CGRectGetMaxX(nextPage.frame)-viewport.width)<.5&&
+            pageNavigationOK=pageNavigationOK&&fabs(previousPage.frame.origin.x-4)<.5&&fabs(CGRectGetMaxX(nextPage.frame)-(viewport.width-4))<.5&&
                 CGRectGetMinY(previousPage.frame)>=CGRectGetMinY(text.frame)&&CGRectGetMaxY(previousPage.frame)<=CGRectGetMaxY(text.frame)&&
-                inset.left>=48&&inset.right>=48&&[[r valueForKey:@"footerDivider"] isHidden]&&
+                inset.left>=56&&inset.right>=56&&[[r valueForKey:@"footerDivider"] isHidden]&&
                 CGRectGetMinY(pageLabel.frame)>=0&&CGRectGetMaxY(pageLabel.frame)<=52&&
                 !CGRectIntersectsRect(pageLabel.frame,[[r valueForKey:@"chapterLabel"] frame]);
         }else{
@@ -249,6 +250,51 @@ static BOOL RBSelectStorytellerContentsEntry(UIViewController *reader) {
     r.view.frame=original;[r viewDidLayoutSubviews];
     self.report[[[r valueForKey:@"publication"] timedChapterCount]?@"timedReaderLayout":@"textReaderLayout"]=details;
     return [self check:ok name:([[r valueForKey:@"publication"] timedChapterCount]?@"timedReaderCompactChromeAnd44PointTargets":@"textReaderCompactChromeAnd44PointTargets")];
+}
+- (BOOL)verifyPageEdges:(NSString *)name {
+    UIViewController *r=self.reader;RBAccessibleTextView *reader=[r valueForKey:@"reader"];
+    DTAttributedTextContentView *content=reader.attributedTextContentView;
+    RBPageMap *map=[r valueForKey:@"pageMap"];NSArray *lines=content.layoutFrame.lines,*pages=map.pages;
+    UIView *top=[r valueForKey:@"pageTopMask"],*bottom=[r valueForKey:@"pageMask"];
+    NSUInteger priorPage=[[r valueForKey:@"pageIndex"] unsignedIntegerValue];
+    NSUInteger anchor=[[r valueForKey:@"preservesReflowAnchor"] boolValue]?[[r valueForKey:@"reflowAnchor"] unsignedIntegerValue]:[r visibleTextAnchor];
+    RBReadingPositionCoordinator *positions=[r valueForKey:@"positionCoordinator"];NSDictionary *snapshot=[positions.snapshot copy];
+    BOOL ok=map&&pages.count>0&&!reader.scrollEnabled&&!map.oversizedLine&&!map.unsafeBoundary&&UIEdgeInsetsEqualToEdgeInsets(content.edgeInsets,UIEdgeInsetsZero);
+    CGFloat expectedWidth=reader.bounds.size.width-reader.contentInset.left-reader.contentInset.right;
+    ok=ok&&fabs(content.frame.size.width-expectedWidth)<.51;
+    NSMutableArray *samples=[NSMutableArray array];NSUInteger lineCount=0,textEnd=0;
+    for(NSUInteger i=0;i<pages.count;i++){
+        NSDictionary *page=pages[i];NSUInteger first=[page[@"firstLine"] unsignedIntegerValue],count=[page[@"lineCount"] unsignedIntegerValue];
+        CGFloat clipTop=[page[@"clipTop"] doubleValue],clipBottom=[page[@"clipBottom"] doubleValue];
+        if(!count||first!=lineCount||first+count>lines.count||[page[@"start"] unsignedIntegerValue]!=textEnd||clipBottom<clipTop){ok=NO;break;}
+        CGFloat inkTop=CGFLOAT_MAX,inkBottom=-CGFLOAT_MAX;
+        for(NSUInteger j=first;j<first+count;j++){CGRect ink=RBPageLineInkBounds(lines[j]);inkTop=MIN(inkTop,CGRectGetMinY(ink));inkBottom=MAX(inkBottom,CGRectGetMaxY(ink));}
+        BOOL fits=inkTop>=clipTop-.01&&inkBottom<=clipBottom+.01;
+        if(first)fits=fits&&CGRectGetMaxY(RBPageLineInkBounds(lines[first-1]))<=clipTop+.01;
+        if(first+count<lines.count)fits=fits&&CGRectGetMinY(RBPageLineInkBounds(lines[first+count]))>=clipBottom-.01;
+        ok=ok&&fits;
+        lineCount+=count;textEnd=[page[@"end"] unsignedIntegerValue];
+        if(i==0||i==pages.count/2||i+1==pages.count){
+            [r showPage:i persist:NO];[reader layoutIfNeeded];
+            CGRect bounds=reader.bounds;CGFloat visibleTop=CGRectGetMaxY(top.frame)-content.frame.origin.y,visibleBottom=CGRectGetMinY(bottom.frame)-content.frame.origin.y;
+            CGPoint hiddenTop=CGPointMake(CGRectGetMidX(bounds),CGRectGetMinY(bounds)+1);
+            CGPoint hiddenBottom=CGPointMake(CGRectGetMidX(bounds),CGRectGetMaxY(bounds)-1);
+            BOOL visible=!top.hidden&&!bottom.hidden&&top.superview==reader&&bottom.superview==reader&&
+                fabs(CGRectGetMinY(top.frame)-CGRectGetMinY(bounds))<.51&&fabs(CGRectGetMaxY(bottom.frame)-CGRectGetMaxY(bounds))<.51&&
+                fabs(visibleTop-clipTop)<.51&&fabs(visibleBottom-clipBottom)<.51&&
+                inkTop>=visibleTop-.51&&inkBottom<=visibleBottom+.51&&
+                top.frame.size.height>=reader.contentInset.top-.51&&bottom.frame.size.height>=reader.contentInset.bottom-.51&&
+                reader.selectionScope.location==[page[@"start"] unsignedIntegerValue]&&NSMaxRange(reader.selectionScope)==[page[@"end"] unsignedIntegerValue]&&
+                [reader narrationTextIndexAtPoint:hiddenTop]==NSNotFound&&[reader narrationTextIndexAtPoint:hiddenBottom]==NSNotFound;
+            ok=ok&&visible;[samples addObject:@{@"page":@(i+1),@"firstLine":@(first),@"lineCount":@(count),@"inkTop":@(inkTop),@"inkBottom":@(inkBottom),@"clipTop":@(visibleTop),@"clipBottom":@(visibleBottom),@"topMargin":@(top.frame.size.height),@"bottomMargin":@(bottom.frame.size.height),@"visible":@(visible),@"fits":@(fits)}];
+        }
+    }
+    ok=ok&&lineCount==lines.count&&textEnd==content.attributedString.length;
+    [r showPage:priorPage persist:NO];
+    [r setValue:@YES forKey:@"preservesReflowAnchor"];[r setValue:@(anchor) forKey:@"reflowAnchor"];
+    ok=ok&&[positions.snapshot isEqual:snapshot];
+    self.report[[name stringByAppendingString:@"Details"]]=@{@"pageCount":@(pages.count),@"lineCount":@(lineCount),@"textWidth":@(content.frame.size.width),@"expectedTextWidth":@(expectedWidth),@"samples":samples,@"unsafeBoundary":@(map.unsafeBoundary),@"oversizedLine":@(map.oversizedLine)};
+    return [self check:ok name:name];
 }
 - (BOOL)capture:(NSString *)name {
     UIWindow *window=self.reader.view.window;if(!window)return NO;
@@ -344,6 +390,11 @@ static BOOL RBSelectStorytellerContentsEntry(UIViewController *reader) {
     case 0:{
         if([NSProcessInfo processInfo].systemUptime-self.began<0.8)return;
         if(![self verifyReaderChrome])return;
+        if(![self verifyPageEdges:@"defaultPagesKeepWholeGlyphsAndBlankMargins"])return;
+        NSArray *previewArgs=[NSProcessInfo processInfo].arguments;
+        RBPageMap *previewMap=[r valueForKey:@"pageMap"];
+        if([previewArgs containsObject:@"--observe-reader-ui=page-middle"]){[r showPage:previewMap.pages.count/2 persist:NO];if([self capture:@"page-middle"])return;}
+        if([previewArgs containsObject:@"--observe-reader-ui=page-last"]){[r showPage:previewMap.pages.count-1 persist:NO];if([self capture:@"page-last"])return;}
         if([self capture:@"page"])return;
         self.chapter=[r valueForKey:@"chapter"];self.options=[[r valueForKey:@"typographyOptions"] copy];
         NSArray *images=self.chapter[@"images"],*tables=self.chapter[@"tables"],*links=self.chapter[@"links"];
@@ -400,6 +451,7 @@ static BOOL RBSelectStorytellerContentsEntry(UIViewController *reader) {
         BOOL portrait=[self pageContains:before]&&[[r valueForKey:@"reflowAnchor"] unsignedIntegerValue]==before;
         self.report[@"portraitPageCount"]=@(portraitPages);self.report[@"landscapePageCount"]=@(landscapePages);
         if(![self check:landscape&&portrait&&landscapePages>0 name:@"viewportReflowPreservesAnchor"])return;
+        if(![self verifyPageEdges:@"largeTypeReflowKeepsWholeGlyphsAndBlankMargins"])return;
         if(![self check:[[r valueForKey:@"annotationLayers"] count]>0&&[[r valueForKey:@"annotationLayers"] count]<=RBAnnotationLayerLimit name:@"persistentHighlightSurvivesAppearanceAndRotation"])return;
         [r showSelectableText];[self advance];break;
     }
