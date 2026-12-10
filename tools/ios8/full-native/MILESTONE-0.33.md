@@ -1,6 +1,6 @@
 # Minstrel Text 0.33 - dock correction and continuous section reading
 
-**Status: development candidate.** Installed only in the isolated Minstrel Checks bundle on iPad mini 1 (iOS 8.4.1). The ordinary Minstrel Text app remains 0.32.
+**Status: installed development build.** Minstrel Text 0.33, build 33, is installed in place on iPad mini 1 (iOS 8.4.1). All planned focused acceptance gates passed.
 
 ## Changes
 
@@ -19,14 +19,14 @@
 | Validation installation | Final 0.33 validation IPA installed; 29 synthetic fixture transfers verified by exact readback. |
 | Fresh reader UI | 119/119 passed, including 35/35 playback controls, 26/26 captions and 12/12 secondary UI assertions. Four continuous section seams had zero measured offset drift. |
 | Appearance | 31/31 passed, including uninterrupted narration during dock reflow. |
-| Focused playback | Engine listening: 19 checks passed before foreground return; actual background observed. Final return check and remaining three gates are pending because DVT launch/handshake failed. |
-| Ordinary application | Version 0.32 retained, database integrity OK, three saved reading positions present. |
+| Focused playback | Engine listening 20/20; AVAudioPlayer listening 17/17; P0 35/35 on each backend. Both listening runs completed actual background/foreground transitions in the same process (11.703 s and 11.102 s). |
+| Ordinary application | 0.32 to 0.33 in place; database byte-identical immediately after installation. Two paused normal launches and final row/integrity checks passed. The isolated test bundle was removed. |
 
 The reader validation now exercises forward/reverse continuous boundaries with untimed and timed fixtures, preloading/attachment offsets, independent listening positions, mirrored thumb-control geometry, short-section extent and restoration to paged mode. Control checks exercise night-theme layer rendering, compact targets and inactivity collapse. All new reader and control assertions passed in the final build. An initial manual validation failed because the idle-collapse test left the dock collapsed before registering the expansion callback counter; the test setup was corrected and the reader and appearance suites rerun. No production behavior changed.
 
-The manual launch restored intermittent developer access. The corrected reader run and fresh appearance report are retained. The engine listening gate entered the background, but two foreground-return requests failed with DTX handshake timeouts. Repeat the unfinished focused playback gates once developer access is usable; ordinary upgrade and normal-launch verification remain gated. The ordinary database was re-read after validation and is byte-identical to the 40,960-byte baseline.
+The initial engine listening attempt passed 19 pre-return checks but timed out during foreground return because the developer connection failed. A controlled device restart and developer disk image remount restored the connection; the user dismissed a system iCloud prompt that prevented the test app from becoming active. Fresh runs of all four focused gates then passed. The ordinary 0.32 database was byte-identical after the restart and before installation. After upgrading to 0.33, two normal launches (9.609 s and 2.806 s) started paused with an empty engine queue, and all stored rows except update timestamps were retained. Only the installed isolated validation bundle was uninstalled; both test bundle identifiers are now absent.
 
-Continuous reading is a bounded adjacent-section window, not a single unlimited whole-book layout. Promotion occurs after drag/deceleration settlement; previews remain read-only before promotion. It retains the native scroll indicator, rather than adding a custom draggable scrollbar. Physical touch ergonomics, actual visual appearance, VoiceOver speech and long-duration playback remain separate gates.
+Continuous reading is a bounded adjacent-section window, not a single unlimited whole-book layout. Promotion occurs after drag/deceleration settlement; previews remain read-only before promotion. It retains the native scroll indicator, rather than adding a custom draggable scrollbar. Physical touch ergonomics, actual night-theme visual inspection, VoiceOver speech, long-duration playback, standalone audiobook regression, catalog regression and a new reboot-restoration test of installed 0.33 remain separate gates.
 
 Signed ordinary IPA SHA-256: 02931df26d2418d36fc1866f27c0d1783d2c16331565c6b56f46e7efc1c1e85d.
 

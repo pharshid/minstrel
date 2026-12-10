@@ -6,7 +6,7 @@
     "baseCommit": "1042533dc5aff4a2d06633ed99e0d02c2a5a8053",
     "device": "iPad2,6",
     "systemVersion": "8.4.1",
-    "status": "Candidate; final reader and appearance acceptance passed; focused playback gates incomplete"
+    "status": "Installed development build; fresh reader, appearance and four focused EPUB playback gates passed; ordinary in-place deployment verified"
   },
   "build": {
     "nativeSourceCount": 159,
@@ -38,10 +38,10 @@
   "deviceAcceptance": {
     "freshReaderUIResult": true,
     "freshAppearanceResult": true,
-    "freshPlaybackMatrix": false,
+    "freshPlaybackMatrix": true,
     "validationInstallationSucceeded": true,
     "fixtureReadbackCount": 29,
-    "launchBlocker": "Intermittent DVT SBLaunchFailure and DTX handshake timeouts. Manual launch enabled fresh reader and appearance acceptance, but foreground return of engine listening gate could not be completed.",
+    "launchBlocker": "Resolved by controlled device restart, developer image remount and dismissal of the system iCloud sign-in prompt. Final four focused tests completed using verified distinct process launches.",
     "manualAttempt": {
       "runID": "676C3D9F-4BB0-47D9-B88C-C5BBAC0B267E",
       "ok": false,
@@ -49,18 +49,160 @@
     }
   },
   "ordinaryDeployment": {
-    "attempted": false,
-    "installedVersion": "0.32",
+    "attempted": true,
+    "ok": true,
+    "previousVersion": "0.32",
+    "installedVersion": "0.33",
+    "installedBuild": 33,
     "databaseIntegrity": "ok",
     "databaseSchema": 5,
     "databaseBytes": 40960,
-    "tableCounts": {
-      "reading_position": 3,
-      "bookmark": 0,
-      "annotation": 0,
-      "sqlite_sequence": 0
-    },
-    "databaseBytesUnchangedDuringValidation": true
+    "databaseBytesUnchangedDuringValidationAndRestart": true,
+    "databaseBytesUnchangedImmediatelyAfterInstall": true,
+    "readingPositionRows": 3,
+    "allStoredRowsExceptUpdateTimePreserved": true,
+    "observations": [
+      {
+        "label": "preupgrade",
+        "integrity": "ok",
+        "schema": 5,
+        "bytes": 40960,
+        "version": "0.32",
+        "build": "32",
+        "tableCounts": {
+          "reading_position": 3,
+          "bookmark": 0,
+          "annotation": 0,
+          "sqlite_sequence": 0
+        }
+      },
+      {
+        "label": "postinstall",
+        "integrity": "ok",
+        "schema": 5,
+        "bytes": 40960,
+        "version": "0.33",
+        "build": "33",
+        "tableCounts": {
+          "reading_position": 3,
+          "bookmark": 0,
+          "annotation": 0,
+          "sqlite_sequence": 0
+        },
+        "databaseBytesUnchanged": true,
+        "allStoredRowsExceptUpdateTimePreserved": true,
+        "tableRowsPreserved": {
+          "reading_position": true,
+          "bookmark": true,
+          "annotation": true,
+          "sqlite_sequence": true
+        }
+      },
+      {
+        "label": "first-launch",
+        "integrity": "ok",
+        "schema": 5,
+        "bytes": 40960,
+        "version": "0.33",
+        "build": "33",
+        "tableCounts": {
+          "reading_position": 3,
+          "bookmark": 0,
+          "annotation": 0,
+          "sqlite_sequence": 0
+        },
+        "databaseBytesUnchanged": false,
+        "allStoredRowsExceptUpdateTimePreserved": true,
+        "tableRowsPreserved": {
+          "reading_position": true,
+          "bookmark": true,
+          "annotation": true,
+          "sqlite_sequence": true
+        }
+      },
+      {
+        "label": "second-launch",
+        "integrity": "ok",
+        "schema": 5,
+        "bytes": 40960,
+        "version": "0.33",
+        "build": "33",
+        "tableCounts": {
+          "reading_position": 3,
+          "bookmark": 0,
+          "annotation": 0,
+          "sqlite_sequence": 0
+        },
+        "databaseBytesUnchanged": false,
+        "allStoredRowsExceptUpdateTimePreserved": true,
+        "tableRowsPreserved": {
+          "reading_position": true,
+          "bookmark": true,
+          "annotation": true,
+          "sqlite_sequence": true
+        }
+      },
+      {
+        "label": "final",
+        "integrity": "ok",
+        "schema": 5,
+        "bytes": 40960,
+        "version": "0.33",
+        "build": "33",
+        "tableCounts": {
+          "reading_position": 3,
+          "bookmark": 0,
+          "annotation": 0,
+          "sqlite_sequence": 0
+        },
+        "databaseBytesUnchanged": false,
+        "allStoredRowsExceptUpdateTimePreserved": true,
+        "tableRowsPreserved": {
+          "reading_position": true,
+          "bookmark": true,
+          "annotation": true,
+          "sqlite_sequence": true
+        }
+      }
+    ],
+    "launches": [
+      {
+        "label": "first-launch",
+        "processID": 654,
+        "runID": "19B59C34-812A-436D-AE78-62FA92F2860C",
+        "readySeconds": 9.608690625000008,
+        "noTestArguments": true,
+        "startedPaused": true,
+        "backend": "AVAudioEngine",
+        "initialQueueDepth": 0,
+        "initialScheduledSegments": 0
+      },
+      {
+        "label": "second-launch",
+        "processID": 668,
+        "runID": "0B87CE87-D522-49F8-91DF-7232E479F0FA",
+        "readySeconds": 2.806036833333337,
+        "noTestArguments": true,
+        "startedPaused": true,
+        "backend": "AVAudioEngine",
+        "initialQueueDepth": 0,
+        "initialScheduledSegments": 0
+      }
+    ],
+    "cleanup": {
+      "ok": true,
+      "finishedAt": "2026-12-10T17:43:58.467873+00:00",
+      "checks": {
+        "ordinaryVersion33InstalledBeforeCleanup": true,
+        "onlyIsolatedTestBundlesRequestedForUninstall": true,
+        "bothTestAppsAbsentAfterCleanup": true,
+        "ordinaryVersion33InstalledAfterCleanup": true
+      },
+      "counts": {
+        "validationBundlesRemoved": 1,
+        "validationBundlesRemaining": 0
+      }
+    }
   },
   "implementation": {
     "compactDockHeight": 48,
@@ -73,7 +215,7 @@
     "scrollControls": "Free drag; overlapping screen steps; left/right edge preference; native scroll indicator"
   },
   "limits": [
-    "Reader and appearance device acceptance passed; focused playback and normal-launch acceptance pending. Ordinary 0.32 retained.",
+    "Focused reader, appearance, EPUB listening and P0 gates passed; extended lifecycle, standalone audiobook and full catalog matrices were not rerun. Ordinary app startup after installation verified twice; installed 0.33 was not itself tested across another reboot.",
     "Neighbor previews are read-only until promotion; not an unbounded whole-book layout.",
     "Native scroll indicator rather than custom draggable scrubber.",
     "Actual touch ergonomics, night-theme screenshot, VoiceOver speech and prolonged listening remain unverified."
@@ -163,16 +305,189 @@
     "launchReceipt": "DVT launch error; verified fresh completed result"
   },
   "focusedPlaybackAcceptance": {
-    "complete": false,
-    "engineListening": {
+    "complete": true,
+    "earlierIncompleteAttempt": {
       "runID": "A42E9522-36E5-4927-AD29-3FB2A1B6EACF",
       "passedBeforeForegroundReturn": 19,
       "backgroundObserved": true,
       "phase": 13,
       "finalCheck": "not verified; foreground DVT launch and handshake failed"
     },
-    "engineP0": "not run",
-    "playerListening": "not run",
-    "playerP0": "not run"
+    "gates": [
+      {
+        "case": "listening-engine",
+        "flags": "--verify-native-listening-background",
+        "runID": "E702BBE1-3BDC-4B5B-818A-2C483C867A7D",
+        "processID": 608,
+        "launchIssue": null,
+        "initialForegroundIssue": null,
+        "sameProcess": true,
+        "backgroundLaunchIssue": null,
+        "foregroundLaunchIssue": null,
+        "ok": true,
+        "checks": {
+          "automaticRewindResumesCorrectly": true,
+          "backgroundTimerArmed": true,
+          "canceledTimerDoesNotPause": true,
+          "coldPausedOpenHasNoFileCommands": true,
+          "coldPausedSeekHasNoFileCommands": true,
+          "controlsLayoutAndAccessibility": true,
+          "countdownArmed": true,
+          "explicitPlayPrimesColdQueue": true,
+          "manualSeekAfterPause": true,
+          "manualSeekCancelsRewind": true,
+          "pausedSourceSeek": true,
+          "preparedEndOfSection": true,
+          "realBackgroundTimerPausedBeforeReturn": true,
+          "resumeAfterSectionEndAdvances": true,
+          "sectionTimerArmed": true,
+          "sectionTimerPreventsHandoff": true,
+          "sleepPauseRemainsPaused": true,
+          "timedChapterReady": true,
+          "timedPauseAtDoubleSpeed": true,
+          "timerCancellationAccepted": true
+        },
+        "error": null,
+        "backgroundObserved": true,
+        "backgroundSeconds": 11.702524065971375,
+        "backgroundSourceAdvance": 3.111473922902494,
+        "backend": "AVAudioEngine"
+      },
+      {
+        "case": "p0-engine",
+        "flags": "--verify-native-p0",
+        "runID": "F19AB3B1-C087-46B0-9BDF-2C27F8B3C960",
+        "processID": 615,
+        "launchIssue": null,
+        "initialForegroundIssue": null,
+        "sameProcess": true,
+        "ok": true,
+        "checks": {
+          "audioHandoffPreservesIndependentReading": true,
+          "databaseContainsDifferentReadingAndListeningChapters": true,
+          "explicitFollowAfterLegacyReadingReveal": true,
+          "followDoesNotRestartPausedAudio": true,
+          "followLayoutKeepsNarrationAndReadingAnchor": true,
+          "followRevealsCueAndKeepsReadingAnchor": true,
+          "foregroundFollowSuccessorAvailable": true,
+          "independentChapterAnchorsSaved": true,
+          "legacyPausedReadingAnchorRestored": true,
+          "legacyPausedReadingSnapshotSaved": true,
+          "legacyPausedReadingSurvivesForegroundAndCue": true,
+          "manualReadingAnchorVisible": true,
+          "manualReadingPositionSaved": true,
+          "nextLinearAudioChapterAvailable": true,
+          "playbackControlsAndHitTesting": true,
+          "positionStorageAndMigration": true,
+          "readingModeBeforeAudioHandoff": true,
+          "readingResumePreservesPausedAudio": true,
+          "readyAudioThenAutomaticForegroundFollow": true,
+          "reopenRestoresIndependentPausedAudio": true,
+          "reopenRestoresIndependentReading": true,
+          "reopenRetainsFollowAndResumeMode": true,
+          "reopenedListeningResumesAndFollows": true,
+          "resumeListeningRestoresAudioAndFollow": true,
+          "resumeReadingDoesNotPauseOrSeekAudio": true,
+          "resumeReadingRestoresManualAnchor": true,
+          "seekPreservesIndependentReading": true,
+          "seekUsesLogicalChapterTime": true,
+          "tapEnablesFollowWithoutOverwritingReading": true,
+          "tapStartsSelectedCue": true,
+          "tapTargetHasNarration": true,
+          "timedReaderAndPositionModelReady": true,
+          "untimedNavigationKeepsListeningSession": true,
+          "untimedReadingAnchorIsIndependent": true,
+          "untimedSectionAvailable": true
+        },
+        "error": null
+      },
+      {
+        "case": "listening-player",
+        "flags": "--verify-native-listening-background --audio-player-fallback",
+        "runID": "940471E3-AE0A-4FD7-8BD0-6DA9524AF2D2",
+        "processID": 620,
+        "launchIssue": null,
+        "initialForegroundIssue": null,
+        "sameProcess": true,
+        "backgroundLaunchIssue": null,
+        "foregroundLaunchIssue": null,
+        "ok": true,
+        "checks": {
+          "automaticRewindResumesCorrectly": true,
+          "backgroundTimerArmed": true,
+          "canceledTimerDoesNotPause": true,
+          "controlsLayoutAndAccessibility": true,
+          "countdownArmed": true,
+          "manualSeekAfterPause": true,
+          "manualSeekCancelsRewind": true,
+          "pausedSourceSeek": true,
+          "preparedEndOfSection": true,
+          "realBackgroundTimerPausedBeforeReturn": true,
+          "resumeAfterSectionEndAdvances": true,
+          "sectionTimerArmed": true,
+          "sectionTimerPreventsHandoff": true,
+          "sleepPauseRemainsPaused": true,
+          "timedChapterReady": true,
+          "timedPauseAtDoubleSpeed": true,
+          "timerCancellationAccepted": true
+        },
+        "error": null,
+        "backgroundObserved": true,
+        "backgroundSeconds": 11.102170041666682,
+        "backgroundSourceAdvance": 3.2217913832199545,
+        "backend": "AVAudioPlayer"
+      },
+      {
+        "case": "p0-player",
+        "flags": "--verify-native-p0 --audio-player-fallback",
+        "runID": "FFB2EC3E-16F1-4EF0-B942-A8B9D7B2BB3A",
+        "processID": 622,
+        "launchIssue": null,
+        "initialForegroundIssue": null,
+        "sameProcess": true,
+        "ok": true,
+        "checks": {
+          "audioHandoffPreservesIndependentReading": true,
+          "databaseContainsDifferentReadingAndListeningChapters": true,
+          "explicitFollowAfterLegacyReadingReveal": true,
+          "followDoesNotRestartPausedAudio": true,
+          "followLayoutKeepsNarrationAndReadingAnchor": true,
+          "followRevealsCueAndKeepsReadingAnchor": true,
+          "foregroundFollowSuccessorAvailable": true,
+          "independentChapterAnchorsSaved": true,
+          "legacyPausedReadingAnchorRestored": true,
+          "legacyPausedReadingSnapshotSaved": true,
+          "legacyPausedReadingSurvivesForegroundAndCue": true,
+          "manualReadingAnchorVisible": true,
+          "manualReadingPositionSaved": true,
+          "nextLinearAudioChapterAvailable": true,
+          "playbackControlsAndHitTesting": true,
+          "positionStorageAndMigration": true,
+          "readingModeBeforeAudioHandoff": true,
+          "readingResumePreservesPausedAudio": true,
+          "readyAudioThenAutomaticForegroundFollow": true,
+          "reopenRestoresIndependentPausedAudio": true,
+          "reopenRestoresIndependentReading": true,
+          "reopenRetainsFollowAndResumeMode": true,
+          "reopenedListeningResumesAndFollows": true,
+          "resumeListeningRestoresAudioAndFollow": true,
+          "resumeReadingDoesNotPauseOrSeekAudio": true,
+          "resumeReadingRestoresManualAnchor": true,
+          "seekPreservesIndependentReading": true,
+          "seekUsesLogicalChapterTime": true,
+          "tapEnablesFollowWithoutOverwritingReading": true,
+          "tapStartsSelectedCue": true,
+          "tapTargetHasNarration": true,
+          "timedReaderAndPositionModelReady": true,
+          "untimedNavigationKeepsListeningSession": true,
+          "untimedReadingAnchorIsIndependent": true,
+          "untimedSectionAvailable": true
+        },
+        "error": null
+      }
+    ],
+    "controlledDeviceRestart": true,
+    "systemPromptDismissedManually": true,
+    "scope": "Focused EPUB P0 and listening gates; not the extended lifecycle or standalone audiobook matrix"
   }
 }

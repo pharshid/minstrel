@@ -1,8 +1,8 @@
-# Minstrel Text 0.33 candidate source package
+# Minstrel Text 0.33 source package
 
-This guide covers native development version **0.33**, build **33**, installed in the isolated Minstrel Checks bundle on iPad mini 1, iOS 8.4.1. All 14 host suites passed and 159 native objects and signed/unsigned ordinary IPAs reproduced. Fresh reader UI (119/119) and appearance (31/31) passed; focused playback acceptance remains pending. The ordinary 0.32 app and its saved database are retained.
+This guide covers native development version **0.33**, build **33**, installed in place on iPad mini 1, iOS 8.4.1. All 14 host suites, 159-object and signed/unsigned IPA reproducibility, reader UI 119/119, appearance 31/31 and four focused EPUB playback gates passed. The saved database was byte-identical across installation and all stored rows were retained through two paused normal launches. The isolated test app was removed.
 
-See [VERIFICATION.md](VERIFICATION.md), [MILESTONE-0.33.md](MILESTONE-0.33.md) and [0.33-device-results.json](tests/evidence/0.33-device-results.json) for exact evidence and acceptance limits. This is a development candidate, not an App Store distribution claim.
+See [VERIFICATION.md](VERIFICATION.md), [MILESTONE-0.33.md](MILESTONE-0.33.md) and [0.33-device-results.json](tests/evidence/0.33-device-results.json) for exact evidence and acceptance limits. This is a development build, not an App Store distribution claim.
 
 Source archives must be exported from the final committed Git tree. Record that commit and the resulting archive checksum with the export; this guide does not assign either value. Preserve the repository-relative paths below. The builder locates the repository root relative to `tools/ios8/full-native/build.py`, so moving only that directory to the archive root breaks its dependencies.
 
