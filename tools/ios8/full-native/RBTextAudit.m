@@ -1,4 +1,5 @@
 #import "RBTextAudit.h"
+#import "RBReadingUI.h"
 #include "RBPackageProperties.h"
 #import "RBArchiveService.h"
 #import "RBNativeImage.h"
@@ -232,13 +233,21 @@ static NSString *RBSelectableText(NSAttributedString *text){
 }
 static NSAttributedString *RBReaderTypography(NSAttributedString *source,NSDictionary *options){
     if(!options.count)return source;NSMutableAttributedString *text=[source mutableCopy];NSString *family=options[@"fontFamily"],*theme=options[@"theme"];
-    if(![@[@"Georgia",@"Palatino",@"Helvetica"] containsObject:family])family=nil;
+    if(![RBReadingFontFamilies() containsObject:family])family=nil;
     CGFloat spacing=RBRenderNumber(options,@"lineHeightMultiple",1,1,1.8);BOOL adjustSpacing=options[@"lineHeightMultiple"]!=nil;
     BOOL night=[theme isEqual:@"night"],sepia=[theme isEqual:@"sepia"],day=[theme isEqual:@"day"];
     UIColor *foreground=night?[UIColor colorWithWhite:.91 alpha:1]:(sepia?[UIColor colorWithRed:.20 green:.16 blue:.12 alpha:1]:[UIColor colorWithWhite:.10 alpha:1]);
     UIColor *link=night?[UIColor colorWithRed:.47 green:.75 blue:1 alpha:1]:[UIColor colorWithRed:.05 green:.29 blue:.56 alpha:1];
     [source enumerateAttributesInRange:NSMakeRange(0,source.length) options:0 usingBlock:^(NSDictionary *attributes,NSRange range,BOOL *stop){
-        UIFont *font=attributes[NSFontAttributeName];if(family&&[font isKindOfClass:[UIFont class]]){UIFontDescriptor *descriptor=[font.fontDescriptor fontDescriptorWithFamily:family];descriptor=[descriptor fontDescriptorWithSymbolicTraits:font.fontDescriptor.symbolicTraits]?:descriptor;UIFont *replacement=[UIFont fontWithDescriptor:descriptor size:font.pointSize];if(replacement)[text addAttribute:NSFontAttributeName value:replacement range:range];}
+        UIFont *font=attributes[NSFontAttributeName];if(family&&[font isKindOfClass:[UIFont class]]){UIFont *replacement=nil;
+            if([family isEqual:@"Libron"]){
+                // Keep source-string and run offsets unchanged; use explicit
+                // PostScript faces and preserve existing bold/italic traits.
+                replacement=RBReadingFont(family,font.pointSize,font.fontDescriptor.symbolicTraits);
+            }else{
+                UIFontDescriptor *descriptor=[font.fontDescriptor fontDescriptorWithFamily:family];descriptor=[descriptor fontDescriptorWithSymbolicTraits:font.fontDescriptor.symbolicTraits]?:descriptor;replacement=[UIFont fontWithDescriptor:descriptor size:font.pointSize];
+            }
+            if(replacement)[text addAttribute:NSFontAttributeName value:replacement range:range];}
         if(adjustSpacing){NSParagraphStyle *paragraph=attributes[NSParagraphStyleAttributeName];NSMutableParagraphStyle *style=paragraph?[paragraph mutableCopy]:[NSMutableParagraphStyle new];style.lineHeightMultiple=attributes[NSAttachmentAttributeName]?1:spacing;style.minimumLineHeight=0;style.maximumLineHeight=0;[text addAttribute:NSParagraphStyleAttributeName value:style range:range];}
         if(night||sepia||day){[text addAttribute:NSForegroundColorAttributeName value:attributes[DTLinkAttribute]?link:foreground range:range];[text removeAttribute:NSBackgroundColorAttributeName range:range];}
     }];return text;
@@ -654,7 +663,7 @@ static NSAttributedString *RBReaderTypography(NSAttributedString *source,NSDicti
     NSDictionary *presentation=[self.renderOptions copy]?:@{};
     CGFloat fontSize=RBRenderNumber(presentation,@"fontSize",23,16,36),spacing=RBRenderNumber(presentation,@"lineHeightMultiple",1,1,1.8);
     CGSize imageMaximum=CGSizeMake(RBRenderNumber(presentation,@"maximumImageWidth",640,24,1024),RBRenderNumber(presentation,@"maximumImageHeight",480,24,1024));
-    NSString *family=[@[@"Georgia",@"Palatino",@"Helvetica"] containsObject:presentation[@"fontFamily"]]?presentation[@"fontFamily"]:@"Georgia";
+    NSString *family=[RBReadingFontFamilies() containsObject:presentation[@"fontFamily"]]?presentation[@"fontFamily"]:@"Georgia";
     NSMutableArray *links=[NSMutableArray array],*images=[NSMutableArray array],*tables=[NSMutableArray array],*contentWarnings=[NSMutableArray array];
     NSString *path=[self.cache stringByAppendingPathComponent:chapter];
     NSArray *cues=self.cuesByChapter[chapter];
@@ -725,7 +734,7 @@ static NSAttributedString *RBReaderTypography(NSAttributedString *source,NSDicti
     NSData *html=bytes&&length>0?[NSData dataWithBytes:bytes length:length]:nil;
     if(bytes)xmlFree(bytes);xmlFreeDoc(document);
     if(!html){RBFail(error,@"Could not serialize XHTML");return nil;}
-    NSDictionary *options=@{DTProcessCustomHTMLAttributes:@YES,DTDefaultFontSize:@23,DTDefaultFontFamily:family,NSTextSizeMultiplierDocumentOption:@(fontSize/23.0),DTDefaultLineHeightMultiplier:@(spacing),DTMaxImageSize:[NSValue valueWithCGSize:imageMaximum],DTUseiOS6Attributes:@YES,NSBaseURLDocumentOption:[NSURL fileURLWithPath:path]};
+    NSDictionary *options=@{DTProcessCustomHTMLAttributes:@YES,DTDefaultFontSize:@23,DTDefaultFontFamily:([family isEqual:@"Libron"]?@"Georgia":family),NSTextSizeMultiplierDocumentOption:@(fontSize/23.0),DTDefaultLineHeightMultiplier:@(spacing),DTMaxImageSize:[NSValue valueWithCGSize:imageMaximum],DTUseiOS6Attributes:@YES,NSBaseURLDocumentOption:[NSURL fileURLWithPath:path]};
     DTHTMLAttributedStringBuilder *builder=[[DTHTMLAttributedStringBuilder alloc] initWithHTML:html options:options documentAttributes:NULL];
     NSAttributedString *attributed=RBReaderTypography([builder generatedAttributedString],presentation);
     if(!attributed.length){RBFail(error,@"Native renderer returned empty text");return nil;}

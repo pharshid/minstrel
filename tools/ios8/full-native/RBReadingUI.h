@@ -3,6 +3,9 @@
 
 // Shared, validated reading preferences. Unknown fields are discarded.
 NSDictionary *RBValidatedReadingOptions(NSDictionary *options);
+NSArray *RBReadingFontFamilies(void);
+// Explicit face names avoid legacy UIKit family-name lookup differences.
+UIFont *RBReadingFont(NSString *family,CGFloat size,UIFontDescriptorSymbolicTraits traits);
 UIColor *RBReadingBackground(NSDictionary *options);
 UIColor *RBReadingForeground(NSDictionary *options);
 

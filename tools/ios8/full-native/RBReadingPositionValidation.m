@@ -127,7 +127,14 @@
         NSDictionary *legacyOptions=RBValidatedReadingOptions(@{@"fontSize":@29,@"theme":@"night",@"horizontalMargin":@64});
         [defaults setObject:legacyOptions forKey:[@"RBBookAppearance.v1." stringByAppendingString:a]];
         RBBookAppearanceStore *appearance=[[RBBookAppearanceStore alloc] initWithDefaults:defaults fallback:nil];
-        checks[@"legacyAppearanceMigratesAcrossMountChange"]=@([[appearance optionsForBook:stable] isEqual:legacyOptions]&&[[defaults objectForKey:[@"RBBookAppearance.v1." stringByAppendingString:stable]] isEqual:legacyOptions]);
+        NSMutableDictionary *expectedStored=[legacyOptions mutableCopy];expectedStored[@"typographyProfileVersion"]=@35;
+        checks[@"legacyAppearanceMigratesAcrossMountChange"]=@([[appearance optionsForBook:stable] isEqual:legacyOptions]&&[[defaults objectForKey:[@"RBBookAppearance.v1." stringByAppendingString:stable]] isEqual:expectedStored]);
+        NSDictionary *oldProfile=RBValidatedReadingOptions(@{@"fontFamily":@"Georgia",@"fontSize":@23,@"lineHeightMultiple":@1,@"horizontalMargin":@36,@"verticalMargin":@16,@"theme":@"night"});
+        [defaults setObject:oldProfile forKey:@"RBBookAppearance.v1.legacy-profile"];
+        NSDictionary *migratedProfile=[appearance optionsForBook:@"legacy-profile"];
+        checks[@"legacyDefaultProfileUsesLibronAndRetainsTheme"]=@([migratedProfile[@"fontFamily"] isEqual:@"Libron"]&&[migratedProfile[@"fontSize"] doubleValue]==22&&[migratedProfile[@"theme"] isEqual:@"night"]);
+        [appearance saveOptions:oldProfile forBook:@"explicit-georgia"];
+        checks[@"explicitOldTypographyProfileRemainsSelectable"]=@([[appearance optionsForBook:@"explicit-georgia"] isEqual:oldProfile]);
         [defaults removePersistentDomainForName:suite];
         NSDictionary *old=[store positionForBook:@"timed" error:&error];
         checks[@"legacyTimedMigration"]=@([old[@"chapter"] isEqual:@"chapter-a.xhtml"]&&[old[@"listeningChapter"] isEqual:@"chapter-a.xhtml"]&&[old[@"textAnchor"] unsignedIntegerValue]==2500&&[old[@"listeningTextAnchor"] unsignedIntegerValue]==2500&&[old[@"cue"] unsignedIntegerValue]==7&&fabs([old[@"offset"] doubleValue]-1.25)<1e-12&&[old[@"resource"] isEqual:@"audio-a.m4a"]&&[old[@"fragment"] isEqual:@"a7"]);

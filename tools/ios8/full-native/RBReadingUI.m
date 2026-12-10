@@ -12,15 +12,28 @@ static double RBOptionNumber(NSDictionary *options,NSString *key,double fallback
     id raw=options[key];double value=[raw isKindOfClass:[NSNumber class]]?[raw doubleValue]:fallback;
     return isfinite(value)?MAX(minimum,MIN(maximum,value)):fallback;
 }
+NSArray *RBReadingFontFamilies(void) {return @[@"Libron",@"Georgia",@"Palatino",@"Helvetica"];}
+UIFont *RBReadingFont(NSString *family,CGFloat size,UIFontDescriptorSymbolicTraits traits) {
+    BOOL bold=(traits&UIFontDescriptorTraitBold)!=0,italic=(traits&UIFontDescriptorTraitItalic)!=0;
+    if([family isEqual:@"Libron"]){
+        NSString *face=bold?(italic?@"Libron-BoldItalic":@"Libron-Bold"):(italic?@"Libron-Italic":@"Libron-Regular");
+        UIFont *font=[UIFont fontWithName:face size:size];if(font)return font;
+        family=@"Georgia";
+    }
+    UIFont *font=[UIFont fontWithName:family size:size]?:[UIFont systemFontOfSize:size];
+    if(!bold&&!italic)return font;
+    UIFontDescriptor *descriptor=[font.fontDescriptor fontDescriptorWithSymbolicTraits:(traits&(UIFontDescriptorTraitBold|UIFontDescriptorTraitItalic))];
+    return descriptor?([UIFont fontWithDescriptor:descriptor size:size]?:font):font;
+}
 NSDictionary *RBValidatedReadingOptions(NSDictionary *options) {
     if(![options isKindOfClass:[NSDictionary class]])options=@{};
-    NSString *family=[options[@"fontFamily"] isKindOfClass:[NSString class]]&&[@[@"Georgia",@"Palatino",@"Helvetica"] containsObject:options[@"fontFamily"]]?options[@"fontFamily"]:@"Georgia";
+    NSString *family=[options[@"fontFamily"] isKindOfClass:[NSString class]]&&[RBReadingFontFamilies() containsObject:options[@"fontFamily"]]?options[@"fontFamily"]:@"Libron";
     NSString *theme=[options[@"theme"] isKindOfClass:[NSString class]]&&[@[@"day",@"sepia",@"night"] containsObject:options[@"theme"]]?options[@"theme"]:@"sepia";
     NSString *brightnessMode=[options[@"brightnessMode"] isEqual:@"manual"]?@"manual":@"system";
-    return @{@"fontFamily":family,@"fontSize":@(RBOptionNumber(options,@"fontSize",23,16,36)),
-      @"lineHeightMultiple":@(RBOptionNumber(options,@"lineHeightMultiple",1,1,1.8)),@"theme":theme,
-      @"horizontalMargin":@(RBOptionNumber(options,@"horizontalMargin",36,16,96)),
-      @"verticalMargin":@(RBOptionNumber(options,@"verticalMargin",16,8,48)),
+    return @{@"fontFamily":family,@"fontSize":@(RBOptionNumber(options,@"fontSize",22,16,36)),
+      @"lineHeightMultiple":@(RBOptionNumber(options,@"lineHeightMultiple",1.1,1,1.8)),@"theme":theme,
+      @"horizontalMargin":@(RBOptionNumber(options,@"horizontalMargin",56,16,96)),
+      @"verticalMargin":@(RBOptionNumber(options,@"verticalMargin",20,8,48)),
       @"brightnessMode":brightnessMode,@"brightness":@(RBOptionNumber(options,@"brightness",.5,.1,1)),
       @"rotationLocked":@(RBOptionNumber(options,@"rotationLocked",0,0,1)>=.5),
       @"fullscreen":@(RBOptionNumber(options,@"fullscreen",0,0,1)>=.5),
@@ -360,7 +373,9 @@ NSUInteger RBNarrationCueAtTextIndex(NSUInteger index,NSArray *cues,NSDictionary
     if(indexPath.section==3){
         if(indexPath.row==0){
             cell.textLabel.text=@"Call me Ishmael. Some years ago—never mind how long precisely—having little or no money in my purse…";
-            cell.textLabel.numberOfLines=0;cell.textLabel.font=[UIFont fontWithName:self.options[@"fontFamily"] size:[self.options[@"fontSize"] doubleValue]];
+            cell.textLabel.numberOfLines=0;cell.textLabel.font=RBReadingFont(self.options[@"fontFamily"],[self.options[@"fontSize"] doubleValue],0);
+            NSMutableParagraphStyle *preview=[NSMutableParagraphStyle new];preview.lineHeightMultiple=[self.options[@"lineHeightMultiple"] doubleValue];
+            cell.textLabel.attributedText=[[NSAttributedString alloc] initWithString:cell.textLabel.text attributes:@{NSFontAttributeName:cell.textLabel.font,NSParagraphStyleAttributeName:preview,NSForegroundColorAttributeName:cell.textLabel.textColor}];
             cell.accessibilityLabel=[@"Reading preview. " stringByAppendingString:cell.textLabel.text];
         }else{cell.textLabel.text=@"Reset this book to defaults";cell.selectionStyle=UITableViewCellSelectionStyleDefault;}
         return cell;
@@ -369,10 +384,10 @@ NSUInteger RBNarrationCueAtTextIndex(NSUInteger index,NSArray *cues,NSDictionary
     if(section==0&&(row==0||row==3)){
         BOOL family=row==0;
         cell.textLabel.text=family?@"Typeface":@"Page";
-        NSArray *labels=family?@[@"Georgia",@"Palatino",@"Sans"]:@[@"White",@"Sepia",@"Night"];
-        NSArray *values=family?@[@"Georgia",@"Palatino",@"Helvetica"]:@[@"day",@"sepia",@"night"];
+        NSArray *labels=family?@[@"Libron",@"Georgia",@"Palatino",@"Sans"]:@[@"White",@"Sepia",@"Night"];
+        NSArray *values=family?RBReadingFontFamilies():@[@"day",@"sepia",@"night"];
         UISegmentedControl *control=[[UISegmentedControl alloc] initWithItems:labels];
-        control.frame=CGRectMake(0,0,MIN(270,MAX(168,tableView.bounds.size.width-140)),44);control.tag=row;
+        control.frame=CGRectMake(0,0,MIN(family?320:270,MAX(family?176:168,tableView.bounds.size.width-140)),44);control.tag=row;
         control.selectedSegmentIndex=[values indexOfObject:self.options[family?@"fontFamily":@"theme"]];
         control.accessibilityLabel=family?@"Typeface":@"Page appearance";
         [control addTarget:self action:@selector(segmentChanged:) forControlEvents:UIControlEventValueChanged];cell.accessoryView=control;return cell;
@@ -415,9 +430,9 @@ NSUInteger RBNarrationCueAtTextIndex(NSUInteger index,NSArray *cues,NSDictionary
     return cell;
 }
 - (void)segmentChanged:(UISegmentedControl *)control {
-    if(control.selectedSegmentIndex<0||control.selectedSegmentIndex>2)return;
-    if(control.tag==0)self.options[@"fontFamily"]=@[@"Georgia",@"Palatino",@"Helvetica"][control.selectedSegmentIndex];
-    else self.options[@"theme"]=@[@"day",@"sepia",@"night"][control.selectedSegmentIndex];
+    NSArray *values=control.tag==0?RBReadingFontFamilies():@[@"day",@"sepia",@"night"];
+    if(control.selectedSegmentIndex<0||(NSUInteger)control.selectedSegmentIndex>=values.count)return;
+    self.options[control.tag==0?@"fontFamily":@"theme"]=values[control.selectedSegmentIndex];
     self.tableView.backgroundColor=RBReadingBackground(self.options);self.view.tintColor=RBReaderAccent(self.options);[self.tableView reloadData];
 }
 - (void)adjustReadingValue:(UIButton *)button {
@@ -468,7 +483,7 @@ NSUInteger RBNarrationCueAtTextIndex(NSUInteger index,NSArray *cues,NSDictionary
     self.textView.backgroundColor=self.view.backgroundColor;self.textView.textColor=RBReadingForeground(self.options);
     self.textView.textContainerInset=UIEdgeInsetsMake(20,24,24,24);
     NSMutableParagraphStyle *paragraph=[NSMutableParagraphStyle new];paragraph.lineHeightMultiple=[self.options[@"lineHeightMultiple"] doubleValue];paragraph.paragraphSpacing=12;
-    UIFont *font=[UIFont fontWithName:self.options[@"fontFamily"] size:[self.options[@"fontSize"] doubleValue]]?:[UIFont preferredFontForTextStyle:UIFontTextStyleBody];
+    UIFont *font=RBReadingFont(self.options[@"fontFamily"],[self.options[@"fontSize"] doubleValue],0);
     self.textView.attributedText=[[NSAttributedString alloc] initWithString:self.readingText attributes:@{NSFontAttributeName:font,NSForegroundColorAttributeName:RBReadingForeground(self.options),NSParagraphStyleAttributeName:paragraph}];
     self.textView.accessibilityLabel=self.title;self.textView.accessibilityHint=@"Touch and hold to select and copy text.";
     [self.view addSubview:self.textView];
@@ -491,7 +506,7 @@ static CGFloat RBTableLabelHeight(NSString *text,UIFont *font,CGFloat width) {
 static UIFont *RBTableValueFont(NSDictionary *options) {
     NSString *family=options[@"fontFamily"];
     CGFloat size=MIN(26,MAX(16,[options[@"fontSize"] doubleValue]));
-    return [UIFont fontWithName:family size:size]?:[UIFont systemFontOfSize:size];
+    return RBReadingFont(family,size,0);
 }
 static CGFloat RBTableFieldsHeight(NSArray *fields,CGFloat width,NSDictionary *options) {
     if(!fields.count)return 64;

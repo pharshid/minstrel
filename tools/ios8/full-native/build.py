@@ -7,6 +7,7 @@ import plistlib
 import zipfile
 import concurrent.futures
 import argparse
+import hashlib
 
 parser=argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--build",type=Path,default=Path.home()/"tools/minstrel-ios8-build/audit/full-native/prototype")
@@ -171,6 +172,18 @@ for name,tag,_,_ in libs:
     license=next((x for x in root.iterdir() if x.name.upper().startswith("LICENSE") and x.is_file()),None)
     if license:shutil.copy2(license,app/(name+"-LICENSE.txt"))
 shutil.copy2(repo/"LICENSE",app/"Minstrel-LICENSE.txt")
+# Pinned upstream Libron v0.33 standard TTF release (not the Kobo variant).
+libron_hashes={
+    "Libron-Bold.ttf":"fd1957eccbe5b50f602f519ed93d04a87a3cd99ecf3e7b0457a4b9af918207d5",
+    "Libron-BoldItalic.ttf":"aacd1b2374821024648e5c64407854f3ce31e7262c6256052337518e32c685d5",
+    "Libron-Italic.ttf":"3ab2504b303a7b1ef27d1b5e259a5475c931375e937af998029698ffeb85fd30",
+    "Libron-Regular.ttf":"c703edbea33560ed2fe0f8bd494b5d15864791cede7063498b1258e7bfc96d28",
+    "OFL.txt":"bc596e272be47691f70c090bca17a8b6e58bd021baada8be18510beceed6cfbd"}
+for filename,digest in sorted(libron_hashes.items()):
+    asset=here/"fonts/libron"/filename
+    if hashlib.sha256(asset.read_bytes()).hexdigest()!=digest:
+        raise SystemExit("Unexpected Libron asset: "+filename)
+    shutil.copy2(asset,app/("Libron-OFL.txt" if filename=="OFL.txt" else filename))
 # Match the existing build's compatibility shim for missing trimmed-SDK symbols.
 compat=src/"LegacyCCompat.c"
 compat.write_text("""
@@ -220,7 +233,8 @@ for attempt in range(3):
     if r.returncode == 0 or "Segmentation fault" not in r.stdout:
         break
 if r.returncode:print(r.stdout[-10000:]);raise SystemExit("Link failed")
-info={"CFBundleExecutable":"NativeText","CFBundleIdentifier":"local.dev.minstreltext","CFBundleName":"MinstrelText","CFBundleDisplayName":"Minstrel Text","CFBundleVersion":"34","CFBundleShortVersionString":"0.34","CFBundlePackageType":"APPL","MinimumOSVersion":"8.0","UIDeviceFamily":[2],"UIFileSharingEnabled":True,"UIBackgroundModes":["audio"],"UISupportedInterfaceOrientations":["UIInterfaceOrientationPortrait","UIInterfaceOrientationPortraitUpsideDown","UIInterfaceOrientationLandscapeLeft","UIInterfaceOrientationLandscapeRight"]}
+info={"CFBundleExecutable":"NativeText","CFBundleIdentifier":"local.dev.minstreltext","CFBundleName":"MinstrelText","CFBundleDisplayName":"Minstrel Text","CFBundleVersion":"35","CFBundleShortVersionString":"0.35","CFBundlePackageType":"APPL","MinimumOSVersion":"8.0","UIDeviceFamily":[2],"UIFileSharingEnabled":True,"UIBackgroundModes":["audio"],"UISupportedInterfaceOrientations":["UIInterfaceOrientationPortrait","UIInterfaceOrientationPortraitUpsideDown","UIInterfaceOrientationLandscapeLeft","UIInterfaceOrientationLandscapeRight"]}
+info["UIAppFonts"]=sorted(n for n in libron_hashes if n.endswith(".ttf"))
 if a.validation_bundle:
     info.update(CFBundleIdentifier="local.dev.minstreltext.validation",CFBundleName="MinstrelValidation",CFBundleDisplayName="Minstrel Checks")
 # Reuse the project's original opaque iPad artwork for Home, Spotlight and Settings.

@@ -3,12 +3,21 @@
 #import "RBReadingUI.h"
 #import <math.h>
 
+static NSDictionary *RBUpgradeLegacyTypography(NSDictionary *options) {
+    if(![options isKindOfClass:[NSDictionary class]]||[options[@"typographyProfileVersion"] isEqual:@35])return options;
+    NSDictionary *legacy=@{@"fontFamily":@"Georgia",@"fontSize":@23,@"lineHeightMultiple":@1,@"horizontalMargin":@36,@"verticalMargin":@16};
+    for(NSString *key in legacy)if(![options[key] isEqual:legacy[key]])return options;
+    NSMutableDictionary *updated=[options mutableCopy];NSDictionary *defaults=RBValidatedReadingOptions(nil);
+    for(NSString *key in legacy)updated[key]=defaults[key];
+    return updated;
+}
+
 @implementation RBBookAppearanceStore {
     NSUserDefaults *_defaults;
     NSDictionary *_defaultOptions;
 }
 - (instancetype)initWithDefaults:(NSUserDefaults *)defaults fallback:(NSDictionary *)fallback {
-    if((self=[super init])){_defaults=defaults;_defaultOptions=RBValidatedReadingOptions(fallback);}
+    if((self=[super init])){_defaults=defaults;_defaultOptions=RBValidatedReadingOptions(RBUpgradeLegacyTypography(fallback));}
     return self;
 }
 - (NSDictionary *)defaultOptions {return _defaultOptions;}
@@ -28,18 +37,18 @@
             NSString *identity=[old substringFromIndex:prefix.length];
             NSString *stable=RBStableBookKey(identity);
             if(![stable isEqual:book]||[identity isEqual:stable]||![all[old] isKindOfClass:[NSDictionary class]])continue;
-            NSDictionary *options=RBValidatedReadingOptions(all[old]);
+            NSDictionary *options=RBValidatedReadingOptions(RBUpgradeLegacyTypography(all[old]));
             if(candidate&&![candidate isEqual:options]){conflict=YES;break;}
             candidate=options;
         }
-        if(candidate&&!conflict){stored=candidate;[_defaults setObject:candidate forKey:key];}
+        if(candidate&&!conflict){[self saveOptions:candidate forBook:book];stored=[_defaults objectForKey:key];}
     }
     if(![stored isKindOfClass:[NSDictionary class]])return _defaultOptions;
-    NSMutableDictionary *merged=[_defaultOptions mutableCopy];[merged addEntriesFromDictionary:stored];
+    NSMutableDictionary *merged=[_defaultOptions mutableCopy];[merged addEntriesFromDictionary:RBUpgradeLegacyTypography(stored)];
     return RBValidatedReadingOptions(merged);
 }
 - (void)saveOptions:(NSDictionary *)options forBook:(NSString *)book {
-    NSString *key=[self keyForBook:book];if(key)[_defaults setObject:RBValidatedReadingOptions(options) forKey:key];
+    NSString *key=[self keyForBook:book];if(key){NSMutableDictionary *stored=[RBValidatedReadingOptions(options) mutableCopy];stored[@"typographyProfileVersion"]=@35;[_defaults setObject:stored forKey:key];}
 }
 @end
 

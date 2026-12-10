@@ -4,11 +4,11 @@
 
 The `ios8-modernization` branch contains **Minstrel Text**, a native Objective-C/Core Text reader for iPad mini 1 (ARMv7, iOS 8.4.1).
 
-**[Minstrel Text 0.34, build 34](tools/ios8/full-native/MILESTONE-0.34.md) is installed.** Inset controls, quieter states, smaller slider thumb and softer narration overlay address the night-mode visual feedback. Fresh reader 119/119, control 38/38, appearance 31/31, all four focused EPUB playback gates, 14 host suites and 159-object reproducibility passed; a physical night preview was inspected. The 0.33 database was preserved across installation and two paused launches; the isolated test app was removed. See [0.34 evidence](tools/ios8/full-native/tests/evidence/0.34-device-results.json).
+**[Minstrel Text 0.35, build 35](tools/ios8/full-native/MILESTONE-0.35.md) is installed.** Bundled Libron v0.33 is the default reading font at 22 pt, 1.1x spacing, 56 pt side and 20 pt vertical margins. Customized book profiles remain intact. Fresh appearance 38/38, reader 119/119, focused playback on both backends, 14 host suites and 159-object reproducibility passed. The ordinary 0.34 database was preserved through upgrade and two paused launches; the isolated app was removed. See [0.35 evidence](tools/ios8/full-native/tests/evidence/0.35-device-results.json).
 
-The [0.33 milestone](tools/ios8/full-native/MILESTONE-0.33.md) added bounded forward/reverse section continuation, mirrored thumb controls and an idle-collapsing dock. Its acceptance results are historical; see 0.34 for current device evidence.
+The [0.33 milestone](tools/ios8/full-native/MILESTONE-0.33.md) added bounded forward/reverse section continuation, mirrored thumb controls and an idle-collapsing dock. Its acceptance results are historical; see 0.35 for current device evidence.
 
-The [0.32 milestone](tools/ios8/full-native/MILESTONE-0.32.md) introduced per-book continuous reading and accessible full-screen controls. Its acceptance results are historical; see 0.34 for current device evidence.
+The [0.32 milestone](tools/ios8/full-native/MILESTONE-0.32.md) introduced per-book continuous reading and accessible full-screen controls. Its acceptance results are historical; see 0.35 for current device evidence.
 
 The [0.30 milestone](tools/ios8/full-native/MILESTONE-0.30.md) records the preceding page-edge and control polish; its separate appearance/catalog and EPUB playback matrices are historical, not fresh 0.32 results.
 

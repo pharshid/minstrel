@@ -63,12 +63,7 @@
     // focused view. On iOS 8, Dynamic Type requires observing its notification.
     CGFloat preferred=[UIFont preferredFontForTextStyle:UIFontTextStyleBody].pointSize;
     CGFloat pointSize=MAX(26,[self.readingOptions[@"fontSize"] doubleValue])+MAX(0,preferred-17);
-    UIFont *font=[UIFont fontWithName:self.readingOptions[@"fontFamily"] size:pointSize]?:[UIFont systemFontOfSize:pointSize];
-    if(UIAccessibilityIsBoldTextEnabled()){
-        UIFontDescriptor *descriptor=[font.fontDescriptor fontDescriptorWithSymbolicTraits:(font.fontDescriptor.symbolicTraits|UIFontDescriptorTraitBold)];
-        if(descriptor)font=[UIFont fontWithDescriptor:descriptor size:pointSize];
-    }
-    return font;
+    return RBReadingFont(self.readingOptions[@"fontFamily"],pointSize,UIAccessibilityIsBoldTextEnabled()?UIFontDescriptorTraitBold:0);
 }
 - (void)updateAppearance {
     self.backgroundColor=RBReadingBackground(self.readingOptions);

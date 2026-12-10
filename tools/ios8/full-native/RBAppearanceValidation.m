@@ -96,6 +96,22 @@ static UIView *RBFindControl(UIView *root,Class cls,NSString *label){
     RBBookAppearanceStore *store=[r valueForKey:@"appearanceStore"];
     switch(self.step){
     case 0:{
+        NSDictionary *defaultTypography=RBValidatedReadingOptions(nil);
+        if(![self check:[defaultTypography[@"fontFamily"] isEqual:@"Libron"]&&[defaultTypography[@"fontSize"] doubleValue]==22&&RBNear([defaultTypography[@"lineHeightMultiple"] doubleValue],1.1)&&[defaultTypography[@"horizontalMargin"] doubleValue]==56&&[defaultTypography[@"verticalMargin"] doubleValue]==20 name:@"libronDefaultDeviceProfile"])return;
+        NSArray *faces=@[@"Libron-Regular",@"Libron-Bold",@"Libron-Italic",@"Libron-BoldItalic"];
+        NSArray *traits=@[@0,@(UIFontDescriptorTraitBold),@(UIFontDescriptorTraitItalic),@(UIFontDescriptorTraitBold|UIFontDescriptorTraitItalic)];
+        BOOL allFaces=YES;for(NSUInteger i=0;i<faces.count;i++){UIFont *font=RBReadingFont(@"Libron",22,[traits[i] unsignedIntegerValue]);allFaces=allFaces&&[font.fontName isEqual:faces[i]]&&RBNear(font.pointSize,22);}
+        if(![self check:allFaces name:@"libronFourRegisteredFaces"])return;
+        NSAttributedString *sample=[text attributedString];__block BOOL regular=NO,italic=NO,bold=NO;
+        [sample enumerateAttribute:NSFontAttributeName inRange:NSMakeRange(0,sample.length) options:0 usingBlock:^(UIFont *font,NSRange range,BOOL *stop){if(![font isKindOfClass:[UIFont class]])return;regular|=[font.fontName isEqual:@"Libron-Regular"];italic|=[font.fontName isEqual:@"Libron-Italic"];bold|=[font.fontName isEqual:@"Libron-Bold"];}];
+        if(![self check:regular&&italic&&bold name:@"libronRenderedTextUsesRealFaces"])return;
+        NSDictionary *legacy=@{@"fontFamily":@"Georgia",@"fontSize":@23,@"lineHeightMultiple":@1,@"horizontalMargin":@36,@"verticalMargin":@16,@"theme":@"night"};
+        RBBookAppearanceStore *upgrade=[[RBBookAppearanceStore alloc] initWithDefaults:nil fallback:legacy];
+        if(![self check:[upgrade.defaultOptions[@"fontFamily"] isEqual:@"Libron"]&&[upgrade.defaultOptions[@"theme"] isEqual:@"night"]&&[upgrade.defaultOptions[@"fontSize"] doubleValue]==22 name:@"legacyDefaultTypographyMigratesPreservingTheme"])return;
+        NSMutableDictionary *custom=[legacy mutableCopy];custom[@"fontSize"]=@25;
+        RBBookAppearanceStore *preserve=[[RBBookAppearanceStore alloc] initWithDefaults:nil fallback:custom];
+        if(![self check:[preserve.defaultOptions[@"fontFamily"] isEqual:@"Georgia"]&&[preserve.defaultOptions[@"fontSize"] doubleValue]==25 name:@"customTypographyPreserved"])return;
+        self.report[@"libronProfile"]=defaultTypography;self.report[@"registeredFaces"]=faces;
         self.defaults=options;self.bookAPath=[[r valueForKey:@"publication"] valueForKey:@"bookPath"];
         self.bookAKey=[r valueForKey:@"readingKey"];
         self.bookBPath=[RBLocalLibrary legacyBookPath];
@@ -168,6 +184,12 @@ static UIView *RBFindControl(UIView *root,Class cls,NSString *label){
         UITableViewCell *lock=[settings tableView:table cellForRowAtIndexPath:[NSIndexPath indexPathForRow:2 inSection:2]];
         UITableViewCell *full=[settings tableView:table cellForRowAtIndexPath:[NSIndexPath indexPathForRow:3 inSection:2]];
         if(![self check:RBFindControl(margin.accessoryView,[UIButton class],@"Decrease side margins")&&RBFindControl(brightness.accessoryView,[UISlider class],@"Book brightness")&&RBFindControl(lock.accessoryView,[UISwitch class],@"Lock current orientation")&&RBFindControl(full.accessoryView,[UISwitch class],@"Full screen") name:@"nativeDisplayControlsAvailable"])return;
+        UITableViewCell *family=[settings tableView:table cellForRowAtIndexPath:[NSIndexPath indexPathForRow:0 inSection:0]];
+        UISegmentedControl *selector=(UISegmentedControl *)family.accessoryView;
+        if(![self check:[selector isKindOfClass:[UISegmentedControl class]]&&selector.numberOfSegments==4&&[[selector titleForSegmentAtIndex:0] isEqual:@"Libron"]&&selector.bounds.size.height>=44&&selector.bounds.size.width/4>=44 name:@"libronTypefacePickerFourChoices"])return;
+        selector.selectedSegmentIndex=0;[selector sendActionsForControlEvents:UIControlEventValueChanged];
+        UITableViewCell *preview=[settings tableView:table cellForRowAtIndexPath:[NSIndexPath indexPathForRow:0 inSection:3]];
+        if(![self check:[[[settings valueForKey:@"options"] objectForKey:@"fontFamily"] isEqual:@"Libron"]&&[preview.textLabel.font.fontName isEqual:@"Libron-Regular"] name:@"libronPickerAppliesRealPreview"])return;
         // Edit the modal draft; cancellation must not commit.
         UIButton *step=RBFindControl(margin.accessoryView,[UIButton class],@"Decrease side margins");
         if(![self check:step.bounds.size.width>=44&&step.bounds.size.height>=44 name:@"readingAppearance44PointAdjusters"])return;
