@@ -1,0 +1,86 @@
+{
+  "release": {
+    "version": "0.31",
+    "build": 31,
+    "baseCommit": "861e6d78a50a24b323f945dc458878079e8e4618",
+    "scope": "Candidate UI refinement; paragraph widow/orphan prevention, structured table detail and manual-launch device acceptance pending"
+  },
+  "build": {
+    "nativeSourceCount": 159,
+    "hostRegression": {
+      "ok": true,
+      "nativeCSuites": 12,
+      "offlineOPDSPythonTests": 2,
+      "totalSuites": 14
+    },
+    "reproducibility": {
+      "ok": true,
+      "objectsCompared": 159,
+      "signedAndUnsignedOrdinaryIPAsMatched": true
+    },
+    "artifacts": {
+      "reader-signed": {
+        "bytes": 1310546,
+        "sha256": "0e3bf81b1c301068eaffe567e66e849aa5bcc03025ab941891703c63a4f3886e",
+        "executableSha256": "bc7ca62cf873f9f266f7cc31d19907797e408a11da98f56ff3de987beec2bd63",
+        "bundle": "local.dev.minstreltext"
+      },
+      "validation-signed": {
+        "bytes": 1310560,
+        "sha256": "6ed76f0f5ce3742b9474066aa21c7ec7f8e7650a4281eb55157541dbce60cdac",
+        "executableSha256": "bc7ca62cf873f9f266f7cc31d19907797e408a11da98f56ff3de987beec2bd63",
+        "bundle": "local.dev.minstreltext.validation"
+      }
+    }
+  },
+  "paragraphPagination": {
+    "implemented": true,
+    "policy": "When a page splits a paragraph, require at least two rendered lines on each side. If no whole-line, ink-safe and widow/orphan-safe boundary fits, fall back to continuous scrolling.",
+    "deviceValidation": "pending manual Minstrel Checks launch"
+  },
+  "tableDetail": {
+    "implemented": true,
+    "layout": "One-column cards on compact widths; two-column cards on wider widths. Each value is paired with its column heading and wraps to measured height.",
+    "accessibility": "Each source row exposes its labeled column values as one VoiceOver row element.",
+    "inlineRendering": "Inline XHTML table fallback remains simplified; the richer structured presentation is the dedicated table detail view.",
+    "deviceValidation": "pending manual Minstrel Checks launch"
+  },
+  "manualValidation": {
+    "bundle": "local.dev.minstreltext.validation",
+    "version": "0.31",
+    "installed": true,
+    "launch": "A normal SpringBoard launch with no arguments starts the reader UI acceptance suite.",
+    "fixturesPushed": 29,
+    "report": "Documents/native-reader-ui-result.plist",
+    "dvtLaunchService": "unavailable; user tap required"
+  },
+  "ordinaryDeployment": {
+    "attempted": false,
+    "installedVersion": "0.29",
+    "installedBuild": 29,
+    "databaseIntegrity": "ok",
+    "databaseBytes": 40960,
+    "tableCounts": {
+      "reading_position": 3,
+      "bookmark": 0,
+      "annotation": 0,
+      "sqlite_sequence": 0
+    },
+    "readingPositionRows": 3,
+    "preserved": true
+  },
+  "acceptance": {
+    "readerUI": "pending",
+    "widowOrphanGeometry": "pending",
+    "tableCardLayout": "pending",
+    "physicalTouch": "pending",
+    "VoiceOverSpeech": "pending"
+  },
+  "limits": [
+    "The 0.31 reader UI/device checks have not yet run; the isolated validation bundle is installed and waits for a manual SpringBoard launch.",
+    "DVT capability handshake currently times out; USB pairing, AFC and installation proxy remain available.",
+    "Inline table rendering in the reading surface remains simplified; this change improves the dedicated native table detail view.",
+    "Complex EPUB CSS and the complete publication corpus remain outside the selected synthetic fixture.",
+    "Ordinary 0.29 remains installed; no user database migration or app replacement was attempted."
+  ]
+}

@@ -2,7 +2,7 @@
 
 ## Minstrel Text native iOS 8 development
 
-**[0.30 UI polish candidate](tools/ios8/full-native/MILESTONE-0.30.md)** passes the isolated device suite: single-inset margins, safe whole-line page cuts with blank top and bottom margins, inset side arrows, aligned and measured menu rows, and consistent control styling. Reader 101/101, playback controls 30/30, secondary UI 12/12, appearance 31/31, catalog 40/40 and four focused EPUB gates passed. First/middle page system screenshots were reviewed. Ordinary deployment and remaining clean previews are pending due to a DVT capability-handshake failure. The ordinary installed version remains 0.29.
+**[0.31 UI refinement candidate](tools/ios8/full-native/MILESTONE-0.31.md)** adds paragraph widow/orphan protection and a structured, labeled native table-detail view. It builds 159 native sources, passes all 14 host suites and reproduces all 159 objects and the signed/unsigned IPA. The 0.31 Minstrel Checks app and fixtures are installed on the iPad; its device UI suite now starts from a normal app-icon launch. The ordinary Minstrel Text app remains on 0.29 with all three saved reading positions intact; 0.31 awaits that final device run.
 
 The `ios8-modernization` branch contains **Minstrel Text**, a native Objective-C/Core Text reader for iPad mini 1 (ARMv7, iOS 8.4.1). **[Development version 0.29, build 29](tools/ios8/full-native/MILESTONE-0.29.md) is installed in the ordinary app.**
 

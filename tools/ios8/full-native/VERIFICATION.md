@@ -90,3 +90,7 @@ Require zero queued file commands during cold open and paused seek; explicit Pla
 ## 0.30 reader visual polish candidate
 
 Verify complete page-map line/text coverage, each page's glyph ink within its clip band, and no neighboring line ink inside that band. Check actual top/bottom masks, single-inset text width, selection scope and preserved positions on first, middle and last pages at default and enlarged typography. Retain real system screenshots, not only drawViewHierarchy captures, which omit tiled glyphs on iOS 8. Validate wrapped menu titles/details and accessory separation at compact and tablet widths. Recheck reader, appearance, catalog and focused EPUB P0/listening gates on both backends. See [MILESTONE-0.30.md](MILESTONE-0.30.md) for passed gates and the pending ordinary upgrade.
+
+## 0.31 paragraph pagination and table detail
+
+Build the isolated validation bundle with build.py --validation-bundle and push the generated reader fixture to Documents. If the iOS 8 DVT launch service is unavailable, launch **Minstrel Checks** normally from SpringBoard; a validation-bundle launch without arguments starts the reader UI acceptance suite. Poll native-reader-ui-progress.plist and native-reader-ui-result.plist through House Arrest. Require all top-level and nested reader assertions, including the widow/orphan-safe page-boundary details and the dedicated table-card layout/accessibility check. The ordinary Minstrel Text bundle does not auto-run tests. Do not upgrade it until the final report passes.

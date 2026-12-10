@@ -6,6 +6,7 @@
 #import "RBReadingPositionCoordinator.h"
 #import "RBReadingStore.h"
 #import "RBAnnotationUI.h"
+#import "RBReadingUI.h"
 #import "RBAnnotationPresentation.h"
 #import "RBOPDSCatalog.h"
 #import "RBStorytellerPosition.h"
@@ -92,6 +93,12 @@ static BOOL RBVisibleGlyphPoint(RBAccessibleTextView *view,NSUInteger index,CGPo
         return CGRectContainsPoint(view.bounds,*point);
     }return NO;
 }
+static NSRange RBReaderParagraphRange(NSString *text,NSRange range) {
+    if(!text.length)return NSMakeRange(NSNotFound,0);
+    NSUInteger location=MIN(range.location,text.length-1),start=0,end=0,contentsEnd=0;
+    [text getParagraphStart:&start end:&end contentsEnd:&contentsEnd forRange:NSMakeRange(location,1)];
+    return NSMakeRange(start,end-start);
+}
 static const char RBValidationKey;
 static BOOL ImageColorMatches(UIImage *image,CGFloat x,CGFloat y,int red,int green,int blue) {
     unsigned char pixel[4]={0,0,0,0};
@@ -113,6 +120,10 @@ static void CollectLabels(UIView *root,NSMutableArray *strings) {
     if([root isKindOfClass:[UILabel class]]&&[(UILabel *)root text])[strings addObject:[(UILabel *)root text]];
     if([root isKindOfClass:[UITextView class]]&&[(UITextView *)root text])[strings addObject:[(UITextView *)root text]];
     for(UIView *child in root.subviews)CollectLabels(child,strings);
+}
+static void CollectLabelViews(UIView *root,NSMutableArray *labels) {
+    if([root isKindOfClass:[UILabel class]])[labels addObject:root];
+    for(UIView *child in root.subviews)CollectLabelViews(child,labels);
 }
 @interface RBStorytellerSession (RBReaderSyncUIFixture)
 - (instancetype)initWithOrigin:(NSURL *)origin token:(NSString *)token identity:(NSDictionary *)identity;
@@ -262,7 +273,8 @@ static BOOL RBSelectStorytellerContentsEntry(UIViewController *reader) {
     BOOL ok=map&&pages.count>0&&!reader.scrollEnabled&&!map.oversizedLine&&!map.unsafeBoundary&&UIEdgeInsetsEqualToEdgeInsets(content.edgeInsets,UIEdgeInsetsZero);
     CGFloat expectedWidth=reader.bounds.size.width-reader.contentInset.left-reader.contentInset.right;
     ok=ok&&fabs(content.frame.size.width-expectedWidth)<.51;
-    NSMutableArray *samples=[NSMutableArray array];NSUInteger lineCount=0,textEnd=0;
+    NSMutableArray *samples=[NSMutableArray array],*widowOrphanBreaks=[NSMutableArray array];NSUInteger lineCount=0,textEnd=0;
+    NSString *rendered=content.attributedString.string;BOOL widowOrphanSafe=YES;
     for(NSUInteger i=0;i<pages.count;i++){
         NSDictionary *page=pages[i];NSUInteger first=[page[@"firstLine"] unsignedIntegerValue],count=[page[@"lineCount"] unsignedIntegerValue];
         CGFloat clipTop=[page[@"clipTop"] doubleValue],clipBottom=[page[@"clipBottom"] doubleValue];
@@ -273,6 +285,22 @@ static BOOL RBSelectStorytellerContentsEntry(UIViewController *reader) {
         if(first)fits=fits&&CGRectGetMaxY(RBPageLineInkBounds(lines[first-1]))<=clipTop+.01;
         if(first+count<lines.count)fits=fits&&CGRectGetMinY(RBPageLineInkBounds(lines[first+count]))>=clipBottom-.01;
         ok=ok&&fits;
+        if(i+1<pages.count){
+            NSUInteger boundary=first+count;
+            if(boundary<lines.count){
+                NSRange before=RBReaderParagraphRange(rendered,((DTCoreTextLayoutLine *)lines[boundary-1]).stringRange);
+                NSRange after=RBReaderParagraphRange(rendered,((DTCoreTextLayoutLine *)lines[boundary]).stringRange);
+                if(before.location!=NSNotFound&&NSEqualRanges(before,after)){
+                    NSUInteger paragraphFirst=boundary-1,paragraphEnd=boundary+1;
+                    while(paragraphFirst>first&&NSEqualRanges(before,RBReaderParagraphRange(rendered,((DTCoreTextLayoutLine *)lines[paragraphFirst-1]).stringRange)))paragraphFirst--;
+                    while(paragraphEnd<lines.count&&NSEqualRanges(before,RBReaderParagraphRange(rendered,((DTCoreTextLayoutLine *)lines[paragraphEnd]).stringRange)))paragraphEnd++;
+                    NSUInteger nextPageEnd=[pages[i+1][@"firstLine"] unsignedIntegerValue]+[pages[i+1][@"lineCount"] unsignedIntegerValue];
+                    NSUInteger onPrevious=boundary-paragraphFirst,onNext=MIN(paragraphEnd,nextPageEnd)-boundary;
+                    BOOL safe=onPrevious>=2&&onNext>=2;widowOrphanSafe=widowOrphanSafe&&safe;
+                    [widowOrphanBreaks addObject:@{@"line":@(boundary),@"previousParagraphLines":@(onPrevious),@"nextParagraphLines":@(onNext),@"safe":@(safe)}];
+                }
+            }
+        }
         lineCount+=count;textEnd=[page[@"end"] unsignedIntegerValue];
         if(i==0||i==pages.count/2||i+1==pages.count){
             [r showPage:i persist:NO];[reader layoutIfNeeded];
@@ -289,11 +317,11 @@ static BOOL RBSelectStorytellerContentsEntry(UIViewController *reader) {
             ok=ok&&visible;[samples addObject:@{@"page":@(i+1),@"firstLine":@(first),@"lineCount":@(count),@"inkTop":@(inkTop),@"inkBottom":@(inkBottom),@"clipTop":@(visibleTop),@"clipBottom":@(visibleBottom),@"topMargin":@(top.frame.size.height),@"bottomMargin":@(bottom.frame.size.height),@"visible":@(visible),@"fits":@(fits)}];
         }
     }
-    ok=ok&&lineCount==lines.count&&textEnd==content.attributedString.length;
+    ok=ok&&lineCount==lines.count&&textEnd==content.attributedString.length&&widowOrphanSafe;
     [r showPage:priorPage persist:NO];
     [r setValue:@YES forKey:@"preservesReflowAnchor"];[r setValue:@(anchor) forKey:@"reflowAnchor"];
     ok=ok&&[positions.snapshot isEqual:snapshot];
-    self.report[[name stringByAppendingString:@"Details"]]=@{@"pageCount":@(pages.count),@"lineCount":@(lineCount),@"textWidth":@(content.frame.size.width),@"expectedTextWidth":@(expectedWidth),@"samples":samples,@"unsafeBoundary":@(map.unsafeBoundary),@"oversizedLine":@(map.oversizedLine)};
+    self.report[[name stringByAppendingString:@"Details"]]=@{@"pageCount":@(pages.count),@"lineCount":@(lineCount),@"textWidth":@(content.frame.size.width),@"expectedTextWidth":@(expectedWidth),@"samples":samples,@"widowOrphanSafe":@(widowOrphanSafe),@"widowOrphanBreaks":widowOrphanBreaks,@"unsafeBoundary":@(map.unsafeBoundary),@"oversizedLine":@(map.oversizedLine)};
     return [self check:ok name:name];
 }
 - (BOOL)capture:(NSString *)name {
@@ -542,9 +570,41 @@ static BOOL RBSelectStorytellerContentsEntry(UIViewController *reader) {
         [r showReaderTable:self.chapter[@"tables"][0]];[self advance];break;
     case 8:{
         if(!r.presentedViewController)return;
-        NSMutableArray *labels=[NSMutableArray array];CollectLabels([self modalView],labels);
+        UIView *modal=[self modalView];NSMutableArray *labels=[NSMutableArray array];CollectLabels(modal,labels);
         NSString *text=[labels componentsJoinedByString:@" "];
         if(![self check:[text rangeOfString:@"Shorter"].location!=NSNotFound&&[text rangeOfString:@"Spacing"].location!=NSNotFound name:@"nativeTableContent"])return;
+        UINavigationController *nav=[r.presentedViewController isKindOfClass:[UINavigationController class]]?(UINavigationController *)r.presentedViewController:nil;
+        RBReaderTableController *tableController=[nav.topViewController isKindOfClass:[RBReaderTableController class]]?(RBReaderTableController *)nav.topViewController:nil;
+        UITableView *table=FindView(modal,[UITableView class]);[table layoutIfNeeded];
+        Class cardClass=NSClassFromString(@"RBTableFieldCard");BOOL cards=tableController&&table&&[table numberOfRowsInSection:0]==2&&cardClass!=Nil;
+        NSMutableArray *rowDetails=[NSMutableArray array];
+        for(NSUInteger rowIndex=0;rowIndex<2&&cards;rowIndex++){
+            NSIndexPath *index=[NSIndexPath indexPathForRow:(NSInteger)rowIndex inSection:0];
+            CGFloat height=[tableController tableView:table heightForRowAtIndexPath:index];
+            UITableViewCell *cell=[tableController tableView:table cellForRowAtIndexPath:index];
+            cell.frame=CGRectMake(20,0,MAX(1,table.bounds.size.width-40),height);
+            [cell setNeedsLayout];[cell layoutIfNeeded];
+            NSMutableArray *fieldCards=[NSMutableArray array];
+            for(UIView *view in cell.contentView.subviews)if([view isKindOfClass:cardClass])[fieldCards addObject:view];
+            BOOL row=fieldCards.count==3&&cell.accessibilityLabel.length>0&&cell.bounds.size.height>=100;
+            for(NSUInteger i=0;i<fieldCards.count;i++){
+                UIView *card=fieldCards[i];
+                row=row&&CGRectContainsRect(cell.contentView.bounds,card.frame)&&card.frame.size.width>=80&&card.frame.size.height>=44;
+                for(NSUInteger j=i+1;j<fieldCards.count;j++)row=row&&!CGRectIntersectsRect(card.frame,[fieldCards[j] frame]);
+                NSMutableArray *cardLabels=[NSMutableArray array];CollectLabelViews(card,cardLabels);
+                for(UILabel *label in cardLabels){
+                    CGSize measured=[label sizeThatFits:CGSizeMake(label.bounds.size.width,CGFLOAT_MAX)];
+                    row=row&&label.bounds.size.width>0&&measured.height<=label.bounds.size.height+1;
+                }
+            }
+            NSString *expected=rowIndex==0?@"Setting: Line length":@"Setting: Spacing";
+            NSString *expectedValue=rowIndex==0?@"Large text: Shorter":@"Large text: Adjustable";
+            row=row&&[cell.accessibilityLabel rangeOfString:expected].location!=NSNotFound&&
+                [cell.accessibilityLabel rangeOfString:expectedValue].location!=NSNotFound;
+            cards=cards&&row;[rowDetails addObject:@{@"label":cell.accessibilityLabel?:@"",@"cardCount":@(fieldCards.count),@"height":@(cell.bounds.size.height),@"fits":@(row)}];
+        }
+        self.report[@"nativeTableCardRows"]=rowDetails;
+        if(![self check:cards name:@"nativeTableCardsWrapAndExposeAccessibleColumnValues"])return;
         if([self capture:@"table"])return;[self dismiss];break;
     }
     case 9:

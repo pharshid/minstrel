@@ -273,7 +273,12 @@ static double RBListeningUptime(void){return [NSProcessInfo processInfo].systemU
     self.catalogTesting=[args containsObject:@"--verify-native-catalog"];
     self.catalogObservation=[args containsObject:@"--observe-native-library"];
     self.catalogObservationRunID=[NSUUID UUID].UUIDString;
-    self.readerUITesting=[args containsObject:@"--verify-native-reader-ui"];
+    // The isolated Minstrel Checks app can run its reader suite from a normal
+    // SpringBoard launch when the host DVT service is unavailable. Explicit
+    // command-line test modes continue to take precedence.
+    BOOL validationBundle=[[NSBundle mainBundle].bundleIdentifier isEqual:@"local.dev.minstreltext.validation"];
+    BOOL manualValidationLaunch=validationBundle&&args.count<=1;
+    self.readerUITesting=[args containsObject:@"--verify-native-reader-ui"]||manualValidationLaunch;
     self.storytellerLiveReaderTesting=[[NSBundle mainBundle].bundleIdentifier isEqual:@"local.dev.minstreltext.validation"]&&[args containsObject:@"--verify-storyteller-reader-live"];
     self.comicTesting=[args containsObject:@"--verify-native-comics"];
     self.abzTesting=[args containsObject:@"--verify-native-abz"];
@@ -1371,7 +1376,7 @@ static NSString *RBBookmarkExcerpt(NSString *text, NSUInteger anchor) {
 - (void)showReaderTable:(NSDictionary *)table {
     if(self.busy)return;
     [self beginManualReading];[self savePosition];
-    [self presentReaderController:[[RBReaderTextController alloc] initWithTitle:table[@"title"]?:@"Table" text:RBReadableTable(table) anchor:0 options:self.typographyOptions]];
+    [self presentReaderController:[[RBReaderTableController alloc] initWithTable:table options:self.typographyOptions]];
 }
 - (void)openReaderLink:(NSDictionary *)item {
     if(self.busy||!item)return;
@@ -1608,7 +1613,7 @@ static NSString *RBBookmarkExcerpt(NSString *text, NSUInteger anchor) {
     [self.reader layoutIfNeeded];[self.reader.attributedTextContentView layoutIfNeeded];
     self.pageViewport=self.reader.bounds.size;
     CGFloat height=self.pageViewport.height-self.reader.contentInset.top-self.reader.contentInset.bottom;
-    self.pageMap=[[RBPageMap alloc] initWithLines:self.reader.attributedTextContentView.layoutFrame.lines usableHeight:height textLength:[self.chapter[@"text"] length]];
+    self.pageMap=[[RBPageMap alloc] initWithLines:self.reader.attributedTextContentView.layoutFrame.lines usableHeight:height text:[self.chapter[@"text"] string]];
     self.reader.scrollEnabled=!self.pageMap||self.pageMap.oversizedLine||self.pageMap.unsafeBoundary;
     self.pageMask.hidden=self.pageTopMask.hidden=YES;
     [self showPage:[self.pageMap pageForTextOffset:anchor] persist:NO];
@@ -2677,7 +2682,7 @@ static NSString *RBBookmarkExcerpt(NSString *text, NSUInteger anchor) {
         [self showPage:pages.count-1 persist:NO];
         BOOL lastVisible=fabs(self.reader.contentOffset.y-([pages.lastObject[@"top"] doubleValue]+self.reader.attributedTextContentView.frame.origin.y-self.reader.contentInset.top))<1;
         NSUInteger anchor=[pages[2][@"start"] unsignedIntegerValue];
-        RBPageMap *shorter=[[RBPageMap alloc] initWithLines:self.reader.attributedTextContentView.layoutFrame.lines usableHeight:self.reader.bounds.size.height/2 textLength:[self.chapter[@"text"] length]];
+        RBPageMap *shorter=[[RBPageMap alloc] initWithLines:self.reader.attributedTextContentView.layoutFrame.lines usableHeight:self.reader.bounds.size.height/2 text:[self.chapter[@"text"] string]];
         NSDictionary *shortPage=[shorter pageAtIndex:[shorter pageForTextOffset:anchor]];
         BOOL repagination=[shortPage[@"start"] unsignedIntegerValue]<=anchor&&[shortPage[@"end"] unsignedIntegerValue]>anchor&&shorter.pages.count>pages.count;
         report[@"lastPageVisible"]=@(lastVisible);report[@"repaginationAnchor"]=@(repagination);

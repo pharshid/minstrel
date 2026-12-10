@@ -52,6 +52,10 @@ NSUInteger RBNarrationCueAtTextIndex(NSUInteger index,NSArray *cues,NSDictionary
 - (instancetype)initWithTitle:(NSString *)title text:(NSString *)text anchor:(NSUInteger)anchor options:(NSDictionary *)options;
 @end
 
+@interface RBReaderTableController : UITableViewController
+- (instancetype)initWithTable:(NSDictionary *)table options:(NSDictionary *)options;
+@end
+
 @interface RBReaderImageController : UIViewController<UIScrollViewDelegate>
 - (instancetype)initWithImage:(UIImage *)image description:(NSString *)description options:(NSDictionary *)options;
 @end

@@ -13,6 +13,7 @@ CGRect RBPageLineInkBounds(DTCoreTextLayoutLine *line);
 // Keep those layouts scrollable instead of hiding any of their glyphs.
 @property(nonatomic,readonly) BOOL unsafeBoundary;
 - (instancetype)initWithLines:(NSArray *)lines usableHeight:(CGFloat)height textLength:(NSUInteger)length;
+- (instancetype)initWithLines:(NSArray *)lines usableHeight:(CGFloat)height text:(NSString *)text;
 - (NSUInteger)pageForTextOffset:(NSUInteger)offset;
 - (NSDictionary *)pageAtIndex:(NSUInteger)index;
 @end

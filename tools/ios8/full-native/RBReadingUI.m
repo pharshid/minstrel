@@ -471,6 +471,215 @@ NSUInteger RBNarrationCueAtTextIndex(NSUInteger index,NSArray *cues,NSDictionary
 - (void)done {[self dismissViewControllerAnimated:YES completion:nil];}
 @end
 
+static CGFloat RBTableLabelHeight(NSString *text,UIFont *font,CGFloat width) {
+    if(!text.length)return font.lineHeight;
+    CGRect rect=[text boundingRectWithSize:CGSizeMake(MAX(1,width),CGFLOAT_MAX)
+        options:NSStringDrawingUsesLineFragmentOrigin|NSStringDrawingUsesFontLeading
+        attributes:@{NSFontAttributeName:font} context:nil];
+    return MAX(font.lineHeight,ceil(rect.size.height));
+}
+static UIFont *RBTableValueFont(NSDictionary *options) {
+    NSString *family=options[@"fontFamily"];
+    CGFloat size=MIN(26,MAX(16,[options[@"fontSize"] doubleValue]));
+    return [UIFont fontWithName:family size:size]?:[UIFont systemFontOfSize:size];
+}
+static CGFloat RBTableFieldsHeight(NSArray *fields,CGFloat width,NSDictionary *options) {
+    if(!fields.count)return 64;
+    NSUInteger columns=width>=560?2:1,groups=(fields.count+columns-1)/columns;
+    CGFloat gap=10,cardGap=8,cardWidth=(width-gap*(columns-1))/columns;
+    UIFont *heading=[UIFont systemFontOfSize:12],*value=RBTableValueFont(options);
+    CGFloat total=10+16+8;
+    for(NSUInteger group=0;group<groups;group++){
+        CGFloat groupHeight=64;
+        for(NSUInteger column=0;column<columns;column++){
+            NSUInteger index=group*columns+column;if(index>=fields.count)continue;
+            NSDictionary *field=fields[index];CGFloat labelWidth=MAX(1,cardWidth-20);
+            CGFloat h=10+RBTableLabelHeight(field[@"heading"],heading,labelWidth)+4+
+                RBTableLabelHeight(field[@"value"],value,labelWidth)+10;
+            groupHeight=MAX(groupHeight,h);
+        }
+        total+=groupHeight;if(group+1<groups)total+=cardGap;
+    }
+    return ceil(total+10);
+}
+
+@interface RBTableFieldCard : UIView
+@property(nonatomic,strong) UILabel *headingLabel,*valueLabel;
+@property(nonatomic,strong) NSDictionary *options;
+- (void)configure:(NSDictionary *)field options:(NSDictionary *)options;
+@end
+@implementation RBTableFieldCard
+- (instancetype)initWithFrame:(CGRect)frame {
+    if((self=[super initWithFrame:frame])){
+        _headingLabel=[UILabel new];_headingLabel.numberOfLines=0;_headingLabel.lineBreakMode=NSLineBreakByWordWrapping;
+        _valueLabel=[UILabel new];_valueLabel.numberOfLines=0;_valueLabel.lineBreakMode=NSLineBreakByWordWrapping;
+        [self addSubview:_headingLabel];[self addSubview:_valueLabel];
+        self.layer.cornerRadius=9;self.layer.borderWidth=1/[UIScreen mainScreen].scale;
+    }return self;
+}
+- (void)configure:(NSDictionary *)field options:(NSDictionary *)options {
+    self.options=options;
+    self.headingLabel.text=field[@"heading"];self.valueLabel.text=field[@"value"];
+    self.headingLabel.font=[UIFont systemFontOfSize:12];
+    self.headingLabel.textColor=RBReaderSecondary(options);
+    self.valueLabel.font=RBTableValueFont(options);
+    self.valueLabel.textColor=RBReadingForeground(options);
+    self.backgroundColor=[RBReadingBackground(options) colorWithAlphaComponent:.82];
+    self.layer.borderColor=RBReaderSeparator(options).CGColor;
+    self.accessibilityElementsHidden=YES;
+    [self setNeedsLayout];
+}
+- (void)layoutSubviews {
+    [super layoutSubviews];
+    CGFloat width=MAX(1,self.bounds.size.width-20),y=9;
+    CGFloat heading=RBTableLabelHeight(self.headingLabel.text,self.headingLabel.font,width);
+    CGFloat value=RBTableLabelHeight(self.valueLabel.text,self.valueLabel.font,width);
+    self.headingLabel.frame=CGRectMake(10,y,width,heading);
+    self.valueLabel.frame=CGRectMake(10,y+heading+4,width,value);
+}
+@end
+
+@interface RBTableRowCell : UITableViewCell
+@property(nonatomic,strong) NSArray *fields;
+@property(nonatomic,strong) NSDictionary *options;
+@property(nonatomic,strong) UILabel *rowLabel;
+@property(nonatomic,strong) NSMutableArray *cards;
+@property(nonatomic) NSUInteger rowNumber;
+- (void)configureFields:(NSArray *)fields row:(NSUInteger)row options:(NSDictionary *)options;
++ (CGFloat)heightForFields:(NSArray *)fields width:(CGFloat)width options:(NSDictionary *)options;
+@end
+@implementation RBTableRowCell
+- (instancetype)initWithStyle:(UITableViewCellStyle)style reuseIdentifier:(NSString *)reuseIdentifier {
+    if((self=[super initWithStyle:style reuseIdentifier:reuseIdentifier])){
+        self.selectionStyle=UITableViewCellSelectionStyleNone;
+        self.rowLabel=[UILabel new];self.rowLabel.font=[UIFont boldSystemFontOfSize:11];
+        [self.contentView addSubview:self.rowLabel];self.cards=[NSMutableArray array];
+    }return self;
+}
++ (CGFloat)heightForFields:(NSArray *)fields width:(CGFloat)width options:(NSDictionary *)options {
+    return RBTableFieldsHeight(fields,width,options);
+}
+- (void)configureFields:(NSArray *)fields row:(NSUInteger)row options:(NSDictionary *)options {
+    self.fields=fields;self.rowNumber=row;self.options=options;
+    for(UIView *card in self.cards)[card removeFromSuperview];
+    [self.cards removeAllObjects];
+    for(NSDictionary *field in fields){
+        RBTableFieldCard *card=[[RBTableFieldCard alloc] initWithFrame:CGRectZero];
+        [card configure:field options:options];[self.contentView addSubview:card];[self.cards addObject:card];
+    }
+    self.backgroundColor=RBReadingBackground(options);self.contentView.backgroundColor=self.backgroundColor;
+    self.rowLabel.text=[NSString stringWithFormat:@"ROW %lu",(unsigned long)row];
+    self.rowLabel.textColor=RBReaderSecondary(options);
+    NSMutableArray *spoken=[NSMutableArray array];
+    for(NSDictionary *field in fields)[spoken addObject:[NSString stringWithFormat:@"%@: %@",field[@"heading"],field[@"value"]]];
+    self.isAccessibilityElement=YES;self.accessibilityLabel=[spoken componentsJoinedByString:@". "];
+    self.accessibilityValue=[NSString stringWithFormat:@"Row %lu",(unsigned long)row];
+    self.accessibilityTraits=UIAccessibilityTraitStaticText;
+    [self setNeedsLayout];
+}
+- (void)layoutSubviews {
+    [super layoutSubviews];
+    CGFloat width=MAX(1,self.contentView.bounds.size.width-24),gap=10,verticalGap=8;
+    NSUInteger columns=width>=560?2:1,groups=(self.cards.count+columns-1)/columns;
+    CGFloat cardWidth=(width-gap*(columns-1))/columns,y=10;
+    self.rowLabel.frame=CGRectMake(12,y,width,16);y+=24;
+    UIFont *heading=[UIFont systemFontOfSize:12],*value=RBTableValueFont(self.options);
+    for(NSUInteger group=0;group<groups;group++){
+        CGFloat groupHeight=64;
+        for(NSUInteger column=0;column<columns;column++){
+            NSUInteger index=group*columns+column;if(index>=self.cards.count)continue;
+            RBTableFieldCard *card=self.cards[index];NSDictionary *field=self.fields[index];
+            CGFloat labelWidth=MAX(1,cardWidth-20);
+            CGFloat h=10+RBTableLabelHeight(field[@"heading"],heading,labelWidth)+4+
+                RBTableLabelHeight(field[@"value"],value,labelWidth)+10;
+            groupHeight=MAX(groupHeight,h);
+        }
+        for(NSUInteger column=0;column<columns;column++){
+            NSUInteger index=group*columns+column;if(index>=self.cards.count)continue;
+            [(UIView *)self.cards[index] setFrame:CGRectMake(12+column*(cardWidth+gap),y,cardWidth,groupHeight)];
+        }
+        y+=groupHeight;if(group+1<groups)y+=verticalGap;
+    }
+}
+@end
+
+@interface RBReaderTableController ()
+@property(nonatomic,copy) NSDictionary *tableData,*options;
+@property(nonatomic,copy) NSArray *rows,*headers;
+@property(nonatomic,strong) UILabel *noticeLabel;
+@end
+@implementation RBReaderTableController
+- (instancetype)initWithTable:(NSDictionary *)table options:(NSDictionary *)options {
+    if((self=[super initWithStyle:UITableViewStyleGrouped])){
+        _tableData=[table copy]?:@{};_options=[RBValidatedReadingOptions(options) copy];
+        _headers=[table[@"headers"] isKindOfClass:[NSArray class]]?table[@"headers"]:@[];
+        _rows=[table[@"rows"] isKindOfClass:[NSArray class]]?table[@"rows"]:@[];
+        self.title=[table[@"title"] length]?table[@"title"]:@"Table";
+    }return self;
+}
+- (void)viewDidLoad {
+    [super viewDidLoad];
+    self.navigationItem.rightBarButtonItem=[[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemDone target:self action:@selector(done)];
+    self.view.backgroundColor=RBReadingBackground(self.options);self.tableView.backgroundColor=self.view.backgroundColor;
+    self.tableView.separatorStyle=UITableViewCellSeparatorStyleNone;self.tableView.rowHeight=UITableViewAutomaticDimension;
+    self.tableView.estimatedRowHeight=104;self.tableView.tintColor=RBReaderAccent(self.options);
+    NSMutableArray *notices=[NSMutableArray array];
+    if([self.tableData[@"complex"] boolValue])[notices addObject:@"Merged cells are repeated under each affected column."];
+    if([self.tableData[@"truncated"] boolValue])[notices addObject:@"This table exceeds the native detail limit; only the first portion is shown."];
+    if(notices.count){
+        UILabel *label=[UILabel new];label.numberOfLines=0;label.font=[UIFont preferredFontForTextStyle:UIFontTextStyleFootnote];
+        label.textColor=RBReaderSecondary(self.options);label.text=[notices componentsJoinedByString:@"\n"];
+        UIView *header=[[UIView alloc] initWithFrame:CGRectMake(0,0,self.tableView.bounds.size.width,60)];
+        self.noticeLabel=label;[header addSubview:label];
+        self.tableView.tableHeaderView=header;
+        [self layoutNoticeHeader];
+    }
+    if(!self.rows.count){
+        UILabel *empty=[UILabel new];empty.numberOfLines=0;empty.textAlignment=NSTextAlignmentCenter;
+        empty.font=[UIFont preferredFontForTextStyle:UIFontTextStyleBody];empty.textColor=RBReaderSecondary(self.options);
+        empty.text=@"This table contains no readable rows.";self.tableView.backgroundView=empty;
+    }
+}
+- (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {return self.rows.count;}
+- (NSArray *)fieldsForRow:(NSUInteger)index {
+    NSArray *values=[self.rows[index] isKindOfClass:[NSArray class]]?self.rows[index]:@[[self.rows[index] description]];
+    NSMutableArray *fields=[NSMutableArray arrayWithCapacity:values.count];
+    for(NSUInteger i=0;i<values.count;i++){
+        NSString *heading=i<self.headers.count?[self.headers[i] description]:[NSString stringWithFormat:@"Column %lu",(unsigned long)i+1];
+        NSString *value=[values[i] isKindOfClass:[NSString class]]?values[i]:[values[i] description];
+        [fields addObject:@{@"heading":heading.length?heading:[NSString stringWithFormat:@"Column %lu",(unsigned long)i+1],@"value":value?:@""}];
+    }return fields;
+}
+- (CGFloat)tableView:(UITableView *)tableView heightForRowAtIndexPath:(NSIndexPath *)indexPath {
+    return [RBTableRowCell heightForFields:[self fieldsForRow:(NSUInteger)indexPath.row]
+        width:MAX(120,tableView.bounds.size.width-64) options:self.options];
+}
+- (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath {
+    RBTableRowCell *cell=(RBTableRowCell *)[tableView dequeueReusableCellWithIdentifier:@"table-row"];
+    if(!cell)cell=[[RBTableRowCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:@"table-row"];
+    [cell configureFields:[self fieldsForRow:(NSUInteger)indexPath.row] row:(NSUInteger)indexPath.row+1 options:self.options];
+    return cell;
+}
+- (void)layoutNoticeHeader {
+    UIView *header=self.tableView.tableHeaderView;UILabel *label=self.noticeLabel;
+    if(!header||!label)return;
+    CGFloat width=MAX(1,self.tableView.bounds.size.width),textWidth=MAX(1,width-40);
+    CGSize measured=[label sizeThatFits:CGSizeMake(textWidth,CGFLOAT_MAX)];
+    CGFloat height=MAX(48,ceil(measured.height)+24);
+    BOOL changed=fabs(header.frame.size.width-width)>.5||fabs(header.frame.size.height-height)>.5;
+    if(changed){
+        header.frame=CGRectMake(0,0,width,height);
+        label.frame=CGRectMake(20,12,textWidth,ceil(measured.height));
+        self.tableView.tableHeaderView=header;
+    }
+}
+- (void)viewDidLayoutSubviews {
+    [super viewDidLayoutSubviews];
+    [self layoutNoticeHeader];
+}
+- (void)done {[self dismissViewControllerAnimated:YES completion:nil];}
+@end
+
 @interface RBReaderImageController ()
 @property(nonatomic,strong) UIImage *image;
 @property(nonatomic,copy) NSString *imageDescription;

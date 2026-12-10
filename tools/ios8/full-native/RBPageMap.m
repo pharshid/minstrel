@@ -4,6 +4,14 @@
 
 static CGFloat RBPageFloor(CGFloat y){CGFloat scale=MAX(1,[UIScreen mainScreen].scale);return floor(y*scale)/scale;}
 static CGFloat RBPageCeil(CGFloat y){CGFloat scale=MAX(1,[UIScreen mainScreen].scale);return ceil(y*scale)/scale;}
+
+static NSString *RBPageParagraphKey(NSString *text,NSRange range) {
+    if(!text.length)return nil;
+    NSUInteger location=MIN(range.location,text.length-1),start=0,end=0,contentsEnd=0;
+    [text getParagraphStart:&start end:&end contentsEnd:&contentsEnd forRange:NSMakeRange(location,1)];
+    return [NSString stringWithFormat:@"%lu:%lu",(unsigned long)start,(unsigned long)end];
+}
+
 CGRect RBPageLineInkBounds(DTCoreTextLayoutLine *line) {
     CGRect frame=line.frame;CGFloat top=CGRectGetMinY(frame),bottom=CGRectGetMaxY(frame);
     // Core Text's image bounds are relative to its y-up baseline. Convert
@@ -20,8 +28,15 @@ CGRect RBPageLineInkBounds(DTCoreTextLayoutLine *line) {
 
 @implementation RBPageMap
 - (instancetype)initWithLines:(NSArray *)lines usableHeight:(CGFloat)height textLength:(NSUInteger)length {
+    return [self initWithLines:lines usableHeight:height text:nil textLength:length];
+}
+- (instancetype)initWithLines:(NSArray *)lines usableHeight:(CGFloat)height text:(NSString *)text {
+    if(![text isKindOfClass:[NSString class]])return nil;
+    return [self initWithLines:lines usableHeight:height text:text textLength:text.length];
+}
+- (instancetype)initWithLines:(NSArray *)lines usableHeight:(CGFloat)height text:(NSString *)text textLength:(NSUInteger)length {
     if(!(self=[super init]))return nil;
-    if(!lines.count||!isfinite(height)||height<=1)return nil;
+    if(!lines.count||!isfinite(height)||height<=1||(text&&text.length!=length))return nil;
     NSUInteger count=lines.count,previousEnd=0;
     NSMutableArray *geometry=[NSMutableArray arrayWithCapacity:count];
     CGFloat previousInkBottom=-CGFLOAT_MAX;
@@ -33,8 +48,20 @@ CGRect RBPageLineInkBounds(DTCoreTextLayoutLine *line) {
         CGFloat bottom=RBPageCeil(MAX(CGRectGetMaxY(rect),CGRectGetMaxY(ink)));
         if(bottom-top>height)_oversizedLine=YES;
         previousInkBottom=MAX(previousInkBottom,CGRectGetMaxY(ink));
-        [geometry addObject:[@{@"top":@(top),@"bottom":@(bottom),@"inkTop":@(CGRectGetMinY(ink)),@"inkBottom":@(CGRectGetMaxY(ink)),@"prefixInkBottom":@(previousInkBottom)} mutableCopy]];
+        NSString *paragraph=RBPageParagraphKey(text,range);
+        [geometry addObject:[@{@"top":@(top),@"bottom":@(bottom),@"inkTop":@(CGRectGetMinY(ink)),@"inkBottom":@(CGRectGetMaxY(ink)),@"prefixInkBottom":@(previousInkBottom),@"paragraph":paragraph?:@""} mutableCopy]];
         previousEnd=NSMaxRange(range);
+    }
+    // Record each paragraph's exact line interval. A page may split a
+    // paragraph only when at least two lines remain on BOTH pages.
+    for(NSUInteger first=0;first<count;){
+        NSString *key=geometry[first][@"paragraph"];NSUInteger end=first+1;
+        while(end<count&&[geometry[end][@"paragraph"] isEqual:key])end++;
+        if(key.length)for(NSUInteger i=first;i<end;i++){
+            geometry[i][@"paragraphFirst"]=@(first);
+            geometry[i][@"paragraphEnd"]=@(end);
+        }
+        first=end;
     }
     CGFloat nextInkTop=CGFLOAT_MAX;
     for(NSUInteger j=count;j>0;j--){
@@ -48,13 +75,21 @@ CGRect RBPageLineInkBounds(DTCoreTextLayoutLine *line) {
             CGFloat candidate=MAX(bottom,[geometry[i][@"bottom"] doubleValue]);
             if(i>first&&candidate-top>height)break;
             bottom=candidate;end=i+1;
-            if(end==count||[geometry[i][@"prefixInkBottom"] doubleValue]<=[geometry[end][@"suffixInkTop"] doubleValue]){
-                lastSafe=end;lastSafeBottom=bottom;
+            BOOL inkSafe=end==count||[geometry[i][@"prefixInkBottom"] doubleValue]<=[geometry[end][@"suffixInkTop"] doubleValue];
+            BOOL paragraphSafe=YES;
+            if(end<count){
+                NSString *before=geometry[end-1][@"paragraph"],*after=geometry[end][@"paragraph"];
+                if(before.length&&[before isEqual:after]){
+                    NSUInteger paragraphFirst=[geometry[end-1][@"paragraphFirst"] unsignedIntegerValue];
+                    NSUInteger paragraphEnd=[geometry[end-1][@"paragraphEnd"] unsignedIntegerValue];
+                    NSUInteger currentLines=end-MAX(first,paragraphFirst),followingLines=paragraphEnd-end;
+                    paragraphSafe=currentLines>=2&&followingLines>=2;
+                }
             }
+            if(inkSafe&&paragraphSafe){lastSafe=end;lastSafeBottom=bottom;}
         }
-        // Prefer a whole-line cut that cannot slice any neighboring ink.
-        // If a publication has inseparable ink or an oversized attachment,
-        // retain logical pages for anchors but display it continuously.
+        // Prefer a whole-line cut that cannot slice neighboring ink or leave
+        // a one-line widow/orphan. If no such cut fits, scroll continuously.
         if(lastSafe>first){end=lastSafe;bottom=lastSafeBottom;}
         else{_unsafeBoundary=YES;end=MAX(first+1,end);}
         CGFloat clipTop=top,clipBottom=bottom;
