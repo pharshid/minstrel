@@ -28,3 +28,5 @@ Validation IPA SHA-256: 057c367d3449588b5446d83635be358ac85d40ea9e4d2296e1141ab8
 ## Subsequent supplemental acceptance
 
 Fresh tests of the exact 0.34 executable later closed the catalog, extended EPUB lifecycle and standalone MP3/M4B/ABZ playback and process-relaunch gates. See [supplemental acceptance](MILESTONE-0.34-SUPPLEMENTAL.md) and its sanitized results. Physical rotation/touch/VoiceOver, device reboot and other hardware-only checks remain separate. The original signed release is unchanged.
+
+The later [hardware acceptance](MILESTONE-0.34-HARDWARE.md) closes ordinary reboot restoration and genuine engine audio-session interruption. It retains the failed remote sleep attempt and the pending physical checks.

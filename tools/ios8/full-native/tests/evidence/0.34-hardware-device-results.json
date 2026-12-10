@@ -1,0 +1,184 @@
+{
+  "version": "0.34",
+  "build": 34,
+  "sourceCommit": "6c5e590",
+  "supplementalCommit": "5284d2e",
+  "deviceModel": "iPad2,6",
+  "systemVersion": "8.4.1",
+  "recordedAt": "2026-12-10T18:35:50.102670+00:00",
+  "validationIPASha256": "057c367d3449588b5446d83635be358ac85d40ea9e4d2296e1141ab82de39e09",
+  "interruptorIPASha256": "37715222cffa3b18b588cf93a1e3d90cb6790f6b061064ab0d9340f92915848b",
+  "realInterruption": {
+    "readerRunID": "0B0CFB3C-820A-48AF-AA82-DBA162B76CC7",
+    "probeRunID": "C535A041-7418-478C-9E7F-93280A8A8F0A",
+    "readerOK": true,
+    "probeOK": 1,
+    "sameReaderProcess": true,
+    "readerError": null,
+    "events": [
+      {
+        "applicationState": 2,
+        "arrivedOnMainThread": true,
+        "backend": "AVAudioEngine",
+        "handledUptime": 3347.036774166667,
+        "logicalClock": 3.1579138321995464,
+        "notificationObjectClass": "AVAudioSession",
+        "observedAt": "2026-12-10 18:29:30",
+        "observedUptime": 3347.036645125,
+        "options": 0,
+        "playbackState": 2,
+        "rawType": 1,
+        "type": "began"
+      },
+      {
+        "applicationState": 2,
+        "arrivedOnMainThread": true,
+        "backend": "AVAudioEngine",
+        "handledUptime": 3350.3791948333337,
+        "logicalClock": 3.1579138321995464,
+        "notificationObjectClass": "AVAudioSession",
+        "observedAt": "2026-12-10 18:29:33",
+        "observedUptime": 3350.379156541667,
+        "options": 1,
+        "playbackState": 1,
+        "rawType": 0,
+        "type": "ended"
+      }
+    ],
+    "pausedClockDrift": 0.0,
+    "interruptedSeconds": 3.342511416666639,
+    "automaticResume": true,
+    "resumeSecondsAfterEnd": 0.3199998333334406,
+    "resumeAdvanceSeconds": 0.30185941043083897
+  },
+  "reboot": {
+    "restartRequested": true,
+    "usbDisconnectObserved": true,
+    "pairedDeviceReconnected": true,
+    "reconnectSeconds": 83.48509923300298,
+    "finishedAt": "2026-12-10T18:31:50.040594+00:00",
+    "usbForwardingBusChanged": true,
+    "existingUSBForwardingReattached": true,
+    "automaticDDIRemountUnavailable": true,
+    "signedCachedDDIRemounted": true,
+    "databaseBytesUnchangedBeforeLaunch": true,
+    "databaseIntegrity": "ok",
+    "savedReadingPositions": 3,
+    "databaseBytes": 40960,
+    "freshStartupReportObserved": true,
+    "launchBlocker": "Trust This Computer? system alert visible over reader",
+    "ordinaryLaunchCompletion": "passed",
+    "sameStartupChapter": true,
+    "sameStartupPageCount": true,
+    "startupRunID": "82F91290-CA92-4273-8ABD-ED10581843CE",
+    "readySeconds": 10.46015670833333,
+    "backend": "AVAudioEngine",
+    "pausedStartup": true,
+    "queueDepth": 0,
+    "storedRowsPreservedExceptUpdateTimestamps": true,
+    "postLaunchDatabaseBytesUnchanged": false
+  },
+  "validationProbeRemoved": true,
+  "isolatedReaderRetainedForManualObservation": true,
+  "pending": [
+    "Landscape visual inspection and physical rotation",
+    "Finger touch ergonomics",
+    "Spoken VoiceOver and gestures",
+    "180-second physically locked playback, lock-screen commands and accessory controls",
+    "Real interruption on fallback backend (current validator requires engine)"
+  ],
+  "sleepEndurance": {
+    "runID": "63CA87EF-163A-4833-8FC2-3A7E14A52B3F",
+    "processID": "603",
+    "observerRunID": "7E41301A-4999-4786-98CC-254FD4685175",
+    "requiredBackgroundSeconds": 180,
+    "sleepRequestAccepted": true,
+    "notifications": [],
+    "notificationError": "ConnectionTerminatedError('Connection was terminated abruptly.')",
+    "elapsedHostSeconds": 195.16662440599976,
+    "observerEvents": [
+      {
+        "name": "applicationLifecycleNotification",
+        "details": {
+          "notification": "UIApplicationDidBecomeActiveNotification"
+        },
+        "snapshot": {
+          "applicationState": "active",
+          "playbackState": "playing",
+          "chapterTime": 744.1110884353742,
+          "sourceTime": 744.1110884353742,
+          "interfaceOrientation": "portrait",
+          "voiceOverRunning": false
+        },
+        "uptime": 508.0870444166667
+      },
+      {
+        "name": "applicationLifecycleNotification",
+        "details": {
+          "notification": "UIApplicationWillResignActiveNotification"
+        },
+        "snapshot": {
+          "applicationState": "active",
+          "playbackState": "paused",
+          "chapterTime": 21.873197278911565,
+          "sourceTime": 21.873197278911565,
+          "interfaceOrientation": "portrait",
+          "voiceOverRunning": false
+        },
+        "uptime": 677.5904871250001
+      }
+    ],
+    "result": {
+      "ok": false,
+      "backend": "AVAudioEngine",
+      "error": "No background transition occurred within 60 seconds of readyForBackground",
+      "backgroundSeconds": null,
+      "audioAdvanceSeconds": null,
+      "expectedAudioAdvanceSeconds": null,
+      "clockErrorSeconds": null,
+      "chapterHandoff": null,
+      "preparedDecoder": null,
+      "backgroundState": null,
+      "playbackStateAtMeasurement": null,
+      "foregroundFollow": null
+    },
+    "screenLockIndependentlyObserved": false,
+    "measurementPassed": false,
+    "interpretation": "Diagnostics sleep request is not by itself proof of a locked screen; only a fresh app lifecycle result establishes sustained background playback.",
+    "continuousPhysicalLockVerified": false,
+    "sameProcessAtCollection": true
+  },
+  "completedAt": "2026-12-10T18:43:24.165113+00:00",
+  "manualObservation": {
+    "runID": "4A2F830A-7690-469A-A003-0EA8926C4F80",
+    "startupRunID": "E98DE597-155F-4EEB-86C3-D0AB3D2793E6",
+    "readerProcess": "686",
+    "version": "0.34",
+    "bundle": "local.dev.minstreltext.validation",
+    "readySeconds": 4.76120816666662,
+    "readyBackend": "AVAudioEngine",
+    "readyQueueDepth": 0,
+    "manualVerificationRequired": true,
+    "latestApplicationState": "active",
+    "latestInterfaceOrientation": "portrait"
+  },
+  "ordinaryFinalAudit": {
+    "integrity": "ok",
+    "schema": 5,
+    "bytes": 40960,
+    "allStoredRowsExceptUpdateTimePreserved": true,
+    "tableRowsPreserved": {
+      "reading_position": true,
+      "bookmark": true,
+      "annotation": true,
+      "sqlite_sequence": true
+    },
+    "databaseUnchangedSinceRebootLaunch": true,
+    "apps": {
+      "local.dev.minstreltext.validation": "0.34",
+      "local.dev.minstreltext": "0.34"
+    },
+    "readingPositions": 3
+  },
+  "releaseIPASha256": "d6ae46d0ef1d0dee009d7449fe3b374c5e2da401c2ae5ef032a0dc5efcab791e"
+}

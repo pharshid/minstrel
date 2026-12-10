@@ -24,3 +24,7 @@ The ordinary app returned to its original process, and the isolated validation a
 Remaining manual/hardware scope: actual landscape appearance and physical rotation, finger touch ergonomics, spoken VoiceOver and accessibility gestures, physical accessories and real competing audio-session interruptions, prolonged locked listening and device-reboot restoration. Synthetic notification tests do not establish physical interruption or accessory delivery.
 
 The original signed release archive remains frozen. This record supplements rather than replaces its initial acceptance evidence. See [sanitized results](tests/evidence/0.34-supplemental-device-results.json).
+
+## Subsequent hardware acceptance
+
+The genuine AVAudioEngine competing-session interruption and ordinary device-reboot restoration passed. A host-requested sleep did not produce the required app background transition; actual locked listening and physical UI checks remain unverified. The isolated validation reader is retained for manual observation. See [hardware acceptance](MILESTONE-0.34-HARDWARE.md).
