@@ -448,6 +448,11 @@ static double RBListeningUptime(void){return [NSProcessInfo processInfo].systemU
     self.playbackControls.resumeReading=^{[weakSelf resumeReading];};
     self.playbackControls.resumeListening=^{[weakSelf resumeListening];};
     self.playbackControls.followChanged=^(BOOL following){[weakSelf setFollowPlayback:following];};
+    self.playbackControls.expansionChanged=^(BOOL expanded){
+        RBReader *r=weakSelf;if(!r)return;
+        [r.view setNeedsLayout];[r.view layoutIfNeeded];
+        UIAccessibilityPostNotification(UIAccessibilityAnnouncementNotification,expanded?@"More playback controls shown":@"More playback controls hidden");
+    };
     self.previousButton=[self button:@"Previous section" action:@selector(previous)];self.nextButton=[self button:@"Next section" action:@selector(next)];
     self.previousPageButton=[self button:@"Previous page" action:@selector(previousPage)];
     self.nextPageButton=[self button:@"Next page" action:@selector(nextPage)];
@@ -1531,7 +1536,7 @@ static NSString *RBBookmarkExcerpt(NSString *text, NSUInteger anchor) {
     self.header.frame=CGRectMake(titleLeft,self.captionsMode?13:5,titleWidth,21);
     self.topDivider.frame=CGRectMake(0,51,w,1/[UIScreen mainScreen].scale);
     CGFloat pageFooterHeight=w>=600?0:44;
-    CGFloat transportHeight=self.playbackControls.hidden?0:[RBPlaybackControls heightForWidth:w];
+    CGFloat transportHeight=self.playbackControls.hidden?0:[RBPlaybackControls heightForWidth:w expanded:self.playbackControls.expanded];
     CGFloat transportTop=h-transportHeight;
     self.playbackControls.frame=CGRectMake(0,transportTop,w,transportHeight);
     CGFloat pageTop=transportTop-pageFooterHeight,readerTop=self.fullscreen?0:52;

@@ -207,3 +207,15 @@ The 0.26 device review showed that a full-width 44-point page footer continued t
 - **Consistency:** the same page-map insets are used for rendering and image sizing; the layout is validated at 320, 768 and 1024 points, in both timed and text-only reader states.
 
 The 0.27 physical-device assertions pass for the wide side-navigation layout and the narrow footer fallback. The full-screen appearance suite also passes its entry/exit and anchor-preservation checks. These are automated geometry and behavior results, not a claim that manual touch ergonomics or VoiceOver have been certified.
+
+## Phase III — progressive disclosure for playback (0.28)
+
+The second canvas review found that the audio dock remained a permanent 88-point row group even when only Play/Pause, seeking and speed were needed. The 0.28 reader uses progressive disclosure rather than shrinking buttons or removing capabilities:
+
+- **Hierarchy:** Play/Pause, skips, source-time slider, speed and More share one 52-point row on iPad widths. The time labels stay beside the slider.
+- **Progressive disclosure:** Sleep, Reading place, Resume audio and Follow pages move into a second row, shown only when More is expanded. The dock grows to 104 points temporarily and returns to 52 points when collapsed.
+- **Consistency:** widths below 700 points retain the proven 132-point three-row layout instead of forcing the iPad composition into a narrow viewport.
+- **Accessibility:** visible controls retain 44-point targets and explicit names. Collapsed secondary controls are removed from VoiceOver traversal. More announces its state, and an active sleep timer retains a visible indicator plus an accessibility timer value.
+- **State integrity:** expanding/collapsing is presentation-only. It does not alter playback, seek, Follow pages or either saved position; the reader host reflows around the same text anchor.
+
+The 0.28 ordinary and validation binaries reproduce. On the iPad, the 30 control assertions and new paused/active reader reflow checks passed. The ordinary app was installed in place with saved positions retained. Physical touch comfort, visual inspection of both dock states and VoiceOver speech remain pending. An initial isolated AVAudioEngine listening run crashed in libAVFAudio; its retry passed, but the underlying cause remains open. See [MILESTONE-0.28.md](MILESTONE-0.28.md).

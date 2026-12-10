@@ -46,17 +46,19 @@ static NSString *RBSpokenPlaybackTime(double seconds) {
 @end
 
 @interface RBPlaybackControls ()
-@property(nonatomic,readwrite,strong) UIButton *playButton,*backButton,*forwardButton,*rateButton,*sleepButton,*readingButton,*listeningButton,*followButton;
+@property(nonatomic,readwrite,strong) UIButton *playButton,*backButton,*forwardButton,*rateButton,*sleepButton,*readingButton,*listeningButton,*followButton,*moreButton;
 @property(nonatomic,readwrite,strong) UISlider *seekSlider;
 @property(nonatomic,strong) UILabel *timeLabel,*durationLabel;
-@property(nonatomic,strong) UIView *topRule,*positionRule;
+@property(nonatomic,strong) UIView *topRule,*positionRule,*sleepIndicator;
+@property(nonatomic,copy) NSString *sleepSummary;
 @property(nonatomic,copy) NSDictionary *readingOptions;
 @property(nonatomic,readwrite) BOOL scrubbing;
 @property(nonatomic) BOOL following;
 @property(nonatomic) double sourceTime,sourceDuration;
 @end
 @implementation RBPlaybackControls
-+ (CGFloat)heightForWidth:(CGFloat)width {return width>=700?88:132;}
++ (CGFloat)heightForWidth:(CGFloat)width {return [self heightForWidth:width expanded:NO];}
++ (CGFloat)heightForWidth:(CGFloat)width expanded:(BOOL)expanded {return width>=700?(expanded?104:52):132;}
 - (UIButton *)button:(NSString *)title label:(NSString *)label action:(SEL)action {
     UIButton *button=[UIButton buttonWithType:UIButtonTypeSystem];
     RBStyleActionButton(button,nil,title,label);
@@ -105,49 +107,79 @@ static NSString *RBSpokenPlaybackTime(double seconds) {
         for(UILabel *label in @[_timeLabel,_durationLabel]){label.font=[UIFont systemFontOfSize:13];label.textAlignment=NSTextAlignmentCenter;label.adjustsFontSizeToFitWidth=YES;label.minimumScaleFactor=0.85;label.isAccessibilityElement=NO;[self addSubview:label];}
         _topRule=[UIView new];_positionRule=[UIView new];[self addSubview:_topRule];[self addSubview:_positionRule];
         _topRule.isAccessibilityElement=NO;_positionRule.isAccessibilityElement=NO;
+        _moreButton=[self button:nil label:@"Show more playback controls" action:@selector(toggleExpanded)];
+        RBStyleActionButton(_moreButton,@"more",nil,@"Show more playback controls");
+        _moreButton.accessibilityValue=@"Collapsed";
+        _moreButton.accessibilityHint=@"Reveals sleep timer, reading position, listening position and page-follow controls.";
+        _moreButton.layer.cornerRadius=22;
+        _sleepIndicator=[UIView new];_sleepIndicator.backgroundColor=RBReaderAccent(nil);_sleepIndicator.layer.cornerRadius=4;
+        _sleepIndicator.layer.borderWidth=1/[UIScreen mainScreen].scale;_sleepIndicator.layer.borderColor=RBReadingBackground(nil).CGColor;
+        _sleepIndicator.isAccessibilityElement=NO;_sleepIndicator.userInteractionEnabled=NO;_sleepIndicator.hidden=YES;[_moreButton addSubview:_sleepIndicator];
+        _sleepSummary=@"Off";
         _followButton.layer.cornerRadius=8;
         [self applyReadingOptions:@{}];
         [self updateState:RBPlaybackIdle time:0 duration:0 rate:1 following:YES readingAvailable:NO listeningAvailable:NO];
     }return self;
 }
 - (void)layoutSubviews {
-    [super layoutSubviews];CGFloat w=MAX(0,self.bounds.size.width),inset=w>=700?12:8,gap=4,usable=MAX(0,w-2*inset);
-    NSArray *transport=@[self.backButton,self.playButton,self.forwardButton,self.rateButton,self.sleepButton];
-    NSArray *positions=@[self.readingButton,self.listeningButton,self.followButton];
-    // The source timeline stays above its transport. Reading and listening
-    // destinations form a separate group, without shrinking their tap targets.
-    CGFloat positionY=44,positionStart=inset,positionSpace=usable;
-    if(w>=700){
-        [self.readingButton setTitle:@"Reading place" forState:UIControlStateNormal];
-        [self.listeningButton setTitle:@"Resume audio" forState:UIControlStateNormal];
-        CGFloat widths[]={48,56,48,52,64};CGFloat x=inset;
-        for(NSUInteger i=0;i<transport.count;i++){UIView *view=transport[i];view.frame=CGRectMake(x,44,widths[i],44);x+=widths[i]+gap;}
-        positionStart=x+12;positionSpace=MAX(132,w-inset-positionStart);
-        self.positionRule.hidden=NO;self.positionRule.frame=CGRectMake(x+5,54,1/[UIScreen mainScreen].scale,24);
+    [super layoutSubviews];
+    CGFloat w=MAX(0,self.bounds.size.width),inset=w>=700?12:8,gap=4,usable=MAX(0,w-2*inset);
+    BOOL wide=w>=700;
+    BOOL showSecondary=!wide||self.expanded;
+    for(UIView *view in @[self.sleepButton,self.readingButton,self.listeningButton,self.followButton]){
+        view.hidden=!showSecondary;view.accessibilityElementsHidden=!showSecondary;
+    }
+    self.moreButton.hidden=!wide;self.moreButton.accessibilityElementsHidden=!wide;
+    [self.readingButton setTitle:@"Reading place" forState:UIControlStateNormal];
+    [self.listeningButton setTitle:@"Resume audio" forState:UIControlStateNormal];
+    self.topRule.frame=CGRectMake(inset,0,usable,1/[UIScreen mainScreen].scale);
+    if(wide){
+        // Primary actions, source-time slider and expansion affordance share
+        // one 44-point row. No control is made smaller to gain the space.
+        CGFloat x=inset,y=4,timeWidth=56;
+        self.playButton.frame=CGRectMake(x,y,44,44);x+=48;
+        self.backButton.frame=CGRectMake(x,y,44,44);x+=48;
+        self.timeLabel.frame=CGRectMake(x,y,timeWidth,44);x+=timeWidth+gap;
+        CGFloat sliderWidth=MAX(44,w-2*inset-(44+44+timeWidth+timeWidth+44+52+44+7*gap));
+        self.seekSlider.frame=CGRectMake(x,y,sliderWidth,44);x+=sliderWidth+gap;
+        self.durationLabel.frame=CGRectMake(x,y,timeWidth,44);x+=timeWidth+gap;
+        self.forwardButton.frame=CGRectMake(x,y,44,44);x+=48;
+        self.rateButton.frame=CGRectMake(x,y,52,44);x+=56;
+        self.moreButton.frame=CGRectMake(x,y,44,44);
+        self.sleepIndicator.frame=CGRectMake(31,4,8,8);
+        self.positionRule.hidden=!self.expanded;
+        self.positionRule.frame=CGRectMake(inset,52,usable,1/[UIScreen mainScreen].scale);
+        if(self.expanded){
+            CGFloat groupWidth=MIN(640,usable),groupStart=(w-groupWidth)/2,positionGap=8;
+            NSArray *positions=@[self.sleepButton,self.readingButton,self.listeningButton,self.followButton];
+            CGFloat itemWidth=(groupWidth-positionGap*(positions.count-1))/positions.count;
+            for(NSUInteger i=0;i<positions.count;i++)
+                [positions[i] setFrame:CGRectMake(groupStart+i*(itemWidth+positionGap),56,itemWidth,44)];
+        }
+        self.accessibilityElements=self.expanded?@[self.playButton,self.backButton,self.seekSlider,self.forwardButton,self.rateButton,self.moreButton,self.sleepButton,self.readingButton,self.listeningButton,self.followButton]:@[self.playButton,self.backButton,self.seekSlider,self.forwardButton,self.rateButton,self.moreButton];
     }else{
-        // Keep the destination and playback intent explicit even at 320 pt.
-        // Two lines fit inside the existing 44-point target without tiny type.
-        [self.readingButton setTitle:@"Reading place" forState:UIControlStateNormal];
-        [self.listeningButton setTitle:@"Resume audio" forState:UIControlStateNormal];
+        // Compact iPad landscape is not forced onto a narrow screen. Retain
+        // the proven three-row layout and all secondary actions at 320 pt.
+        NSArray *transport=@[self.backButton,self.playButton,self.forwardButton,self.rateButton,self.sleepButton];
+        NSArray *positions=@[self.readingButton,self.listeningButton,self.followButton];
         CGFloat transportSpace=MAX(0,usable-gap*(transport.count-1));
         for(NSUInteger i=0;i<transport.count;i++){
             CGFloat left=floor(inset+transportSpace*i/transport.count+gap*i),right=floor(inset+transportSpace*(i+1)/transport.count+gap*i);
-            UIView *view=transport[i];view.frame=CGRectMake(left,44,right-left,44);
+            [transport[i] setFrame:CGRectMake(left,44,right-left,44)];
         }
-        positionY=88;self.positionRule.hidden=YES;
+        CGFloat positionsUsable=MAX(0,usable-gap*(positions.count-1));
+        for(NSUInteger i=0;i<positions.count;i++){
+            CGFloat left=floor(inset+positionsUsable*i/positions.count+gap*i),right=floor(inset+positionsUsable*(i+1)/positions.count+gap*i);
+            [positions[i] setFrame:CGRectMake(left,88,right-left,44)];
+        }
+        CGFloat timeWidth=w>=500?70:56;
+        self.timeLabel.frame=CGRectMake(inset,0,timeWidth,44);
+        self.durationLabel.frame=CGRectMake(w-inset-timeWidth,0,timeWidth,44);
+        self.seekSlider.frame=CGRectMake(inset+timeWidth,0,MAX(44,w-2*(inset+timeWidth)),44);
+        self.positionRule.hidden=YES;
+        self.accessibilityElements=@[self.seekSlider,self.backButton,self.playButton,self.forwardButton,self.rateButton,self.sleepButton,self.readingButton,self.listeningButton,self.followButton];
     }
-    CGFloat positionsUsable=MAX(0,positionSpace-gap*(positions.count-1));
-    for(NSUInteger i=0;i<positions.count;i++){
-        CGFloat left=floor(positionStart+positionsUsable*i/positions.count+gap*i),right=floor(positionStart+positionsUsable*(i+1)/positions.count+gap*i);
-        UIView *view=positions[i];view.frame=CGRectMake(left,positionY,right-left,44);
-    }
-    CGFloat timeWidth=w>=500?70:56;
-    self.timeLabel.frame=CGRectMake(inset,0,timeWidth,44);
-    self.durationLabel.frame=CGRectMake(w-inset-timeWidth,0,timeWidth,44);
-    self.seekSlider.frame=CGRectMake(inset+timeWidth,0,MAX(44,w-2*(inset+timeWidth)),44);
-    self.topRule.frame=CGRectMake(inset,0,usable,1/[UIScreen mainScreen].scale);
     [self updateFollowTitle];
-    self.accessibilityElements=@[self.seekSlider,self.backButton,self.playButton,self.forwardButton,self.rateButton,self.sleepButton,self.readingButton,self.listeningButton,self.followButton];
 }
 - (void)updateSleepMode:(RBSleepMode)mode remaining:(double)seconds rewind:(unsigned)rewind available:(BOOL)available {
     self.sleepButton.enabled=available;
@@ -160,6 +192,9 @@ static NSString *RBSpokenPlaybackTime(double seconds) {
     }
     [self.sleepButton setTitle:title forState:UIControlStateNormal];
     self.sleepButton.accessibilityValue=[NSString stringWithFormat:@"Timer: %@. Automatic rewind: %@.",timerValue,rewind?[NSString stringWithFormat:@"%u seconds",rewind]:@"Off"];
+    self.sleepSummary=timerValue;self.sleepIndicator.hidden=mode==RBSleepOff;
+    self.sleepIndicator.backgroundColor=RBReaderAccent(self.readingOptions);self.sleepIndicator.layer.borderColor=RBReadingBackground(self.readingOptions).CGColor;
+    [self updateMoreAccessibility];
 }
 - (void)applyReadingOptions:(NSDictionary *)options {
     self.readingOptions=[options copy];self.backgroundColor=RBReadingBackground(options);self.tintColor=RBReaderAccent(options);
@@ -172,6 +207,11 @@ static NSString *RBSpokenPlaybackTime(double seconds) {
     [self.followButton setTitleColor:[RBReaderAccent(options) colorWithAlphaComponent:0.65] forState:UIControlStateHighlighted];
     [self.followButton setTitleColor:RBReaderSecondary(options) forState:UIControlStateDisabled];
     self.followButton.backgroundColor=self.following?[RBReaderAccent(options) colorWithAlphaComponent:0.12]:[UIColor clearColor];
+    self.moreButton.tintColor=RBReaderAccent(options);
+    self.moreButton.backgroundColor=self.expanded?[RBReaderAccent(options) colorWithAlphaComponent:0.12]:[UIColor clearColor];
+    self.moreButton.layer.borderWidth=0.5/[UIScreen mainScreen].scale;
+    self.moreButton.layer.borderColor=RBReaderSeparator(options).CGColor;
+    self.sleepIndicator.backgroundColor=RBReaderAccent(options);self.sleepIndicator.layer.borderColor=RBReadingBackground(options).CGColor;
 }
 - (void)updateState:(RBPlaybackState)state time:(double)time duration:(double)duration rate:(double)rate following:(BOOL)following readingAvailable:(BOOL)readingAvailable listeningAvailable:(BOOL)listeningAvailable {
     self.sourceDuration=isfinite(duration)?MAX(0,MIN(359999999,duration)):0;
@@ -200,6 +240,24 @@ static NSString *RBSpokenPlaybackTime(double seconds) {
     self.seekSlider.maximumValue=(float)(self.sourceDuration>0?self.sourceDuration:1);
     if(!self.scrubbing)self.seekSlider.value=(float)self.sourceTime;
     [self updateTimeLabels];
+}
+- (void)toggleExpanded {self.expanded=!self.expanded;}
+- (void)updateMoreAccessibility {
+    NSString *value=self.expanded?@"Expanded":@"Collapsed";
+    if(self.sleepSummary.length&&![self.sleepSummary isEqual:@"Off"])value=[value stringByAppendingFormat:@". Sleep timer: %@",self.sleepSummary];
+    self.moreButton.accessibilityValue=value;
+}
+- (void)setExpanded:(BOOL)expanded {
+    if(_expanded==expanded)return;
+    _expanded=expanded;
+    [self.moreButton setImage:RBReaderIcon(@"more",24) forState:UIControlStateNormal];
+    self.moreButton.selected=expanded;
+    self.moreButton.accessibilityLabel=expanded?@"Hide more playback controls":@"Show more playback controls";
+    [self updateMoreAccessibility];
+    self.moreButton.accessibilityHint=expanded?@"Hides the secondary controls to restore reading space.":@"Reveals sleep timer, reading position, listening position and page-follow controls.";
+    self.moreButton.backgroundColor=expanded?[RBReaderAccent(self.readingOptions) colorWithAlphaComponent:0.12]:[UIColor clearColor];
+    [self setNeedsLayout];
+    if(self.expansionChanged)self.expansionChanged(expanded);
 }
 - (void)updateFollowTitle {
     NSString *title=self.bounds.size.width>=700?(self.following?@"Follow pages: On":@"Follow pages: Off"):(self.following?@"Follow: On":@"Follow: Off");

@@ -4,6 +4,7 @@
 #import "RBReadingUI.h"
 #import "RBReadingPositionCoordinator.h"
 #import "RBPlaybackSession.h"
+#import "RBPlaybackControls.h"
 #import "RBPageMap.h"
 #import <DTCoreText/DTAttributedTextView.h>
 #import <DTCoreText/DTCoreTextLayoutFrame.h>
@@ -191,6 +192,23 @@ static UIView *RBFindControl(UIView *root,Class cls,NSString *label){
     }
     case 9:{
         if(playback.state!=RBPlaybackPlaying)return;
+        RBPlaybackControls *dock=[r valueForKey:@"playbackControls"];
+        [r.view layoutIfNeeded];[dock layoutIfNeeded];
+        CGFloat compactHeight=text.bounds.size.height;
+        NSDictionary *snapshot=[positions.snapshot copy];
+        NSUInteger dockAnchor=[[r valueForKey:@"preservesReflowAnchor"] boolValue]?[[r valueForKey:@"reflowAnchor"] unsignedIntegerValue]:[r visibleTextAnchor];
+        NSUInteger cue=playback.cueIndex;NSString *resource=playback.resource,*backend=playback.backendName;
+        double before=playback.chapterTime,wall=[NSProcessInfo processInfo].systemUptime;
+        [dock.moreButton sendActionsForControlEvents:UIControlEventTouchUpInside];[r.view layoutIfNeeded];[dock layoutIfNeeded];
+        double expandedTime=playback.chapterTime;
+        BOOL expanded=dock.expanded&&!dock.sleepButton.hidden&&fabs(dock.bounds.size.height-104)<.5&&fabs(compactHeight-text.bounds.size.height-52)<.5&&[self pageContains:dockAnchor]&&[[r valueForKey:@"reflowAnchor"] unsignedIntegerValue]==dockAnchor&&[positions.snapshot isEqual:snapshot]&&playback.state==RBPlaybackPlaying;
+        [dock.moreButton sendActionsForControlEvents:UIControlEventTouchUpInside];[r.view layoutIfNeeded];[dock layoutIfNeeded];
+        double after=playback.chapterTime,elapsed=[NSProcessInfo processInfo].systemUptime-wall;
+        BOOL collapsed=!dock.expanded&&dock.sleepButton.hidden&&fabs(dock.bounds.size.height-52)<.5&&fabs(compactHeight-text.bounds.size.height)<.5&&[self pageContains:dockAnchor]&&[[r valueForKey:@"reflowAnchor"] unsignedIntegerValue]==dockAnchor&&[positions.snapshot isEqual:snapshot]&&playback.state==RBPlaybackPlaying;
+        BOOL uninterrupted=playback.cueIndex==cue&&[playback.resource isEqual:resource]&&[playback.backendName isEqual:backend]&&expandedTime>=before-.05&&after>=expandedTime-.05&&after-before<=elapsed*playback.playbackRate+.35;
+        self.report[@"dockWhilePlaying"] = @{@"before":@(before),@"expanded":@(expandedTime),@"collapsed":@(after),@"wallSeconds":@(elapsed),@"semanticAnchor":@(dockAnchor),@"backend":backend?:@"",@"expandedOK":@(expanded),@"collapsedOK":@(collapsed),@"clockContinuous":@(uninterrupted)};
+        if(![self check:expanded&&collapsed name:@"dockReflowWhileNarratingPreservesIndependentPositions"])return;
+        if(![self check:uninterrupted name:@"dockReflowDoesNotSeekOrReplacePlayingDecoder"])return;
         self.report[@"audioBeforeDisplayChange"]=@(playback.chapterTime);
         NSMutableDictionary *next=[options mutableCopy];next[@"horizontalMargin"]=@24;next[@"verticalMargin"]=@12;next[@"theme"]=@"day";next[@"fullscreen"]=@YES;
         [r applyTypographyOptions:next];[self advance];break;

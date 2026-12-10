@@ -26,32 +26,58 @@ NSDictionary *RBValidatePlaybackControls(void) {
     RBPlaybackControls *view=[[RBPlaybackControls alloc] initWithFrame:CGRectMake(0,0,768,88)];
     void (^update)(RBPlaybackState,double)=^(RBPlaybackState state,double time){[view updateState:state time:time duration:240 rate:1.5 following:NO readingAvailable:YES listeningAvailable:YES];};
     update(RBPlaybackPlaying,60);
-    NSArray *controls=@[view.backButton,view.playButton,view.forwardButton,view.rateButton,view.sleepButton,view.readingButton,view.listeningButton,view.followButton,view.seekSlider];
-    BOOL layoutOK=YES,labelsOK=YES;NSMutableArray *layoutDetails=[NSMutableArray array];
+    NSArray *controls=@[view.backButton,view.playButton,view.forwardButton,view.rateButton,view.sleepButton,view.readingButton,view.listeningButton,view.followButton,view.seekSlider,view.moreButton];
+    BOOL layoutOK=YES,labelsOK=YES,accessibilityOrderOK=YES,compactVisibilityOK=YES,expandedVisibilityOK=YES;
+    NSMutableArray *layoutDetails=[NSMutableArray array];
     for(NSNumber *width in @[@320,@375,@699,@700,@768,@1024]){
-        view.frame=CGRectMake(0,0,width.doubleValue,[RBPlaybackControls heightForWidth:width.doubleValue]);[view setNeedsLayout];[view layoutIfNeeded];
-        for(NSUInteger i=0;i<controls.count;i++){
-            UIView *control=controls[i];CGRect rect=control.frame;
-            layoutOK=layoutOK&&rect.size.width>=44&&rect.size.height>=44&&CGRectContainsRect(view.bounds,rect);
-            labelsOK=labelsOK&&control.isAccessibilityElement&&control.accessibilityLabel.length>0;
-            NSMutableArray *overlaps=[NSMutableArray array];
-            for(NSUInteger j=i+1;j<controls.count;j++){
-                CGRect other=[controls[j] frame];CGRect overlap=CGRectIntersection(rect,other);
-                layoutOK=layoutOK&&(CGRectIsNull(overlap)||CGRectIsEmpty(overlap));
-                if(!CGRectIsNull(overlap)&&!CGRectIsEmpty(overlap))[overlaps addObject:@(j)];
+        NSArray *states=width.doubleValue>=700?@[@NO,@YES]:@[@NO];
+        for(NSNumber *expanded in states){
+            BOOL wide=width.doubleValue>=700,showSecondary=!wide||expanded.boolValue;
+            CGFloat height=[RBPlaybackControls heightForWidth:width.doubleValue expanded:expanded.boolValue];
+            view.expanded=expanded.boolValue;view.frame=CGRectMake(0,0,width.doubleValue,height);[view setNeedsLayout];[view layoutIfNeeded];
+            NSMutableArray *visible=[NSMutableArray array];
+            for(UIView *control in controls){
+                if(control.hidden){
+                    if(control==view.moreButton)compactVisibilityOK=compactVisibilityOK&&(!wide&&control.accessibilityElementsHidden);
+                    else compactVisibilityOK=compactVisibilityOK&&wide&&!showSecondary&&control.accessibilityElementsHidden;
+                    continue;
+                }
+                if(control==view.moreButton)compactVisibilityOK=compactVisibilityOK&&wide&&!control.accessibilityElementsHidden;
+                else if(control==view.sleepButton||control==view.readingButton||control==view.listeningButton||control==view.followButton)
+                    compactVisibilityOK=compactVisibilityOK&&showSecondary&&!control.accessibilityElementsHidden;
+                [visible addObject:control];CGRect rect=control.frame;
+                layoutOK=layoutOK&&rect.size.width>=44&&rect.size.height>=44&&CGRectContainsRect(view.bounds,rect);
+                labelsOK=labelsOK&&control.isAccessibilityElement&&control.accessibilityLabel.length>0;
             }
-            [layoutDetails addObject:@{@"viewportWidth":width,@"index":@(i),@"class":NSStringFromClass([control class]),@"frame":RBValidationRect(rect),@"controlBounds":RBValidationRect(control.bounds),@"containerBounds":RBValidationRect(view.bounds),@"minimum44PointTarget":@(rect.size.width>=44&&rect.size.height>=44),@"insideContainer":@(CGRectContainsRect(view.bounds,rect)),@"isAccessibilityElement":@(control.isAccessibilityElement),@"label":control.accessibilityLabel?:@"",@"overlappingFollowingIndices":overlaps}];
+            for(NSUInteger i=0;i<visible.count;i++){
+                UIView *control=visible[i];CGRect rect=control.frame;NSMutableArray *overlaps=[NSMutableArray array];
+                for(NSUInteger j=i+1;j<visible.count;j++){
+                    CGRect overlap=CGRectIntersection(rect,[visible[j] frame]);
+                    layoutOK=layoutOK&&(CGRectIsNull(overlap)||CGRectIsEmpty(overlap));
+                    if(!CGRectIsNull(overlap)&&!CGRectIsEmpty(overlap))[overlaps addObject:@(j)];
+                }
+                [layoutDetails addObject:@{@"viewportWidth":width,@"expanded":expanded,@"index":@(i),@"class":NSStringFromClass([control class]),@"frame":RBValidationRect(rect),@"containerBounds":RBValidationRect(view.bounds),@"minimum44PointTarget":@(rect.size.width>=44&&rect.size.height>=44),@"insideContainer":@(CGRectContainsRect(view.bounds,rect)),@"label":control.accessibilityLabel?:@"",@"overlappingFollowingIndices":overlaps}];
+            }
+            NSArray *expected=wide?(expanded.boolValue?@[view.playButton,view.backButton,view.seekSlider,view.forwardButton,view.rateButton,view.moreButton,view.sleepButton,view.readingButton,view.listeningButton,view.followButton]:@[view.playButton,view.backButton,view.seekSlider,view.forwardButton,view.rateButton,view.moreButton]):@[view.seekSlider,view.backButton,view.playButton,view.forwardButton,view.rateButton,view.sleepButton,view.readingButton,view.listeningButton,view.followButton];
+            accessibilityOrderOK=accessibilityOrderOK&&[view.accessibilityElements isEqual:expected];
+            if(wide&&!expanded.boolValue)compactVisibilityOK=compactVisibilityOK&&view.sleepButton.hidden&&view.readingButton.hidden&&view.listeningButton.hidden&&view.followButton.hidden&&view.moreButton.hidden==NO;
+            if(wide&&expanded.boolValue)expandedVisibilityOK=expandedVisibilityOK&&!view.sleepButton.hidden&&!view.readingButton.hidden&&!view.listeningButton.hidden&&!view.followButton.hidden&&view.moreButton.hidden==NO;
+            if(!wide)compactVisibilityOK=compactVisibilityOK&&view.moreButton.hidden&&!view.sleepButton.hidden&&!view.readingButton.hidden&&!view.listeningButton.hidden&&!view.followButton.hidden;
         }
     }
     checks[@"portraitLandscapeCompactTargets"]=@(layoutOK);
     checks[@"allActionsHaveAccessibilityLabels"]=@(labelsOK);
-    checks[@"transportSymbolsAndSeparatePositionActions"]=@([view.backButton imageForState:UIControlStateNormal]!=nil&&[view.forwardButton imageForState:UIControlStateNormal]!=nil&&[view.playButton imageForState:UIControlStateNormal]!=nil&&[[view.readingButton titleForState:UIControlStateNormal] isEqual:@"Reading place"]&&[[view.listeningButton titleForState:UIControlStateNormal] isEqual:@"Resume audio"]&&CGRectGetMaxY(view.seekSlider.frame)<=CGRectGetMinY(view.playButton.frame));
-    checks[@"voiceOverFollowsVisualControlOrder"]=@([view.accessibilityElements isEqual:@[view.seekSlider,view.backButton,view.playButton,view.forwardButton,view.rateButton,view.sleepButton,view.readingButton,view.listeningButton,view.followButton]]);
+    checks[@"compactDockHidesSecondaryActionsAccessibly"]=@(compactVisibilityOK);
+    checks[@"expandedDockRestoresSecondaryActions"]=@(expandedVisibilityOK);
+    checks[@"compactDockReclaimsVerticalSpace"]=@([RBPlaybackControls heightForWidth:768 expanded:NO]==52&&[RBPlaybackControls heightForWidth:768 expanded:YES]==104&&[RBPlaybackControls heightForWidth:699 expanded:NO]==132);
+    checks[@"transportSymbolsAndSeparatePositionActions"]=@([view.backButton imageForState:UIControlStateNormal]!=nil&&[view.forwardButton imageForState:UIControlStateNormal]!=nil&&[view.playButton imageForState:UIControlStateNormal]!=nil&&[view.moreButton imageForState:UIControlStateNormal]!=nil&&[[view.readingButton titleForState:UIControlStateNormal] isEqual:@"Reading place"]&&[[view.listeningButton titleForState:UIControlStateNormal] isEqual:@"Resume audio"]);
+    checks[@"voiceOverFollowsVisualControlOrder"]=@(accessibilityOrderOK);
     BOOL followTitleVisible=YES;NSMutableArray *followTitleDetails=[NSMutableArray array];
     for(NSString *theme in @[@"day",@"sepia",@"night"]){
         [view applyReadingOptions:@{@"theme":theme}];
         for(NSNumber *width in @[@320,@768,@1024]){
-            view.frame=CGRectMake(0,0,width.doubleValue,[RBPlaybackControls heightForWidth:width.doubleValue]);
+            view.expanded=width.doubleValue>=700;
+            view.frame=CGRectMake(0,0,width.doubleValue,[RBPlaybackControls heightForWidth:width.doubleValue expanded:view.expanded]);
             for(NSNumber *following in @[@NO,@YES]){
                 [view updateState:RBPlaybackPlaying time:60 duration:240 rate:1.5 following:following.boolValue readingAvailable:YES listeningAvailable:YES];
                 [view setNeedsLayout];[view layoutIfNeeded];
@@ -67,13 +93,19 @@ NSDictionary *RBValidatePlaybackControls(void) {
     }
     checks[@"disabledFollowKeepsVisibleTitle"]=@(followTitleVisible);
     [view applyReadingOptions:@{}];update(RBPlaybackPlaying,60);
-    __block NSUInteger playCount=0,rateCount=0,sleepCount=0,readCount=0,listenCount=0,followCount=0;
-    __block BOOL followValue=NO;
+    __block NSUInteger playCount=0,rateCount=0,sleepCount=0,readCount=0,listenCount=0,followCount=0,expansionCount=0;
+    __block BOOL followValue=NO,expansionValue=NO;
     NSMutableArray *skips=[NSMutableArray array];
-    view.playPause=^{playCount++;};view.chooseRate=^{rateCount++;};view.chooseListeningOptions=^{sleepCount++;};view.resumeReading=^{readCount++;};view.resumeListening=^{listenCount++;};view.followChanged=^(BOOL value){followCount++;followValue=value;};view.skipBySeconds=^(double value){[skips addObject:@(value)];};
+    view.playPause=^{playCount++;};view.chooseRate=^{rateCount++;};view.chooseListeningOptions=^{sleepCount++;};view.resumeReading=^{readCount++;};view.resumeListening=^{listenCount++;};view.followChanged=^(BOOL value){followCount++;followValue=value;};view.expansionChanged=^(BOOL value){expansionCount++;expansionValue=value;};view.skipBySeconds=^(double value){[skips addObject:@(value)];};
+    view.expanded=YES;view.frame=CGRectMake(0,0,768,[RBPlaybackControls heightForWidth:768 expanded:YES]);[view layoutIfNeeded];
     [view updateSleepMode:RBSleepCountdown remaining:65 rewind:15 available:YES];
     for(UIButton *button in @[view.playButton,view.backButton,view.forwardButton,view.rateButton,view.sleepButton,view.readingButton,view.listeningButton,view.followButton])[button sendActionsForControlEvents:UIControlEventTouchUpInside];
+    [view.moreButton sendActionsForControlEvents:UIControlEventTouchUpInside];[view layoutIfNeeded];
+    BOOL sleepBadgeVisible=NO;for(UIView *subview in view.moreButton.subviews)if(fabs(subview.frame.origin.x-31)<0.5&&fabs(subview.frame.size.width-8)<0.5)sleepBadgeVisible=!subview.hidden;
+    BOOL collapsed=expansionCount==1&&!expansionValue&&view.moreButton.hidden==NO&&view.sleepButton.hidden&&sleepBadgeVisible&&[view.moreButton.accessibilityValue containsString:@"Sleep timer: 2 minutes remaining"];
+    [view.moreButton sendActionsForControlEvents:UIControlEventTouchUpInside];[view layoutIfNeeded];BOOL expanded=expansionCount==2&&expansionValue&&!view.sleepButton.hidden&&[view.moreButton.accessibilityValue containsString:@"Expanded"];
     checks[@"transportAndPositionCallbacks"]=@(playCount==1&&rateCount==1&&sleepCount==1&&readCount==1&&listenCount==1&&followCount==1&&followValue&&[skips isEqual:@[@(-15),@30]]);
+    checks[@"expandControlTogglesSecondaryActions"]=@(collapsed&&expanded&&[[view.moreButton accessibilityLabel] isEqual:@"Hide more playback controls"]);
     checks[@"sleepCountdownAndRewindLabel"]=@([[view.sleepButton titleForState:UIControlStateNormal] isEqual:@"2m"]&&[view.sleepButton.accessibilityValue containsString:@"15 seconds"]);
     [view updateSleepMode:RBSleepSectionEnd remaining:0 rewind:0 available:YES];
     checks[@"sleepSectionModeLabel"]=@([[view.sleepButton titleForState:UIControlStateNormal] isEqual:@"End"]&&[view.sleepButton.accessibilityValue containsString:@"End of listening section"]);

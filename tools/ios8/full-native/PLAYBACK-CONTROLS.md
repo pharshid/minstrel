@@ -1,7 +1,30 @@
 # Native playback controls
 
-This guide describes the 0.25 controls. Earlier milestone records retain the
-labels and interaction behavior of the builds they tested.
+The installed 0.28 reader adds the compact/expanded dock below. Earlier milestone records retain the labels and interaction behavior of their tested builds.
+
+## 0.28 compact dock
+
+At widths of 700 points and above, the default dock is one 52-point row:
+Play/Pause, skip back 15 seconds, source-time slider, skip forward 30 seconds,
+playback speed and More. Each button remains a 44-point target; the slider also
+retains a 44-point hit area. More reveals a second 44-point row containing Sleep,
+Reading place, Resume audio and Follow pages. The expanded dock is 104 points
+high. The secondary row is hidden from the accessibility traversal while the
+dock is compact. More exposes the accessibility label Show/Hide more playback controls and
+its Expanded/Collapsed value. When a sleep timer is active, a small
+indicator remains on More and its accessibility value includes the timer state.
+
+Below 700 points, the existing 132-point three-row layout remains unchanged and
+More is not shown. Expansion is transient UI state; it is not saved with book
+appearance. Toggling it does not play, pause, seek, change Follow pages, or
+write either reading or listening position. The reader host resizes the page
+viewport and reflows around the existing visible text anchor.
+
+The `RBValidatePlaybackControls()` assertions cover compact and
+expanded geometry at 700, 768 and 1024 points, the narrow fallback at 320, 375
+and 699 points, 44-point targets, non-overlap, VoiceOver element order, hidden
+secondary actions, expansion callbacks and active-sleep discoverability. These
+checks passed on the target device (30/30). Reader and appearance tests also verify paused and active dock reflow; physical touch and spoken VoiceOver acceptance remain pending.
 
 The playback strip exposes Play/Pause, skip back 15 seconds, skip forward
 30 seconds, playback speed, Reading place, Resume audio, Follow pages, and a
@@ -9,8 +32,8 @@ section-position slider. All times use seconds on the original narration
 timeline. Changing speed does not change the slider's duration or the meaning
 of a skip interval.
 
-On iPad widths, the strip uses two 44-point rows. At widths below 700 points,
-it uses three rows and shortens the visible position labels to Read and Listen.
+The 0.27 reader used two 44-point rows on iPad widths. Below 700 points,
+the 0.28 dock uses three rows and retains the Reading place and Resume audio labels.
 Their accessibility labels are Return to reading position and Resume listening.
 Follow pages: On/Off becomes Follow: On/Off in the compact layout; its
 accessibility label remains Follow pages with narration.

@@ -15,6 +15,7 @@
 #import "RBStorytellerReader.h"
 #import "RBLocalLibrary.h"
 #import "RBPlaybackControlsValidation.h"
+#import "RBPlaybackControls.h"
 #import "RBCaptionsValidation.h"
 #import "RBCaptionsView.h"
 #import "RBSecondaryUIValidation.h"
@@ -582,6 +583,27 @@ static BOOL RBSelectStorytellerContentsEntry(UIViewController *reader) {
         NSUInteger readingAnchor=[r visibleTextAnchor];NSString *readingChapter=[r valueForKey:@"chapterPath"];
         [r tapPassage:[RBTapFixtureGesture new]];
         if(![self check:playback.state==RBPlaybackPaused&&fabs(playback.chapterTime-captionTime)<.05&&[captionPositions.snapshot isEqual:captionBefore]&&!r.presentedViewController name:@"ordinaryTapDoesNotSeekPlayOrOpenPopup"])return;
+        // Exercise the real reader's dock height callback, not just the
+        // isolated component. The semantic reflow anchor may differ from
+        // the first glyph of a newly paginated page.
+        RBPlaybackControls *dock=[r valueForKey:@"playbackControls"];
+        UIView *pageView=[r valueForKey:@"reader"];
+        [r.view layoutIfNeeded];[dock layoutIfNeeded];
+        NSUInteger dockAnchor=[[r valueForKey:@"preservesReflowAnchor"] boolValue]?[[r valueForKey:@"reflowAnchor"] unsignedIntegerValue]:[r visibleTextAnchor];
+        CGFloat compactHeight=pageView.bounds.size.height;
+        NSArray *arguments=[NSProcessInfo processInfo].arguments;
+        if([arguments containsObject:@"--observe-reader-ui=dock-compact"]&&[self capture:@"dock-compact"])return;
+        [dock.moreButton sendActionsForControlEvents:UIControlEventTouchUpInside];[r.view layoutIfNeeded];[dock layoutIfNeeded];
+        BOOL expanded=dock.expanded&&!dock.sleepButton.hidden&&fabs(dock.bounds.size.height-104)<.5&&fabs(compactHeight-pageView.bounds.size.height-52)<.5&&[self pageContains:dockAnchor]&&[[r valueForKey:@"reflowAnchor"] unsignedIntegerValue]==dockAnchor&&[captionPositions.snapshot isEqual:captionBefore]&&playback.state==RBPlaybackPaused&&fabs(playback.chapterTime-captionTime)<.05;
+        if(![self check:expanded name:@"dockExpansionPreservesPausedReaderAndListeningAnchors"])return;
+        if([arguments containsObject:@"--observe-reader-ui=dock-expanded"]&&[self capture:@"dock-expanded"])return;
+        [dock.moreButton sendActionsForControlEvents:UIControlEventTouchUpInside];[r.view layoutIfNeeded];[dock layoutIfNeeded];
+        BOOL collapsed=!dock.expanded&&dock.sleepButton.hidden&&fabs(dock.bounds.size.height-52)<.5&&fabs(compactHeight-pageView.bounds.size.height)<.5&&[self pageContains:dockAnchor]&&[[r valueForKey:@"reflowAnchor"] unsignedIntegerValue]==dockAnchor&&[captionPositions.snapshot isEqual:captionBefore]&&playback.state==RBPlaybackPaused&&fabs(playback.chapterTime-captionTime)<.05;
+        self.report[@"dockReflow"] = @{@"compactDockHeight":@(dock.bounds.size.height),@"compactPageHeight":@(compactHeight),@"expandedDockHeight":@104,@"expandedPageHeight":@(compactHeight-52),@"semanticAnchor":@(dockAnchor),@"pausedTime":@(captionTime),@"expandedOK":@(expanded),@"collapsedOK":@(collapsed)};
+        if(![self check:collapsed name:@"dockCollapseRestoresPageWithoutSeekOrPositionWrite"])return;
+        // Refresh the page-start value after reflow; the exact anchor above
+        // is the preservation contract, not necessarily the new first glyph.
+        readingAnchor=[r visibleTextAnchor];
         [r setCaptionsEnabled:YES];[r.view layoutIfNeeded];[r updateCaptions];
         RBCaptionsView *captions=[r valueForKey:@"captionsView"];self.captionExpected=chapter[@"logicalTextByFragment"][@"spoken"];
         if(![self check:self.captionExpected.length&&[captions.captionText isEqual:self.captionExpected]&&!captions.hidden&&[[r valueForKey:@"reader"] isHidden]&&[[r valueForKey:@"highlightLayers"] count]==0 name:@"captionsShowVerifiedNarrationWithoutPageHighlight"])return;

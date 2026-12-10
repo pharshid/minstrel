@@ -1,19 +1,17 @@
 # Minstrel Text: native iOS 8 reader
 
-**Current installed development version: [0.27, build 27](MILESTONE-0.27.md).** The ordinary Minstrel Text app is installed on the target iPad mini 1 (iPad2,6), ARMv7 and iOS 8.4.1. This phase removes the dedicated page-footer row on iPad widths, moves previous/next page controls into the side margins, places the page counter in the header, and reduces the header from 56 to 52 points. The measured reading viewport gains 48 vertical points at 768- and 1024-point widths. A 44-point footer remains as a responsive fallback below 600 points.
+**Current installed development version: [0.28, build 28](MILESTONE-0.28.md).** Installed in place on iPad mini 1 (iPad2,6), iOS 8.4.1. The default wide playback dock uses 52 points, with an on-demand 104-point expanded state. The compact reader gains 36 vertical points relative to 0.27 while retaining 44-point action targets.
 
-| Fresh 0.27 gate | Recorded result |
+| Fresh 0.28 gate | Recorded result |
 | --- | --- |
-| Host regression and build reproducibility | All 14 suites passed; all 159 objects and signed/unsigned ordinary IPAs matched across two independent builds. |
-| Responsive reader layout | Reader 97/97; side targets 44 × 44 points; 48-point horizontal inset; no page footer at iPad widths; narrow-width footer fallback passed. |
-| Captions and secondary UI | Captions 26/26; secondary UI 11/11; Keychain fallback 4/4. |
-| Appearance and catalog | Appearance 29/29, including full-screen exit/anchor checks; catalog 40/40. |
-| Existing EPUB playback regressions | All ten P0, listening, transition, prepared-resource and lifecycle gates passed across AVAudioEngine and AVAudioPlayer. Both lifecycle runs exceeded 60 seconds and returned to the original process/cue. |
-| System previews | Selection and captions previews captured in separate observation-only runs. |
-| Ordinary app deployment | 0.26 → 0.27 in place; schema-5 database byte-identical immediately after installation; all stored rows preserved through two normal launches. |
-| Cleanup | Temporary validation app removed; ordinary 0.27 remains installed. |
+| Host and reproducibility | 14/14 suites; 159/159 objects and signed/unsigned ordinary IPAs reproduced. |
+| Reader and controls | 99/99 reader; 30/30 playback controls, 26/26 captions, 11/11 secondary UI, 4/4 Keychain fallback. |
+| Appearance and catalog | 31/31 and 40/40, including paused and active dock reflow checks. |
+| Focused EPUB playback | P0 35/35 and listening 17/17 on each backend. One initial engine crash, followed by a passing retry; root cause unresolved. |
+| Ordinary deployment | 0.27 to 0.28 in place; database byte-identical immediately after installation; all three saved position rows preserved through two normal paused launches. |
+| Cleanup | Only the isolated validation app removed. |
 
-The 0.27 automated acceptance scope is complete. Manual gestures, VoiceOver speech/gestures, physical lock-screen/accessory input, real competing interruptions, prolonged listening and device-reboot restoration remain separate limits. See the [0.27 milestone](MILESTONE-0.27.md), [sanitized device evidence](tests/evidence/0.27-device-results.json), [current roadmap](ROADMAP.md) and [verification procedure](VERIFICATION.md).
+The [0.28 milestone](MILESTONE-0.28.md) and [sanitized evidence](tests/evidence/0.28-device-results.json) delimit this focused acceptance. The [0.27 milestone](MILESTONE-0.27.md) records the prior full EPUB matrix and observation-only previews, not freshly repeated for 0.28. Physical gestures, actual rotation, VoiceOver speech, accessories, competing interruptions, prolonged playback and reboot restoration remain unverified.
 
 The [0.26 milestone](MILESTONE-0.26.md) records the application-owned standalone audiobook session, background playback, Now Playing/remote commands, sleep controls, ABZ lease handling and its MP3/M4B/ABZ acceptance. The [0.25 milestone](MILESTONE-0.25.md) and its [sanitized evidence](tests/evidence/0.25-device-results.json) record the earlier reader selection/caption overhaul. Earlier evidence remains in the [0.14 device report](MILESTONE-0.14-DEVICE.md) and [baseline summary](tests/evidence/0.14-device-results.json).
 
