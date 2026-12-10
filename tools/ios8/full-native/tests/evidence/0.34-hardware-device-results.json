@@ -79,13 +79,12 @@
     "postLaunchDatabaseBytesUnchanged": false
   },
   "validationProbeRemoved": true,
-  "isolatedReaderRetainedForManualObservation": true,
+  "isolatedReaderRetainedForManualObservation": false,
   "pending": [
-    "Landscape visual inspection and physical rotation",
-    "Finger touch ergonomics",
-    "Spoken VoiceOver and gestures",
-    "180-second physically locked playback, lock-screen commands and accessory controls",
-    "Real interruption on fallback backend (current validator requires engine)"
+    "VoiceOver activation, speech and gestures not independently corroborated",
+    "Specific physical accessory commands and route changes",
+    "Real interruption on AVAudioPlayer fallback",
+    "Other landscape orientation and rotation during playback not observed"
   ],
   "sleepEndurance": {
     "runID": "63CA87EF-163A-4833-8FC2-3A7E14A52B3F",
@@ -148,7 +147,7 @@
     "continuousPhysicalLockVerified": false,
     "sameProcessAtCollection": true
   },
-  "completedAt": "2026-12-10T18:43:24.165113+00:00",
+  "completedAt": "2026-12-10T18:51:58.984974+00:00",
   "manualObservation": {
     "runID": "4A2F830A-7690-469A-A003-0EA8926C4F80",
     "startupRunID": "E98DE597-155F-4EEB-86C3-D0AB3D2793E6",
@@ -180,5 +179,65 @@
     },
     "readingPositions": 3
   },
-  "releaseIPASha256": "d6ae46d0ef1d0dee009d7449fe3b374c5e2da401c2ae5ef032a0dc5efcab791e"
+  "releaseIPASha256": "d6ae46d0ef1d0dee009d7449fe3b374c5e2da401c2ae5ef032a0dc5efcab791e",
+  "physicalCompletion": {
+    "userReportedChecklistComplete": true,
+    "issuesReported": false,
+    "observerRunID": "4A2F830A-7690-469A-A003-0EA8926C4F80",
+    "eventsRecorded": 23,
+    "eventsDropped": 0,
+    "writeFailures": 0,
+    "rotations": [
+      {
+        "fromOrientation": "portrait",
+        "toOrientation": "landscapeRight",
+        "pairedWillChange": 1,
+        "sameDisplayedChapter": true,
+        "stableAnchorEqual": true,
+        "newPageContainsPreviousAnchor": 1,
+        "chapterClockDelta": 0.0,
+        "sourceClockDelta": 0.0,
+        "wallSeconds": 1.212463375000084
+      },
+      {
+        "fromOrientation": "landscapeRight",
+        "toOrientation": "portrait",
+        "pairedWillChange": 1,
+        "sameDisplayedChapter": true,
+        "stableAnchorEqual": true,
+        "newPageContainsPreviousAnchor": 1,
+        "chapterClockDelta": 0.0,
+        "sourceClockDelta": 0.0,
+        "wallSeconds": 0.9362621666666655
+      }
+    ],
+    "touchErgonomicsUserReportedComplete": true,
+    "voiceOverUserReportedComplete": true,
+    "voiceOverRunningObserved": false,
+    "voiceOverStatusEvents": 0,
+    "accessibilityHandlerEvents": 0,
+    "physicalLockReportedByUser": true,
+    "playingBackgroundSeconds": 198.46504570833326,
+    "audioClockAdvanceSeconds": 198.48417233560093,
+    "clockErrorSeconds": 0.019126627267667118,
+    "playbackRate": 1.0,
+    "sameChapter": true,
+    "totalBackgroundSeconds": 200.85842791666664,
+    "remotePauseSystemEvent": true,
+    "remotePauseOriginIndependentlyIdentified": false,
+    "remotePauseLaterState": "paused",
+    "foregroundFinalState": "paused"
+  },
+  "cleanup": {
+    "ok": true,
+    "storedRowsPreserved": true,
+    "integrityOK": true,
+    "validationRemoved": true,
+    "ordinaryVersionUnchanged": true,
+    "appsAfter": {
+      "local.dev.minstreltext": "0.34"
+    },
+    "databaseUnchangedSinceRebootLaunch": true,
+    "ordinarySameProcess": true
+  }
 }

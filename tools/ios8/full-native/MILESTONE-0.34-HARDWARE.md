@@ -15,3 +15,13 @@ During the restart, USB/IP re-enumerated the iPad on a different export bus. The
 Physical rotation, actual landscape appearance, finger ergonomics, spoken VoiceOver and gestures, 180-second physically locked listening, lock-screen/physical accessory commands, and genuine competing-session interruption on AVAudioPlayer remain pending. A validator timeout is retained as a failed attempt rather than a passing measurement; the earlier one-minute background tests on both backends remain valid. No acoustic-output claim is made for muted automated tests.
 
 The original signed release archive remains unchanged. See [sanitized device results](tests/evidence/0.34-hardware-device-results.json).
+
+## Completed physical observation and cleanup
+
+The user completed the on-device checklist. The observer returned 23 events with no dropped events or write failures. Two paired rotations (portrait to landscape right and back) preserved chapter, stable text anchor, page containment and the paused source/chapter clock, with zero drift. The user reported the dock/navigation and VoiceOver checks completed without reporting defects. The report did not record VoiceOver running, a VoiceOver status event or an accessibility handler event; spoken labels and gestures remain uncorroborated by instrumentation.
+
+Physical locking was reported by the user. The observer recorded 198.465 seconds of background playback before a real OS remote pause event, with 198.484 seconds of clock advancement at 1x (+0.019 s error). Playback was playing at both endpoints, on the same chapter. A later snapshot and the foreground return were paused. Total background interval was 200.858 seconds. The earlier failed software sleep attempt remains recorded. The system remote event is verified; its specific accessory or lock-screen origin is not independently identified. Endpoint clock evidence does not establish continuous acoustic output.
+
+The ordinary reader returned to the existing post-reboot process. The isolated validation bundle was removed, leaving ordinary Minstrel Text 0.34. The database remained byte-identical to the post-reboot launch snapshot through cleanup; all three saved positions and integrity are preserved. No product code or release IPA changes were made.
+
+Remaining coverage: independently corroborated VoiceOver activation and gesture/speech behavior, specific physical accessory commands and route changes, genuine competing-session interruption on AVAudioPlayer, and the other landscape orientation or rotation during playback (not observed in this session). The manual checklist is historical; the isolated app is no longer installed.
