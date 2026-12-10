@@ -58,7 +58,7 @@ static NSString *ReportPath(NSString *name) {
 @property(nonatomic,copy) NSString *handoffMismatchPath;
 @property(nonatomic,copy) NSString *handoffReplacementPath;
 @property(nonatomic,strong) NSDictionary *handoffPosition;
-@property(nonatomic) NSUInteger handoffCase;
+@property(nonatomic) NSUInteger handoffCase, coldSeekCount;
 @end
 
 @implementation PlaybackValidationController
@@ -146,7 +146,7 @@ static NSString *ReportPath(NSString *name) {
 }
 - (void)runPhase:(NSUInteger)phase {
     [self shutdown];if(self.done)return;
-    self.phase=phase;self.step=0;self.assetRequests=0;self.cueEvents=0;self.maxQueue=0;self.maxResources=0;
+    self.phase=phase;self.step=0;self.assetRequests=0;self.cueEvents=0;self.maxQueue=0;self.maxResources=0;self.coldSeekCount=0;
     self.phaseFinished=NO;self.clockMonotonic=YES;self.lastChapterTime=-1;self.maxWallClockError=0;self.backgroundSeconds=0;
     self.began=[NSProcessInfo processInfo].systemUptime;self.stepBegan=self.began;self.lastTick=self.began;
     self.phaseReport=[NSMutableDictionary dictionary];self.session=[RBPlaybackSession new];self.session.muted=YES;
@@ -332,11 +332,11 @@ static NSString *ReportPath(NSString *name) {
     RBPlaybackState state=self.session.state;NSDictionary *diag=self.session.diagnostics;
     switch(self.step){
     case 0:
-        if(state!=RBPlaybackPaused||!self.handoffMismatchCompletion)return;
-        if(![self assert:[self.session.backendName isEqual:@"AVAudioEngine"] name:@"beginsWithEngine"])return;
+        if(state!=RBPlaybackPaused)return;
+        if(![self assert:[self.session.backendName isEqual:@"AVAudioEngine"]&&!self.handoffMismatchCompletion name:@"beginsWithEngine"])return;
         [self.session play];[self nextStep];break;
     case 1: {
-        if(state!=RBPlaybackPlaying||self.session.chapterTime<0.25)return;
+        if(state!=RBPlaybackPlaying||self.session.chapterTime<0.25||!self.handoffMismatchCompletion)return;
         RBAssetCompletion completion=self.handoffMismatchCompletion;NSString *path=self.handoffMismatchPath;
         self.handoffMismatchCompletion=nil;self.handoffMismatchPath=nil;completion(path,nil);
         diag=self.session.diagnostics;
@@ -386,18 +386,32 @@ static NSString *ReportPath(NSString *name) {
     RBPlaybackState state=self.session.state;double elapsed=now-self.stepBegan;
     if(elapsed>12){[self fail:@"Control phase timed out"];return;}
     switch(self.step){
-    case 0:
+    case 0: {
         if(state!=RBPlaybackPaused)return;
-        if(![self assert:[self.session.backendName isEqual:@"AVAudioEngine"]&&self.session.cueIndex==7&&fabs(self.session.chapterTime-5.5)<0.002 name:@"pausedOpenAndFrameOffset"])return;
+        NSUInteger n=self.coldSeekCount,index=n?(n*17)%SEGMENTS:7;
+        double offset=n?0.125:0.25;
+        if(![self assert:[self.session.backendName isEqual:@"AVAudioEngine"]&&self.session.cueIndex==index&&fabs(self.session.chapterTime-(index*0.75+offset))<0.002 name:@"pausedOpenAndFrameOffset"])return;
+        NSDictionary *diag=self.session.diagnostics;
+        if(![self assert:[diag[@"queueDepth"] unsignedIntegerValue]==0&&[diag[@"scheduledSegments"] unsignedIntegerValue]==0&&![diag[@"playIntent"] boolValue] name:@"coldPausedSeeksDoNotSchedule"])return;
+        self.phaseReport[@"verifiedColdSeeks"]=@(n);
+        if(n<24){self.coldSeekCount++;[self.session seekToCue:(self.coldSeekCount*17)%SEGMENTS offset:0.125 autoplay:NO];self.stepBegan=now;[self writeProgress];break;}
         [self.session seekToCue:10 offset:0.125 autoplay:NO];[self nextStep];break;
+    }
     case 1:
         if(state!=RBPlaybackPaused)return;
         if(![self assert:self.session.cueIndex==10&&fabs(self.session.chapterTime-7.625)<0.002 name:@"pausedCrossResourceSeek"])return;
         self.baseline=self.session.chapterTime;[self.session play];[self nextStep];break;
-    case 2:
-        if(elapsed<0.7)return;
-        if(![self assert:state==RBPlaybackPlaying&&self.session.chapterTime>self.baseline+0.45 name:@"playAdvancesRenderedClock"])return;
+    case 2: {
+        // Initial Play now primes the previously empty file-command queue.
+        // Measure the time to actual source advance separately from the warm
+        // resume check below; do not lower the rendered-frame requirement.
+        double advance=self.session.chapterTime-self.baseline;
+        if(elapsed<2.0&&(state!=RBPlaybackPlaying||advance<=0.45))return;
+        self.phaseReport[@"coldPlayWallSecondsToAdvance"]=@(elapsed);
+        self.phaseReport[@"coldPlaySourceAdvance"]=@(advance);
+        if(![self assert:state==RBPlaybackPlaying&&advance>0.45&&elapsed<=2.1 name:@"playAdvancesRenderedClock"])return;
         [self.session pause];self.baseline=self.session.chapterTime;[self nextStep];break;
+    }
     case 3:
         if(elapsed<0.4)return;
         if(![self assert:state==RBPlaybackPaused&&fabs(self.session.chapterTime-self.baseline)<=1.0/RATE name:@"pauseFreezesSampleClock"])return;
@@ -479,7 +493,8 @@ static NSString *ReportPath(NSString *name) {
         if(self.phase<2){
             if(![self.session.backendName isEqual:@"AVAudioEngine"]){[self fail:@"Unexpected fallback in sample comparison"];return;}
             if(!(self.phase==0?[self attachPCMTap]:[self attachAACTap])){[self fail:@"Cannot attach stereo comparison tap"];return;}
-        }else if(self.phase==3||self.phase==4){if(![self assert:[self.session.backendName isEqual:@"AVAudioPlayer"] name:self.phase==3?@"forcedFallbackSelected":@"mixedSampleRateFallbackSelected"])return;}
+        }else if(self.phase==3){if(![self assert:[self.session.backendName isEqual:@"AVAudioPlayer"] name:@"forcedFallbackSelected"])return;}
+        else if(self.phase==4){if(![self assert:[self.session.backendName isEqual:@"AVAudioEngine"] name:@"mixedFormatStartsColdWithEngine"])return;}
         else if(![self assert:[self.session.backendName isEqual:@"AVAudioEngine"] name:@"retirementUsesEngine"])return;
         [self.session play];self.began=now;self.lastTick=now;self.step=1;
         self.report[@"readyForBackground"]=@NO;[self writeProgress];return;
@@ -507,6 +522,7 @@ static NSString *ReportPath(NSString *name) {
     }else if(self.phase==4){
         if(!self.phaseFinished&&elapsed<1.6)return;
         BOOL ok=self.phaseFinished&&[self.session.backendName isEqual:@"AVAudioPlayer"]&&[diag[@"fallbackCount"] unsignedIntegerValue]==1&&[diag[@"fallbackReason"] rangeOfString:@"Mixed channel counts or sample rates"].location!=NSNotFound;
+        self.phaseReport[@"mixedSampleRateFallbackSelected"]=@([self.session.backendName isEqual:@"AVAudioPlayer"]);
         self.phaseReport[@"finishedBothFormats"]=@(ok);self.phaseReport[@"diagnostics"]=self.session.diagnostics?:@{};self.phaseReport[@"ok"]=@(ok);self.report[@"mixedSampleRates"]=self.phaseReport;
         if(!ok){[self fail:@"Mixed-format fallback did not finish"];return;}[self runPhase:5];
     }else if(self.phase==5){

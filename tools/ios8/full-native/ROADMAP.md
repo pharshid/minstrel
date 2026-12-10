@@ -1,8 +1,8 @@
 # Native reader roadmap
 
-The current installed development version is [0.28: compact playback dock](MILESTONE-0.28.md), build 28. It reduces the default wide dock from 88 to 52 points and reveals Sleep, Reading place, Resume audio and Follow pages on demand in a 104-point panel. It retains the [0.27 reader-chrome layout](MILESTONE-0.27.md) and narrow-width fallbacks.
+The current installed development version is [0.29: cold audio queue stability](MILESTONE-0.29.md), build 29. It retains the [0.28 compact dock](MILESTONE-0.28.md) and [0.27 side-navigation layout](MILESTONE-0.27.md).
 
-Fresh host/build, reader 99/99, playback controls 30/30, appearance 31/31, catalog 40/40 and four focused P0/listening gates passed. One initial isolated AVAudioEngine crash remains unresolved despite a passing retry. The ordinary app was upgraded in place with all saved database rows preserved and the validation bundle removed. See [0.28 evidence](tests/evidence/0.28-device-results.json). The full ten-gate 0.27 matrix and standalone audio 0.26 evidence remain historical. Prioritize reproducing the engine crash, manual dock and accessibility acceptance, and the remaining product gaps below.
+The 0.29 milestone mitigates the 0.28 paused-seek engine crash sequence by deferring cold file commands until explicit Play. Its 24 repeated paused seeks, PCM/AAC comparisons, delayed handoff cases, focused EPUB gates, reader and appearance tests passed. The root cause of the earlier crash remains unproven; physical and extended acceptance are still separate. See [0.29 evidence](tests/evidence/0.29-device-results.json). Prioritize manual dock and accessibility acceptance, long-duration/locked playback, real interruption testing and the remaining product gaps below.
 
 The [0.26 milestone](MILESTONE-0.26.md) records the standalone audiobook implementation and its codec/background/persistence acceptance. The [0.25 milestone](MILESTONE-0.25.md) remains historical evidence for the earlier reader/caption overhaul.
 

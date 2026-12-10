@@ -432,6 +432,13 @@ static NSError *RBEngineSourceFormatError(NSString *message) {
 }
 - (void)fillSchedule {
     if(!self.node||self.state==RBPlaybackFailed||self.state==RBPlaybackIdle)return;
+    // Resolve the source and frame map while paused, but do not submit file
+    // commands to a cold player node. iOS 8 can dispose of those commands
+    // asynchronously when a paused seek replaces the graph. Defer the initial
+    // queue until explicit playback intent; ordinary running refills are unchanged.
+    if(self.needsInitialStart&&(!self.wantsPlayback||self.interrupted)){
+        [self updateState:RBPlaybackPaused];return;
+    }
     [self pruneFiles];
     AVAudioFramePosition ahead=self.scheduledCursor-self.positionFrame;
     if(!self.needsInitialStart&&ahead>=llround(RBRefillSeconds*self.sampleRate))return;
@@ -552,7 +559,15 @@ static NSError *RBEngineSourceFormatError(NSString *message) {
         [self rebuildAtCurrentPosition:YES];return;
     }
     if(self.state==RBPlaybackFinished){[self seekToCue:0 offset:0 autoplay:YES];return;}
-    if(self.state==RBPlaybackPaused&&self.node)[self startOrPause];
+    if(self.state==RBPlaybackPaused&&self.node){
+        if(self.needsRebuild)[self rebuildAtCurrentPosition:YES];
+        else if(self.needsInitialStart){
+            // A short first clip may wait for asynchronous lookahead. Treat
+            // that pending Play as Loading so Pause can cancel the intent.
+            [self updateState:RBPlaybackLoading];[self fillSchedule];
+        }
+        else [self startOrPause];
+    }
     else if(self.state==RBPlaybackPaused&&self.cues.count)[self seekToCue:MIN(self.cueIndex,self.cues.count-1) offset:self.requestedOffset autoplay:YES];
 }
 - (void)pause {

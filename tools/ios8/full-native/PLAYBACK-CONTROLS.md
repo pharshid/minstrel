@@ -1,6 +1,6 @@
 # Native playback controls
 
-The installed 0.28 reader adds the compact/expanded dock below. Earlier milestone records retain the labels and interaction behavior of their tested builds.
+The compact/expanded dock introduced in 0.28 is retained in the installed 0.29 reader. Earlier milestone records retain the labels and interaction behavior of their tested builds.
 
 ## 0.28 compact dock
 

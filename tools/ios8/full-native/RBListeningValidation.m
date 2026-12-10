@@ -90,15 +90,27 @@ static NSString *RBListeningReportPath(NSString *name){
         if(![self check:[controls[@"ok"] boolValue] name:@"controlsLayoutAndAccessibility"])return;
         self.chapter=[r valueForKey:@"listeningChapterPath"];self.chapterIndex=[[r valueForKey:@"listeningChapterIndex"] integerValue];
         [r setFollowPlayback:NO];self.reading=[self.positions.readingPosition copy];
+        if([p.backendName isEqual:@"AVAudioEngine"]){
+            NSDictionary *cold=p.diagnostics;self.report[@"initialPausedQueue"]=cold[@"queueDepth"]?:@(-1);
+            if(![self check:[cold[@"queueDepth"] unsignedIntegerValue]==0&&[cold[@"scheduledSegments"] unsignedIntegerValue]==0&&![cold[@"playIntent"] boolValue] name:@"coldPausedOpenHasNoFileCommands"])return;
+        }
         [r setPlaybackRate:2];[r setAutomaticRewindSeconds:10];[r seekToChapterTime:30];[self advance:1 timeout:25];break;
     }
     case 1:{
         if(p.state!=RBPlaybackPaused)return;
         if(![self check:fabs(p.chapterTime-30)<.2&&[self readingUnchanged] name:@"pausedSourceSeek"])return;
+        if([p.backendName isEqual:@"AVAudioEngine"]){
+            NSDictionary *cold=p.diagnostics;self.report[@"pausedSeekQueue"]=cold[@"queueDepth"]?:@(-1);
+            if(![self check:[cold[@"queueDepth"] unsignedIntegerValue]==0&&[cold[@"scheduledSegments"] unsignedIntegerValue]==0&&![cold[@"playIntent"] boolValue] name:@"coldPausedSeekHasNoFileCommands"])return;
+        }
         [r playNarration];[self advance:2 timeout:25];break;
     }
     case 2:{
         if(p.state!=RBPlaybackPlaying)return;
+        if([p.backendName isEqual:@"AVAudioEngine"]){
+            NSDictionary *primed=p.diagnostics;self.report[@"firstPlayingQueue"]=primed[@"queueDepth"]?:@(-1);
+            if(![self check:[primed[@"queueDepth"] unsignedIntegerValue]>0&&[primed[@"scheduledSegments"] unsignedIntegerValue]>0&&[primed[@"playIntent"] boolValue] name:@"explicitPlayPrimesColdQueue"])return;
+        }
         self.clockBefore=p.chapterTime;self.armedAt=RBUptime();
         if(![self check:[r configureSleepMode:RBSleepCountdown duration:2] name:@"countdownArmed"])return;
         [self advance:3 timeout:15];break;

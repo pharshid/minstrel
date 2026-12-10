@@ -98,7 +98,9 @@ in source control.
 
 ## Scheduler and end-of-stream expectations
 
-The production scheduler normally keeps approximately 30 seconds queued and
+Since 0.29, cold paused opens and seeks resolve the source/frame map without queuing file commands. Explicit Play primes the initial queue; pending Play enters Loading. The control harness verifies 24 consecutive paused seeks with zero queued commands, then requires more than 0.45 source seconds of advancement within a 2.1-second cold-start bound. Warm resume retains the previous timing check. The delayed-handoff tests request the incompatible successor after explicit Play, not during the cold paused open.
+
+During playback, the production scheduler normally keeps approximately 30 seconds queued and
 replenishes below 15 seconds. It retains at most two source resources and caps
 queued segments at 128. Contiguous clips from one source can share a scheduled
 range; cue mapping remains separate. Completion callbacks are not evidence that

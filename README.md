@@ -1,12 +1,12 @@
-# Minstrel 
+# Minstrel
 
 ## Minstrel Text native iOS 8 development
 
-The `ios8-modernization` branch contains **Minstrel Text**, a native Objective-C/Core Text reader for iPad mini 1 (ARMv7, iOS 8.4.1). **[Development version 0.28, build 28](tools/ios8/full-native/MILESTONE-0.28.md) is installed in the ordinary app.** The wide playback dock defaults to 52 points instead of 88; More reveals Sleep, Reading place, Resume audio and Follow pages in a 104-point expanded panel. The 0.27 side-navigation layout is retained. The timed reader has a 920-point portrait viewport and 664-point landscape viewport in programmatic layout checks.
+The `ios8-modernization` branch contains **Minstrel Text**, a native Objective-C/Core Text reader for iPad mini 1 (ARMv7, iOS 8.4.1). **[Development version 0.29, build 29](tools/ios8/full-native/MILESTONE-0.29.md) is installed in the ordinary app.**
 
-Fresh 0.28 checks passed all 14 host suites, reproduced all 159 objects and signed/unsigned ordinary IPAs, and passed reader 99/99, nested playback controls 30/30, captions 26/26, secondary UI 11/11, appearance 31/31, catalog 40/40, and four focused P0/listening gates across both EPUB audio backends. One earlier isolated AVAudioEngine listening attempt crashed in libAVFAudio; the retry passed, but the cause is unresolved. The 40,960-byte schema-5 ordinary database was byte-identical across installation; all three saved position rows remained preserved through two normal paused launches and validation cleanup. See [0.28 evidence](tools/ios8/full-native/tests/evidence/0.28-device-results.json) for the exact focused scope and limits.
+The 0.29 milestone mitigates the 0.28 paused-seek engine crash sequence by deferring cold file commands until explicit Play. Its 24 repeated paused seeks, PCM/AAC comparisons, delayed handoff cases, focused EPUB gates, reader and appearance tests passed. The root cause of the earlier crash remains unproven; physical and extended acceptance are still separate. All 14 host suites and 159-object reproducibility checks passed. The ordinary app was upgraded in place with all saved database rows preserved and both test bundles removed. See [0.29 evidence](tools/ios8/full-native/tests/evidence/0.29-device-results.json).
 
-The [0.27 milestone](tools/ios8/full-native/MILESTONE-0.27.md) records the preceding reader-chrome pass and full ten-gate EPUB regression matrix; that matrix is historical rather than fresh 0.28 evidence. Manual touch/VoiceOver acceptance, physical accessories, competing interruptions, prolonged listening and reboot restoration remain separate tasks.
+The [0.28 milestone](tools/ios8/full-native/MILESTONE-0.28.md) introduced the 52-point compact playback dock and 104-point expanded state. The [0.27 milestone](tools/ios8/full-native/MILESTONE-0.27.md) introduced side-margin navigation and records the earlier ten-gate EPUB regression matrix; that matrix is historical rather than fresh 0.29 evidence.
 
 Version [0.26](tools/ios8/full-native/MILESTONE-0.26.md) introduced the application-owned standalone player and passed MP3/M4B/ABZ background and separate-process persistence tests. ABZ tracks still require explicit selection; automatic sequencing and gapless transitions are not implemented.
 
