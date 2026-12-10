@@ -4,8 +4,14 @@
 @implementation RBMediaControls {
     BOOL _registered;
     BOOL _hasItem;
+    NSDictionary *_lastPublishedInfo;
 }
 - (BOOL)registered {return _registered;}
+- (NSDictionary *)lastPublishedInfo {return _lastPublishedInfo;}
+- (void)sendNowPlayingInfo:(NSDictionary *)information {
+    _lastPublishedInfo=[information copy];
+    [MPNowPlayingInfoCenter defaultCenter].nowPlayingInfo=_lastPublishedInfo;
+}
 - (void)install {
     if(_registered)return;
     MPRemoteCommandCenter *center=[MPRemoteCommandCenter sharedCommandCenter];
@@ -39,7 +45,15 @@
 }
 - (void)clear {
     _hasItem=NO;[self setEnabled:NO];
-    [MPNowPlayingInfoCenter defaultCenter].nowPlayingInfo=nil;
+    [self sendNowPlayingInfo:nil];
+}
+- (void)publishNowPlayingInfo:(NSDictionary *)information available:(BOOL)available {
+    if(!_registered)return;
+    double duration=[information[MPMediaItemPropertyPlaybackDuration] doubleValue];
+    if(!information.count||!isfinite(duration)||duration<=0){[self clear];return;}
+    _hasItem=available;
+    [self setEnabled:available];
+    [self sendNowPlayingInfo:information];
 }
 - (void)publishTitle:(NSString *)title chapter:(NSString *)chapter session:(RBPlaybackSession *)session chapterIndex:(NSUInteger)index chapterCount:(NSUInteger)count {
     if(!_registered||!session.chapterDuration)return;
@@ -48,7 +62,7 @@
     BOOL available=session.state==RBPlaybackPlaying||session.state==RBPlaybackPaused||session.state==RBPlaybackFinished;
     [self setEnabled:available];
     if(session.state==RBPlaybackLoading)[MPRemoteCommandCenter sharedCommandCenter].pauseCommand.enabled=YES;
-    [MPNowPlayingInfoCenter defaultCenter].nowPlayingInfo=@{
+    NSDictionary *information=@{
       MPMediaItemPropertyTitle:chapter?:@"Chapter",
       MPMediaItemPropertyAlbumTitle:title?:@"Minstrel",
       MPMediaItemPropertyPlaybackDuration:@(session.chapterDuration),
@@ -58,6 +72,7 @@
       MPNowPlayingInfoPropertyPlaybackQueueIndex:@(index),
       MPNowPlayingInfoPropertyPlaybackQueueCount:@(count)
     };
+    [self sendNowPlayingInfo:information];
 }
 - (void)observeCommand:(NSString *)name event:(MPRemoteCommandEvent *)event {
     void (^observer)(NSString *,MPRemoteCommandEvent *)=self.commandObserved;if(!observer)return;

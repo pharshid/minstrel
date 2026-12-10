@@ -1,6 +1,8 @@
 # Local ABZ audiobooks
 
-The Audiobooks browser includes local `.abz` files alongside MP3 and M4B files from Downloads and app Documents. Opening an archive shows its track list. Selecting a supported track prepares that one file and opens the existing audio player; the user then taps **Play**. Opening an archive or a track never starts playback automatically.
+**Current implementation: installed development version 0.26, build 26.** Fresh isolated-device ABZ playback/lease checks passed 50/50, including a real 63.936-second background interval and return to the original process. Separate seed/restore runs also restored the selected track at 8 seconds and 1.25×, paused, in a different process. [MILESTONE-0.26.md](MILESTONE-0.26.md) records those scoped results and the overall acceptance still in progress. Earlier archive-only results remain historical evidence.
+
+The Library → Sources → Audiobooks browser includes local `.abz` files alongside MP3 and M4B files from Downloads and app Documents. Opening an archive shows its track list. Selecting a supported track prepares that one file and opens the existing audio player; the user then taps **Play**. Opening an archive or a track never starts playback automatically.
 
 ## Ordering and supported tracks
 
@@ -12,11 +14,15 @@ Without a playlist, known audio filenames are sorted numerically (`Track2` befor
 
 `RBABZArchive` owns an indexed `RBArchiveService` on the serial `RBABZWorker` queue. Only the selected audio member is extracted, in 64 KiB streaming chunks through the existing CRC/length-checked extraction API. Audio is never expanded into an `NSData` object or extracted as a whole archive.
 
-There is one active ABZ cache lease. The selected file is limited to 128 MiB; failed, canceled and obsolete preparations remove their temporary directory. A live player or metadata load retains its lease. The reused `RBAudiobooks` controller invalidates obsolete UI work immediately, stops playback on departure, and releases the file only after all pending metadata loads have finished. It is valid to receive a short-lived “track still in use” message while a previously closed player finishes loading metadata; retrying after it closes avoids deleting a file still in use. Stale ABZ session folders are cleaned before the next extraction. The archive service also preserves its 64 MiB free-space reserve.
+There is one active ABZ cache lease. The selected file is limited to 128 MiB; failed, canceled and obsolete preparations remove their temporary directory. The application-owned `RBStandaloneAudioSession` retains the selected player and its file lease independently of `RBAudiobooks` or the archive screen. Returning to the track list or dismissing the browser therefore does not stop or delete an active track.
+
+**Close audio** saves and stops the selected item. Selecting a different track also closes the old item without autoplaying the replacement. Its lease is released only after the player and all outstanding metadata readers have finished. The close completion queues the next extraction after lease release on `RBABZWorker`, preserving the one-active-track rule. Generation checks prevent canceled or stale preparation from opening another player. Reopening the exact selected track reuses its live session when its source identity remains valid. Stale ABZ session folders are cleaned before the next extraction. The archive service also preserves its 64 MiB free-space reserve.
 
 Resume and speed are stored under the stable archive identity plus member path. The stable identity excludes the boot-specific mount device number and does not include the temporary extraction path or inode. Separately, current source and extracted-file identities are checked during loading and before each Play. These stat fingerprints detect ordinary file replacement or modification; they are local identities, not authentication.
 
-Playback reuses the established foreground player, seek slider, 15-second skips, speed control, embedded chapter navigation, interruption/route handling, and EPUB audio-session arbitration. Returning to the track list pauses the file. Automatic progression to the next archive track and background/lock-screen audiobook playback are not implemented.
+Playback uses the same persistent standalone session as MP3/M4B files: a source-time seek slider, 15-second backward and 30-second forward skips, speed, embedded chapter navigation, countdown/end-of-track sleep, interruption/route handling, and explicit ownership arbitration with EPUB narration. **More → Now playing**, **Library → Sources → Now playing**, and the Audiobooks browser reopen its controls without restarting the decoder. Background playback and shared Now Playing/remote-command integration are implemented. The recorded 0.26 ABZ fixture run observed an actual background/return cycle; physical lock-screen/accessory delivery, real interruptions and longer playback remain separate acceptance work.
+
+The archive remains an explicitly selected track list. Finishing a track does not start another. Automatic playlist progression, gapless cross-track playback and a whole-archive timeline are not implemented.
 
 ## Bounds and cancellation
 
@@ -26,7 +32,7 @@ Playback reuses the established foreground player, seek slider, 15-second skips,
 - Playlist metadata: at most 256 KiB of valid UTF-8; paths at most 4,096 bytes and playlist titles at most 1,024 UTF-8 bytes.
 - Selected audio/cache: one leased member, at most 128 MiB.
 
-Leaving the archive or backgrounding it cancels a pending selection. Extraction itself is bounded and synchronous on its worker; an already-running extraction finishes before cleanup rather than being interrupted mid-write. Request generations prevent stale work from opening a player. The audio player remains paused until a fresh user Play action passes the identity checks.
+Leaving the archive or backgrounding it cancels a pending selection, while a previously loaded active session retains its playback state. Extraction itself is bounded and synchronous on its worker; an already-running extraction finishes before cleanup rather than being interrupted mid-write. Request generations prevent stale work from opening a player. A newly selected track remains paused until an explicit Play action passes the identity checks.
 
 ## Verification
 
@@ -52,4 +58,6 @@ Copy the five generated `Minstrel-abz-*.abz` files to app Documents and launch w
 
 `RBRunABZValidation(directory)` in `RBABZValidation.h` consumes those fixtures. Call it from the main thread or another worker, not from `RBABZWorker` itself. It checks playlist order/Unicode, missing and unsupported rows, numeric fallback, extraction of just the selected member, live lease protection, no autoplay, stable resume keys across fresh cache files, source replacement, cancellation, CRC failure cleanup, playlist limits and empty audio rejection. Its result is a property-list-compatible dictionary containing `ok`, `runID` and individual checks.
 
-The native checks compile for ARMv7, but have not run on the physical iPad in this cloud session. Remaining acceptance includes real audio formats, extended playback, back navigation during metadata loading/extraction, background cancellation, interruption and route changes, speed/resume across an app restart, and physical-device memory/disk behavior.
+The [0.25 milestone](MILESTONE-0.25.md) records 13/13 physical archive assertions for its artifact. That archive result does not establish 0.26 playback lifecycle behavior. The new synthetic codec/playback fixtures in `tests/make-audiobook-fixtures.py` and `RBAudiobookValidation` separately exercise the application-owned session, view dismissal/reentry, saved position/rate, pending metadata cleanup, shared media commands and an optional actual background/return interval. See [AUDIOBOOKS.md](AUDIOBOOKS.md) for the invocation and report scope.
+
+For 0.26, the selected-track playback/lease run passed 50/50 checks and observed 63.936 seconds of actual background playback. The ABZ seed and restore gates passed 22/22 and 24/24 respectively, using the production stable archive/member resume key and a new process for restore. These receipts establish the tested fixture, lifecycle interval and process boundary. Manual track selection, physical accessory delivery, real competing-session interruptions, device-reboot restoration, longer playback, and representative memory/disk acceptance remain open. The remaining EPUB regressions and ordinary-app normal launches/previews are tracked separately in the milestone.

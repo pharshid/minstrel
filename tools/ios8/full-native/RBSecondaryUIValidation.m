@@ -86,7 +86,8 @@ NSDictionary *RBValidateSecondaryUI(void) {
                     @"sort":RBSecondaryFrame(sort.frame),@"visibleSearchFields":fieldFrames,@"visibleInternalScopeRows":@(internalScopes.count)}];
             }
             UITableViewCell *cell=[library tableView:library.tableView cellForRowAtIndexPath:[NSIndexPath indexPathForRow:0 inSection:0]];
-            cell.frame=CGRectMake(0,0,width,library.tableView.rowHeight);[cell setNeedsLayout];[cell layoutIfNeeded];
+            CGFloat actualHeight=[library tableView:library.tableView heightForRowAtIndexPath:[NSIndexPath indexPathForRow:0 inSection:0]];
+            cell.frame=CGRectMake(0,0,width,actualHeight);[cell setNeedsLayout];[cell layoutIfNeeded];
             NSMutableArray *labels=[NSMutableArray array],*bars=[NSMutableArray array],*frames=[NSMutableArray array];
             for(UIView *view in cell.contentView.subviews){
                 if(view.hidden)continue;

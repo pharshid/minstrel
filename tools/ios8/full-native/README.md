@@ -1,6 +1,22 @@
 # Minstrel Text: native iOS 8 reader
 
-**Installed development version: 0.25, build 25, with revised reader controls, direct text selection and read-along captions for synchronized EPUB narration.** It runs on the target iPad mini 1 (iPad2,6), ARMv7 and iOS 8.4.1. The ordinary Minstrel Text app was upgraded in place from 0.14. Its schema-5 reading database remained byte-identical through installation; two normal launches retained all saved position fields and rows apart from the expected update timestamp. Fresh isolated checks passed 97 reader assertions and 14 additional device runs, including both audio backends' same-process background/foreground checks. The [0.25 milestone](MILESTONE-0.25.md), [sanitized release evidence](tests/evidence/0.25-device-results.json), [current roadmap](ROADMAP.md), and [verification procedure](VERIFICATION.md) distinguish these results from remaining manual and extended acceptance. Earlier results remain available in the [0.14 device report](MILESTONE-0.14-DEVICE.md) and [historical baseline evidence](tests/evidence/0.14-device-results.json).
+**Current installed development version: [0.26, build 26](MILESTONE-0.26.md).** The ordinary Minstrel Text app is installed on the target iPad mini 1 (iPad2,6), ARMv7 and iOS 8.4.1. This version adds an application-owned standalone audiobook session, background-playback lifecycle handling, shared Now Playing and remote-command routing, sleep timers, safe ABZ lease handoff, and focused library/reader refinements.
+
+Fresh exports immediately before and after ordinary-app installation contained the same 40,960-byte reading database. Integrity was OK, schema was 5, and all three position records were preserved byte-for-byte at that installation boundary. **Ordinary-app normal-launch checks and final previews remain pending.** This installation result does not establish preservation after those launches.
+
+| Fresh 0.26 gate | Recorded result |
+| --- | --- |
+| Host regression and build reproducibility | All 14 suites passed; all 159 objects and signed/unsigned ordinary IPAs matched across two staging roots. |
+| MP3 standalone playback/lifecycle | 75/75 checks, including EPUB ownership handoffs and sleep behavior; 64.309 seconds in the actual background. |
+| M4B playback/chapters/lifecycle | 49/49 checks; three embedded chapters; 65.448 seconds in the actual background. |
+| ABZ selected-track playback/lease cleanup | 50/50 checks; 63.936 seconds in the actual background. |
+| Fresh-process audiobook persistence | Six passing seed/restore runs across MP3, M4B and ABZ; each pair restored 8 seconds at 1.25×, paused, in a different process. |
+| Reader and related UI groups | Reader 97/97; captions 26/26; controls 26/26; secondary UI 11/11; appearance 29/29; catalog 40/40. Nested groups are not added to the reader total. |
+| Existing EPUB playback regressions | P0 engine 35/35 passed; nine remaining runs are pending. |
+
+Acceptance remains in progress. The remaining EPUB runs and ordinary launches/previews are blocked on the legacy debugger's launch-observation issue; earlier results do not substitute for fresh receipts. Physical gestures, VoiceOver, lock-screen/accessory input, real interruptions, prolonged listening and device-reboot restoration remain separate limits. See the [0.26 milestone](MILESTONE-0.26.md), [current roadmap](ROADMAP.md) and [verification procedure](VERIFICATION.md).
+
+The [0.25 milestone](MILESTONE-0.25.md) and its [sanitized release evidence](tests/evidence/0.25-device-results.json) record the earlier reader overhaul, selection/caption work, installation and normal launches. Those are historical results. Earlier evidence remains in the [0.14 device report](MILESTONE-0.14-DEVICE.md) and [baseline summary](tests/evidence/0.14-device-results.json).
 
 ## Supported scope
 
@@ -8,20 +24,24 @@ Minstrel Text is an experimental native reader for local reflowable EPUBs, CBZ c
 
 Both EPUB audio backends support 0.5–2× pitch-preserving playback, explicit passage playback, seeking, −15/+30-second skips, and independent reading and listening positions. An ordinary text tap does not seek or start narration. The local library provides cached covers, metadata, sorting and separate reading/listening progress. Readers can set per-book appearance, display controls, a sleep timer and optional resume rewind. The persistent position key tolerates mount-device changes for the same local file. Replacing or copying a file can change its identity.
 
-The 0.14 milestone introduced [rendered-text search](FULL-TEXT-SEARCH.md), [verified bookmark navigation](BOOKMARKS.md), [persistent highlights, notes, export and dictionary lookup](ANNOTATIONS.md), [local MP3/M4B playback](AUDIOBOOKS.md), [ABZ audiobook archives](ABZ.md), [CBZ reading](COMICS.md), [native OPDS browsing and downloads](NATIVE-OPDS.md), and catalog filtering by declared series, subject and language. Its native automated results cover reader UI, offline OPDS, archive validation and catalog workflows. Later Storyteller acceptance is recorded below; real standalone audio codecs and manual physical interactions still require current-candidate acceptance.
+The 0.14 milestone introduced [rendered-text search](FULL-TEXT-SEARCH.md), [verified bookmark navigation](BOOKMARKS.md), [persistent highlights, notes, export and dictionary lookup](ANNOTATIONS.md), [local MP3/M4B playback](AUDIOBOOKS.md), [ABZ audiobook archives](ABZ.md), [CBZ reading](COMICS.md), [native OPDS browsing and downloads](NATIVE-OPDS.md), and catalog filtering by declared series, subject and language. Its native automated results cover reader UI, offline OPDS, archive validation and catalog workflows. Later Storyteller acceptance is recorded below. Fresh 0.26 standalone MP3, M4B and ABZ fixture playback is recorded above; broader media compatibility and manual physical interactions require separate acceptance.
 
-### Everyday controls in 0.25
+### Everyday controls in 0.26
 
 Long press a word on the rendered page, then drag the in-page selection handles to adjust the selection. The selection menu offers **Copy**, **Define** and **Highlight**. When the selected passage has synchronized narration, **Listen from here** explicitly moves playback to that passage. An ordinary text tap only clears an existing selection; it does not seek, start audio or open a selection popup.
 
 | Control | Purpose |
 |---|---|
-| **Library → Sources** | Open Audiobooks, Comics (CBZ), or Online catalogs. Returning to Library refreshes its local EPUB inventory. |
+| **Library → Sources** | Open Audiobooks, Comics (CBZ), or Online catalogs. Now playing appears when a standalone item is selected. Returning to Library refreshes its local EPUB inventory. |
 | **Contents** | Browse the publication's chapters and section links. Reader utilities are in Reading tools. |
-| **More / Reading tools** | Open Search this book, Bookmarks, Notes & highlights, Select text, Links & media, Full screen and Reading help; Storyteller sync appears for an associated edition. |
+| **More / Reading tools** | Open Search this book, Bookmarks, Notes & highlights, Select text, Links & media, Full screen and Reading help; Storyteller sync appears for an associated edition. Now playing reopens a selected standalone audiobook without changing playback. |
 | **Aa / Reading appearance** | Adjust this book's typography, theme and display options. |
 | **Playback controls** | Play/pause, skip back 15 or forward 30 seconds, seek and adjust speed. Reading place, Resume audio and Follow pages keep their distinct reading/listening purposes. |
 | **Read-along captions** | Show only the current verified narrated fragment, with native selectable text and scrolling for a long passage. |
+| **Standalone player: Back / Done** | Leave the player screen while retaining the selected audio session and its playback state. |
+| **Standalone player: Close audio** | Stop the selected audiobook and release its decoder and, after pending metadata work finishes, its extracted ABZ lease. |
+
+The 0.26 standalone player provides Play/Pause, a source-time slider, −15/+30-second skips, speed, embedded chapter navigation, and a countdown or end-of-track sleep timer. Browsing Audiobooks does not pause EPUB narration. Explicit Play transfers audio ownership; opening a file or choosing a different ABZ track does not autoplay. The application session continues playback while browsing or backgrounded; the recorded 0.26 fixture runs verified the real background intervals listed above and return to each original process. See [AUDIOBOOKS.md](AUDIOBOOKS.md) and [ABZ.md](ABZ.md) for lifecycle and validation scope. ABZ next-track selection remains explicit; no automatic or gapless playlist progression is claimed.
 
 Captions use the verified logical text associated with the current prerecorded EPUB Media Overlay fragment. They replace the ordinary page and its narration highlight while enabled; toggling the presentation does not seek, start audio or overwrite the independent reading position. Pause narration before selecting a caption so the next passage does not replace the selection. Loading and unavailable text have explicit states. This mode does not generate a transcript for standalone audio, invent word timing, or add text-to-speech. The [UI/UX research and design record](UI-UX-OVERHAUL-RESEARCH.md) distinguishes this behavior from Thorium's separate TTS overlay.
 

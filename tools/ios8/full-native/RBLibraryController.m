@@ -3,10 +3,39 @@
 #import "RBReaderStyle.h"
 #import <math.h>
 
+static CGFloat RBLibraryCoverWidth(CGFloat rowWidth) {return rowWidth>=500?64:52;}
+static NSString *RBLibraryMetadata(NSDictionary *book) {
+    NSMutableArray *details=[NSMutableArray array];
+    for(NSString *field in @[@"series",@"languages",@"tags"])
+        if([book[field] count])[details addObject:[book[field] componentsJoinedByString:@", "]];
+    return [details componentsJoinedByString:@" · "];
+}
+static BOOL RBLibraryHasListening(NSDictionary *book) {
+    return [book[@"timedSections"] count]>0||[book[@"listeningProgress"] floatValue]>0;
+}
+static CGFloat RBLibraryTitleHeight(NSString *text,UIFont *font,CGFloat width) {
+    CGRect bounds=[text boundingRectWithSize:CGSizeMake(MAX(1,width),CGFLOAT_MAX) options:NSStringDrawingUsesLineFragmentOrigin|NSStringDrawingUsesFontLeading attributes:@{NSFontAttributeName:font} context:nil];
+    return MIN(ceil(font.lineHeight*2),MAX(ceil(font.lineHeight),ceil(bounds.size.height)));
+}
 static CGFloat RBLibraryRowHeight(void) {
+    // Conservative fallback for estimates; actual rows are measured below.
     return MAX((CGFloat)140,ceil([UIFont preferredFontForTextStyle:UIFontTextStyleHeadline].lineHeight*2)+
         ceil([UIFont preferredFontForTextStyle:UIFontTextStyleSubheadline].lineHeight)+
         ceil([UIFont preferredFontForTextStyle:UIFontTextStyleFootnote].lineHeight)*3+32);
+}
+static CGFloat RBLibraryHeightForBook(NSDictionary *book,CGFloat rowWidth) {
+    CGFloat cover=RBLibraryCoverWidth(rowWidth);
+    // Reserve room for either native accessory style. The visible cell then
+    // uses its actual content width; a checkmark must not resize the cover.
+    CGFloat textWidth=MAX(1,rowWidth-64-(cover+32)-16);
+    UIFont *title=[UIFont preferredFontForTextStyle:UIFontTextStyleHeadline];
+    CGFloat foot=ceil([UIFont preferredFontForTextStyle:UIFontTextStyleFootnote].lineHeight);
+    CGFloat y=10+RBLibraryTitleHeight(book[@"title"]?:@"Untitled book",title,textWidth)+2;
+    if([book[@"author"] length])y+=ceil([UIFont preferredFontForTextStyle:UIFontTextStyleSubheadline].lineHeight)+1;
+    if(RBLibraryMetadata(book).length)y+=foot+3;
+    if([book[@"readingText"] length])y+=foot+6;
+    if(RBLibraryHasListening(book))y+=foot+6;
+    return ceil(MAX(cover*1.5+24,y+12));
 }
 @interface RBLibraryCell : UITableViewCell
 @property(nonatomic,strong) UIImageView *coverView;
@@ -46,17 +75,20 @@ static CGFloat RBLibraryRowHeight(void) {
 }
 - (void)layoutSubviews {
     [super layoutSubviews];
-    CGFloat width=self.contentView.bounds.size.width,coverWidth=width>=500?76:56,left=coverWidth+32,right=MAX(0,width-left-16);
+    CGFloat width=self.contentView.bounds.size.width,coverWidth=RBLibraryCoverWidth(self.bounds.size.width),left=coverWidth+32,right=MAX(0,width-left-16);
     self.coverView.frame=CGRectMake(16,12,coverWidth,coverWidth*1.5);
     self.coverPlaceholder.frame=self.coverView.frame;
-    CGFloat y=10,titleHeight=ceil(self.bookTitle.font.lineHeight*2),foot=ceil(self.readingLabel.font.lineHeight);
+    CGFloat y=10,titleHeight=RBLibraryTitleHeight(self.bookTitle.text,self.bookTitle.font,right),foot=ceil(self.readingLabel.font.lineHeight);
     self.bookTitle.frame=CGRectMake(left,y,right,titleHeight);y+=titleHeight+2;
-    self.author.frame=CGRectMake(left,y,right,ceil(self.author.font.lineHeight));y=CGRectGetMaxY(self.author.frame)+1;
-    self.metadataLabel.frame=CGRectMake(left,y,right,ceil(self.metadataLabel.font.lineHeight));y=CGRectGetMaxY(self.metadataLabel.frame)+3;
-    self.readingLabel.frame=CGRectMake(left,y,right,foot);y+=foot+1;
-    self.readingBar.frame=CGRectMake(left,y,right,2);y+=5;
-    self.listeningLabel.frame=CGRectMake(left,y,right,foot);y+=foot+1;
-    self.listeningBar.frame=CGRectMake(left,y,right,2);
+    self.author.frame=self.author.hidden?CGRectZero:CGRectMake(left,y,right,ceil(self.author.font.lineHeight));
+    if(!self.author.hidden)y=CGRectGetMaxY(self.author.frame)+1;
+    self.metadataLabel.frame=self.metadataLabel.hidden?CGRectZero:CGRectMake(left,y,right,ceil(self.metadataLabel.font.lineHeight));
+    if(!self.metadataLabel.hidden)y=CGRectGetMaxY(self.metadataLabel.frame)+3;
+    self.readingLabel.frame=self.readingLabel.hidden?CGRectZero:CGRectMake(left,y,right,foot);
+    self.readingBar.frame=self.readingBar.hidden?CGRectZero:CGRectMake(left,y+foot+1,right,2);
+    if(!self.readingLabel.hidden)y+=foot+6;
+    self.listeningLabel.frame=self.listeningLabel.hidden?CGRectZero:CGRectMake(left,y,right,foot);
+    self.listeningBar.frame=self.listeningBar.hidden?CGRectZero:CGRectMake(left,y+foot+1,right,2);
 }
 - (void)showBook:(NSDictionary *)book {
     NSData *thumbnail=book[@"cover"];
@@ -64,18 +96,20 @@ static CGFloat RBLibraryRowHeight(void) {
     self.coverPlaceholder.hidden=self.coverView.image!=nil;
     NSString *title=book[@"title"]?:@"Untitled book";
     self.coverPlaceholder.text=title.length?[[title substringWithRange:[title rangeOfComposedCharacterSequenceAtIndex:0]] uppercaseString]:@"";
-    self.bookTitle.text=title;self.author.text=[book[@"author"] length]?book[@"author"]:@"Unknown author";
-    NSMutableArray *details=[NSMutableArray array];
-    for(NSString *field in @[@"series",@"languages",@"tags"])
-        if([book[field] count])[details addObject:[book[field] componentsJoinedByString:@", "]];
-    self.metadataLabel.text=[details componentsJoinedByString:@" · "];
+    self.bookTitle.text=title;self.author.text=book[@"author"];
+    self.author.hidden=!self.author.text.length;
+    self.metadataLabel.text=RBLibraryMetadata(book);self.metadataLabel.hidden=!self.metadataLabel.text.length;
     self.readingLabel.text=book[@"readingText"];
+    self.readingLabel.hidden=self.readingBar.hidden=!self.readingLabel.text.length;
     self.listeningLabel.text=[book[@"listeningText"] stringByReplacingOccurrencesOfString:@"Timed section" withString:@"Section"];
+    self.listeningLabel.hidden=self.listeningBar.hidden=!RBLibraryHasListening(book);
     self.readingBar.progress=[book[@"readingProgress"] floatValue];self.listeningBar.progress=[book[@"listeningProgress"] floatValue];
-    self.listeningBar.hidden=![book[@"timedSections"] count]&&![book[@"listeningProgress"] floatValue];
     self.accessoryType=[book[@"selected"] boolValue]?UITableViewCellAccessoryCheckmark:UITableViewCellAccessoryDisclosureIndicator;
     self.accessibilityTraits=UIAccessibilityTraitButton|([book[@"selected"] boolValue]?UIAccessibilityTraitSelected:0);
-    self.accessibilityLabel=[NSString stringWithFormat:@"%@, %@. %@. %@. %@.",self.bookTitle.text,self.author.text,self.metadataLabel.text,self.readingLabel.text?:@"",self.listeningLabel.text?:@""];
+    NSMutableArray *spoken=[NSMutableArray array];
+    for(UILabel *label in @[self.bookTitle,self.author,self.metadataLabel,self.readingLabel,self.listeningLabel])
+        if(!label.hidden&&label.text.length)[spoken addObject:label.text];
+    self.accessibilityLabel=[spoken componentsJoinedByString:@". "];
     self.accessibilityHint=@"Opens the book at its saved reading position";
     [self setNeedsLayout];
 }
@@ -93,6 +127,7 @@ static CGFloat RBLibraryRowHeight(void) {
 @property(nonatomic,strong) UIView *headerView,*footerView;
 @property(nonatomic,strong) UIBarButtonItem *refreshItem,*sourcesItem;
 @property(nonatomic) BOOL loading,refreshAgain,appeared;
+@property(nonatomic) CGFloat measuredWidth;
 @property(nonatomic,strong) NSDictionary *statistics;
 @property(nonatomic,strong) NSError *loadError;
 @end
@@ -135,6 +170,7 @@ static CGFloat RBLibraryRowHeight(void) {
     self.tableView.tableHeaderView=self.headerView;
     self.refreshControl=[UIRefreshControl new];[self.refreshControl addTarget:self action:@selector(refreshCatalog) forControlEvents:UIControlEventValueChanged];
     [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(typeSizeChanged:) name:UIContentSizeCategoryDidChangeNotification object:nil];
+    [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(typeSizeChanged:) name:UIAccessibilityBoldTextStatusDidChangeNotification object:nil];
     [self updateSortControl];[self refreshCatalog];
 }
 - (void)dealloc {[[NSNotificationCenter defaultCenter] removeObserver:self];}
@@ -147,6 +183,7 @@ static CGFloat RBLibraryRowHeight(void) {
 }
 - (void)viewDidLayoutSubviews {
     [super viewDidLayoutSubviews];CGFloat w=self.tableView.bounds.size.width;
+    if(fabs(w-self.measuredWidth)>.5){self.measuredWidth=w;[self.tableView reloadData];}
     CGFloat scopeHeight=self.scopeControl.hidden?0:52,headerHeight=104+scopeHeight;
     self.search.frame=CGRectMake(0,0,w,48);
     self.scopeControl.frame=CGRectMake(16,52,MAX(0,w-32),44);
@@ -188,7 +225,7 @@ static CGFloat RBLibraryRowHeight(void) {
     else if(self.loadError)self.status.text=[NSString stringWithFormat:@"Could not refresh the library. %@\nPull down to try again.",self.loadError.localizedDescription];
     else if(!self.records.count)self.status.text=@"No books yet\nAdd an EPUB from Sources, or copy it to Minstrel’s Documents.";
     else if(!self.visibleRows.count)self.status.text=@"No matching books\nTry a different search or choose All.";
-    else if(self.visibleRows.count==self.records.count)self.status.text=[NSString stringWithFormat:@"%lu books",(unsigned long)self.records.count];
+    else if(self.visibleRows.count==self.records.count)self.status.text=[NSString stringWithFormat:@"%lu %@",(unsigned long)self.records.count,self.records.count==1?@"book":@"books"];
     else self.status.text=[NSString stringWithFormat:@"%lu of %lu books",(unsigned long)self.visibleRows.count,(unsigned long)self.records.count];
     [self.tableView reloadData];[self.view setNeedsLayout];
 }
@@ -206,6 +243,10 @@ static CGFloat RBLibraryRowHeight(void) {
     });
 }
 - (NSInteger)tableView:(UITableView *)table numberOfRowsInSection:(NSInteger)section {return self.visibleRows.count;}
+- (CGFloat)tableView:(UITableView *)table heightForRowAtIndexPath:(NSIndexPath *)indexPath {
+    if(indexPath.row>=self.visibleRows.count)return RBLibraryRowHeight();
+    return RBLibraryHeightForBook(self.visibleRows[indexPath.row],table.bounds.size.width);
+}
 - (UITableViewCell *)tableView:(UITableView *)table cellForRowAtIndexPath:(NSIndexPath *)indexPath {
     RBLibraryCell *cell=[table dequeueReusableCellWithIdentifier:@"book"];
     if(!cell)cell=[[RBLibraryCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:@"book"];

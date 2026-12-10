@@ -12,8 +12,13 @@
 // Optional diagnostic observer; receives commands without claiming input origin.
 @property(nonatomic,copy) void (^commandObserved)(NSString *name,MPRemoteCommandEvent *event);
 @property(nonatomic,readonly) BOOL registered;
+// Exact immutable dictionary most recently assigned to MPNowPlayingInfoCenter.
+// This records app publication, not acknowledgement by the system media UI.
+@property(nonatomic,readonly,copy) NSDictionary *lastPublishedInfo;
 - (void)install;
 - (void)publishTitle:(NSString *)title chapter:(NSString *)chapter session:(RBPlaybackSession *)session chapterIndex:(NSUInteger)index chapterCount:(NSUInteger)count;
+// The same registered command targets serve the selected standalone session.
+- (void)publishNowPlayingInfo:(NSDictionary *)information available:(BOOL)available;
 - (void)clear;
 - (MPRemoteCommandHandlerStatus)play:(MPRemoteCommandEvent *)event;
 - (MPRemoteCommandHandlerStatus)pause:(MPRemoteCommandEvent *)event;

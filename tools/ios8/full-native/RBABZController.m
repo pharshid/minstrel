@@ -1,6 +1,7 @@
 #import "RBABZController.h"
 #import "RBABZArchive.h"
 #import "RBAudiobooks.h"
+#import "RBStandaloneAudioSession.h"
 #import "RBReaderStyle.h"
 #import <math.h>
 
@@ -89,27 +90,40 @@
     if(_opening||_listing||index.row<0||index.row>=(NSInteger)_tracks.count)return;
     NSDictionary *row=_tracks[index.row];
     if([row[@"reason"] length]){self.navigationItem.prompt=row[@"reason"];return;}
+    RBStandaloneAudioSession *session=[RBStandaloneAudioSession sharedSession];
+    NSString *resumeKey=[NSString stringWithFormat:@"RBABZ/v1/%@/%@",_archive.stableIdentity,row[@"member"]];
+    if([session.resumeKey isEqual:resumeKey]&&(session.ready||session.loading)&&[session.diagnostics[@"sourceValid"] boolValue]){
+        UIViewController *player=[RBAudiobooks currentPlayerController];
+        if(player)[self.navigationController pushViewController:player animated:YES];return;
+    }
     _opening=YES;self.navigationItem.rightBarButtonItem.enabled=NO;[_load cancel];_load=[NSOperation new];NSOperation *token=_load;
     NSUInteger generation=++_generation;RBABZArchive *archive=_archive;
     self.navigationItem.prompt=@"Preparing selected track…";[table reloadData];
     __weak RBABZController *weakSelf=self;
-    dispatch_async(RBABZWorker(),^{@autoreleasepool{
-        NSError *error=nil;NSDictionary *track=[archive prepareMember:row[@"member"] cancellation:token error:&error];
-        if(token.cancelled){if(track)[archive releaseTrack:track];return;}
-        dispatch_async(dispatch_get_main_queue(),^{
-            RBABZController *owner=weakSelf;
-            if(!owner||owner->_generation!=generation||token.cancelled||!owner.view.window||[UIApplication sharedApplication].applicationState!=UIApplicationStateActive){
-                if(track)dispatch_async(RBABZWorker(),^{[archive releaseTrack:track];});return;
-            }
-            owner->_opening=NO;owner->_load=nil;owner.navigationItem.rightBarButtonItem.enabled=YES;[owner.tableView reloadData];
-            owner.navigationItem.prompt=track?nil:error.localizedDescription;
-            if(!track)return;
-            RBAudiobooks *player=[[RBAudiobooks alloc] initWithFilePath:track[@"path"] resumeKey:track[@"resumeKey"]
-                validateSource:^BOOL{return RBABZPreparedTrackIsCurrent(track);}
-                released:^{dispatch_async(RBABZWorker(),^{[archive releaseTrack:track];});}];
-            player.title=row[@"title"];
-            [owner.navigationController pushViewController:player animated:YES];
-        });
-    }});
+    // The archive permits one active extracted track. Retire the selected
+    // player and await its metadata readers before queueing another extraction.
+    // The old release callback queues on RBABZWorker before this completion.
+    [session closeWithCompletion:^{
+        RBABZController *current=weakSelf;
+        if(!current||current->_generation!=generation||token.cancelled)return;
+        dispatch_async(RBABZWorker(),^{@autoreleasepool{
+            NSError *error=nil;NSDictionary *track=[archive prepareMember:row[@"member"] cancellation:token error:&error];
+            if(token.cancelled){if(track)[archive releaseTrack:track];return;}
+            dispatch_async(dispatch_get_main_queue(),^{
+                RBABZController *owner=weakSelf;
+                if(!owner||owner->_generation!=generation||token.cancelled||!owner.view.window||[UIApplication sharedApplication].applicationState!=UIApplicationStateActive){
+                    if(track)dispatch_async(RBABZWorker(),^{[archive releaseTrack:track];});return;
+                }
+                owner->_opening=NO;owner->_load=nil;owner.navigationItem.rightBarButtonItem.enabled=YES;[owner.tableView reloadData];
+                owner.navigationItem.prompt=track?nil:error.localizedDescription;
+                if(!track)return;
+                RBAudiobooks *player=[[RBAudiobooks alloc] initWithFilePath:track[@"path"] resumeKey:track[@"resumeKey"]
+                    validateSource:^BOOL{return RBABZPreparedTrackIsCurrent(track);}
+                    released:^{dispatch_async(RBABZWorker(),^{[archive releaseTrack:track];});}];
+                player.title=row[@"title"];
+                [owner.navigationController pushViewController:player animated:YES];
+            });
+        }});
+    }];
 }
 @end

@@ -83,6 +83,10 @@ static NSString *RBSpokenPlaybackTime(double seconds) {
         _followButton.titleLabel.font=[UIFont systemFontOfSize:14];_followButton.titleLabel.numberOfLines=1;
         _followButton.titleLabel.adjustsFontSizeToFitWidth=NO;_followButton.titleLabel.textAlignment=NSTextAlignmentCenter;
         _followButton.titleLabel.lineBreakMode=NSLineBreakByTruncatingTail;
+        for(UIButton *button in @[_readingButton,_listeningButton]){
+            button.titleLabel.numberOfLines=2;button.titleLabel.textAlignment=NSTextAlignmentCenter;
+            button.titleLabel.lineBreakMode=NSLineBreakByWordWrapping;button.titleLabel.adjustsFontSizeToFitWidth=NO;
+        }
         _readingButton.accessibilityHint=@"Returns to your reading position. Narration keeps its own position.";
         _listeningButton.accessibilityHint=@"Starts playback from your saved listening position and follows the narration.";
         _followButton.accessibilityHint=@"Choose whether narration turns the ordinary book pages. Turning a page yourself stops following. Captions have their own presentation.";
@@ -121,8 +125,10 @@ static NSString *RBSpokenPlaybackTime(double seconds) {
         positionStart=x+12;positionSpace=MAX(132,w-inset-positionStart);
         self.positionRule.hidden=NO;self.positionRule.frame=CGRectMake(x+5,54,1/[UIScreen mainScreen].scale,24);
     }else{
-        [self.readingButton setTitle:@"Read" forState:UIControlStateNormal];
-        [self.listeningButton setTitle:@"Listen" forState:UIControlStateNormal];
+        // Keep the destination and playback intent explicit even at 320 pt.
+        // Two lines fit inside the existing 44-point target without tiny type.
+        [self.readingButton setTitle:@"Reading place" forState:UIControlStateNormal];
+        [self.listeningButton setTitle:@"Resume audio" forState:UIControlStateNormal];
         CGFloat transportSpace=MAX(0,usable-gap*(transport.count-1));
         for(NSUInteger i=0;i<transport.count;i++){
             CGFloat left=floor(inset+transportSpace*i/transport.count+gap*i),right=floor(inset+transportSpace*(i+1)/transport.count+gap*i);

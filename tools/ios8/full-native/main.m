@@ -23,6 +23,8 @@
 #import "RBLibraryCatalog.h"
 #import "RBLibraryController.h"
 #import "RBAudiobooks.h"
+#import "RBStandaloneAudioSession.h"
+#import "RBAudiobookValidation.h"
 #import "RBOPDSController.h"
 #import "RBComics.h"
 #import "RBComicValidation.h"
@@ -178,6 +180,7 @@ static NSDictionary *RBMemory(void) {
 @property(nonatomic,strong) RBPlaybackSession *playback;
 @property(nonatomic,strong) RBMediaControls *media;
 @property(nonatomic,weak) RBAudiobooks *audiobookBrowser;
+@property(nonatomic) BOOL audiobookTesting,audiobookTestStarted;
 @property(nonatomic,copy) NSString *prefetchRequestedFor;
 @property(nonatomic,copy) NSString *prefetchReady;
 @property(nonatomic,copy) NSString *preparedChapterPath;
@@ -274,6 +277,7 @@ static double RBListeningUptime(void){return [NSProcessInfo processInfo].systemU
     self.storytellerLiveReaderTesting=[[NSBundle mainBundle].bundleIdentifier isEqual:@"local.dev.minstreltext.validation"]&&[args containsObject:@"--verify-storyteller-reader-live"];
     self.comicTesting=[args containsObject:@"--verify-native-comics"];
     self.abzTesting=[args containsObject:@"--verify-native-abz"];
+    self.audiobookTesting=[[NSBundle mainBundle].bundleIdentifier isEqual:@"local.dev.minstreltext.validation"]&&[args containsObject:@"--verify-native-audiobook"];
     self.p0Testing=[args containsObject:@"--verify-native-p0"];
     self.speedTesting=[args containsObject:@"--verify-native-speed"];
     self.enduranceSeconds=180;self.enduranceRate=1;
@@ -316,10 +320,10 @@ static double RBListeningUptime(void){return [NSProcessInfo processInfo].systemU
     [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(restoreBookBrightness:) name:UIApplicationWillResignActiveNotification object:nil];
     self.view.backgroundColor=RBReadingBackground(self.typographyOptions);
     NSError *storeError=nil;
-    NSString *database=self.storytellerLiveReaderTesting?@"native-storyteller-reader-live.sqlite":self.listeningTesting?@"native-listening-test.sqlite":self.appearanceTesting?@"native-appearance-test.sqlite":self.p0Testing?@"native-p0-test.sqlite":self.readerUITesting?@"native-reader-ui-test.sqlite":self.textLibraryTesting?@"native-plain-test.sqlite":self.libraryTesting?@"native-library-test.sqlite":((self.storageWriteTest||self.storageRestoreTest)?@"native-reading-test.sqlite":@"native-reading.sqlite");
+    NSString *database=self.audiobookTesting?@"native-audiobook-reader-test.sqlite":self.storytellerLiveReaderTesting?@"native-storyteller-reader-live.sqlite":self.listeningTesting?@"native-listening-test.sqlite":self.appearanceTesting?@"native-appearance-test.sqlite":self.p0Testing?@"native-p0-test.sqlite":self.readerUITesting?@"native-reader-ui-test.sqlite":self.textLibraryTesting?@"native-plain-test.sqlite":self.libraryTesting?@"native-library-test.sqlite":((self.storageWriteTest||self.storageRestoreTest)?@"native-reading-test.sqlite":@"native-reading.sqlite");
     // Independent validation launches always begin at their fixture's initial
     // chapter. Reopening books within a run still exercises saved positions.
-    if(self.p0Testing||self.readerUITesting||self.appearanceTesting||self.listeningTesting||self.storytellerLiveReaderTesting)[[NSFileManager defaultManager] removeItemAtPath:RBReportPath(database) error:nil];
+    if(self.audiobookTesting||self.p0Testing||self.readerUITesting||self.appearanceTesting||self.listeningTesting||self.storytellerLiveReaderTesting)[[NSFileManager defaultManager] removeItemAtPath:RBReportPath(database) error:nil];
     if(!self.abzTesting&&!self.comicTesting&&!self.smilTesting&&!self.catalogTesting&&!self.testing&&!self.transitionTesting&&!self.cacheRepairTest&&!self.lifecycleTesting&&!self.realInterruptionTesting&&!self.backgroundFallbackTesting&&!self.speedTesting)
         self.readingStore=[[RBReadingStore alloc] initWithPath:RBReportPath(database) error:&storeError];
     self.storageFailed=storeError!=nil;
@@ -341,11 +345,13 @@ static double RBListeningUptime(void){return [NSProcessInfo processInfo].systemU
     [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(annotationsDidChange:) name:RBAnnotationsDidChangeNotification object:self.readingStore];
     self.transitionReport=[NSMutableDictionary dictionaryWithDictionary:@{@"runID":[NSUUID UUID].UUIDString,@"startedAt":[NSDate date]}];
     __weak RBReader *weakSelf=self;
-    self.media.playRequested=^{[weakSelf playNarration];};
-    self.media.pauseRequested=^{[weakSelf pauseNarration];};
-    self.media.toggleRequested=^{[weakSelf toggle];};
-    self.media.skipRequested=^(double seconds){[weakSelf skipNarrationBySeconds:seconds];};
-    self.media.rateRequested=^(double rate){[weakSelf setPlaybackRate:rate];};
+    self.media.playRequested=^{RBStandaloneAudioSession *audio=[RBStandaloneAudioSession sharedSession];if(audio.ownsPlayback)[audio play];else [weakSelf playNarration];};
+    self.media.pauseRequested=^{RBStandaloneAudioSession *audio=[RBStandaloneAudioSession sharedSession];if(audio.ownsPlayback)[audio pause];else [weakSelf pauseNarration];};
+    self.media.toggleRequested=^{RBStandaloneAudioSession *audio=[RBStandaloneAudioSession sharedSession];if(audio.ownsPlayback)[audio toggle];else [weakSelf toggle];};
+    self.media.skipRequested=^(double seconds){RBStandaloneAudioSession *audio=[RBStandaloneAudioSession sharedSession];if(audio.ownsPlayback)[audio skipBy:seconds];else [weakSelf skipNarrationBySeconds:seconds];};
+    self.media.rateRequested=^(double rate){RBStandaloneAudioSession *audio=[RBStandaloneAudioSession sharedSession];if(audio.ownsPlayback)audio.playbackRate=rate;else [weakSelf setPlaybackRate:rate];};
+    [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(standaloneAudioWillPlay:) name:RBStandaloneAudioSessionWillPlayNotification object:nil];
+    [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(standaloneAudioChanged:) name:RBStandaloneAudioSessionDidChangeNotification object:nil];
     self.media.commandObserved=^(NSString *name,MPRemoteCommandEvent *event){[weakSelf.hardwareObserver recordRemoteCommand:name event:event];};
     [self.media install];
     self.playback.assetLoader=^(NSString *member,RBAssetCompletion completion){
@@ -462,6 +468,7 @@ static double RBListeningUptime(void){return [NSProcessInfo processInfo].systemU
         UISwipeGestureRecognizer *swipe=[[UISwipeGestureRecognizer alloc] initWithTarget:self action:@selector(turnPage:)];
         swipe.direction=[direction unsignedIntegerValue];swipe.delegate=self;[swipe requireGestureRecognizerToFail:selectionGesture];[self.reader addGestureRecognizer:swipe];[narrationTap requireGestureRecognizerToFail:swipe];
     }
+    if(self.audiobookTesting){self.status.text=@"Preparing audiobook playback verification…";[self controls];return;}
     if(self.abzTesting){self.status.text=@"Preparing audiobook archive verification…";[self controls];return;}
     if(self.comicTesting){self.status.text=@"Preparing comic verification…";[self controls];return;}
     if(self.smilTesting){RBRunSMILValidation(self);return;}
@@ -495,6 +502,7 @@ static double RBListeningUptime(void){return [NSProcessInfo processInfo].systemU
         UINavigationController *nav=[[UINavigationController alloc] initWithRootViewController:catalog];nav.modalPresentationStyle=UIModalPresentationFormSheet;
         [self presentViewController:nav animated:YES completion:^{[catalog signInToStorytellerOrigin:origin];}];
     }
+    [self startAudiobookValidationIfNeeded];
     if(self.abzTesting&&!self.abzTestStarted){
         self.abzTestStarted=YES;
         NSString *directory=NSSearchPathForDirectoriesInDomains(NSDocumentDirectory,NSUserDomainMask,YES).firstObject;
@@ -512,9 +520,24 @@ static double RBListeningUptime(void){return [NSProcessInfo processInfo].systemU
         self.comicTestStarted=YES;RBRunComicValidation(self);
     }
 }
+- (void)startAudiobookValidationIfNeeded {
+    if(!self.audiobookTesting||self.audiobookTestStarted||!self.isViewLoaded||!self.view.window||self.presentedViewController||[UIApplication sharedApplication].applicationState!=UIApplicationStateActive)return;
+    self.audiobookTestStarted=YES;RBRunAudiobookValidation(self,self.media);
+}
+- (void)audiobookValidationOpenPublication:(NSString *)path {
+    if(self.audiobookTesting)[self openPublication:path];
+}
+- (void)audiobookValidationPlayReader {
+    if(self.audiobookTesting){[self setFollowPlayback:NO];[self playNarration];}
+}
+- (NSDictionary *)audiobookValidationReaderSnapshot {
+    if(!self.audiobookTesting)return @{};
+    BOOL ready=self.chapter&&!self.busy&&!self.displayLoading&&!self.typographyRendering&&self.playback.state!=RBPlaybackLoading;
+    return @{@"ready":@(ready),@"playing":@(self.playback.state==RBPlaybackPlaying),@"readingPosition":self.positionCoordinator.readingPosition?:@{}};
+}
 - (void)dealloc {[[NSNotificationCenter defaultCenter] removeObserver:self];}
 - (BOOL)isTestLaunch {
-    return self.storytellerLiveReaderTesting||self.abzTesting||self.comicTesting||self.smilTesting||self.listeningTesting||self.appearanceTesting||self.catalogTesting||self.p0Testing||self.speedTesting||self.testing||self.transitionTesting||self.lifecycleTesting||self.libraryTesting||self.textLibraryTesting||self.storageWriteTest||self.storageRestoreTest||self.cacheRepairTest||self.readerUITesting||self.realInterruptionTesting||self.backgroundFallbackTesting;
+    return self.audiobookTesting||self.storytellerLiveReaderTesting||self.abzTesting||self.comicTesting||self.smilTesting||self.listeningTesting||self.appearanceTesting||self.catalogTesting||self.p0Testing||self.speedTesting||self.testing||self.transitionTesting||self.lifecycleTesting||self.libraryTesting||self.textLibraryTesting||self.storageWriteTest||self.storageRestoreTest||self.cacheRepairTest||self.readerUITesting||self.realInterruptionTesting||self.backgroundFallbackTesting;
 }
 - (BOOL)hasNarration {return self.publication.timedChapterCount>0||self.listeningCues.count>0;}
 - (void)clearReaderSelection {
@@ -548,10 +571,13 @@ static double RBListeningUptime(void){return [NSProcessInfo processInfo].systemU
 - (void)updateReaderChrome {
     if(!self.reader)return;
     BOOL hasBook=self.chapter!=nil,full=self.fullscreen,audio=[self hasNarration];
-    BOOL oldTransportHidden=self.playbackControls.hidden,oldCaptionHidden=self.captionsButton.hidden;
+    BOOL oldTransportHidden=self.playbackControls.hidden,oldCaptionHidden=self.captionsButton.hidden,oldChapterHidden=self.chapterLabel.hidden;
     for(UIView *view in @[self.libraryButton,self.contentsButton,self.header,self.chapterLabel,self.typographyButton,self.moreButton,self.topDivider]){
         view.hidden=full;view.accessibilityElementsHidden=full;
     }
+    // Captions already name their current chapter above the narrated passage.
+    self.chapterLabel.hidden=full||self.captionsMode;
+    self.chapterLabel.accessibilityElementsHidden=self.chapterLabel.hidden;
     for(UIView *view in @[self.textButton,self.resourcesButton,self.previousButton,self.nextButton]){view.hidden=YES;view.accessibilityElementsHidden=YES;}
     self.captionsButton.hidden=full||!audio;self.captionsButton.accessibilityElementsHidden=self.captionsButton.hidden;
     self.captionsButton.selected=self.captionsMode;
@@ -574,7 +600,7 @@ static double RBListeningUptime(void){return [NSProcessInfo processInfo].systemU
     NSString *path=self.captionsMode?self.listeningChapterPath:self.chapterPath;
     self.header.text=self.publication.bookTitle.length?self.publication.bookTitle:@"Minstrel Text";
     self.chapterLabel.text=self.busy?@"Loading…":(path.length?self.publication.chapterTitles[path]:nil)?:@"";
-    if(oldTransportHidden!=self.playbackControls.hidden||oldCaptionHidden!=self.captionsButton.hidden)[self.view setNeedsLayout];
+    if(oldTransportHidden!=self.playbackControls.hidden||oldCaptionHidden!=self.captionsButton.hidden||oldChapterHidden!=self.chapterLabel.hidden)[self.view setNeedsLayout];
 }
 - (void)setCaptionsEnabled:(BOOL)enabled {
     if(enabled&&![self hasNarration])return;
@@ -628,7 +654,7 @@ static double RBListeningUptime(void){return [NSProcessInfo processInfo].systemU
     if(![RBLocalLibrary containsPath:path]){self.status.text=@"Local EPUB is no longer available.";return;}
     [self.findController invalidate];
     self.captionsGeneration++;self.captionsChapterPath=nil;self.captionsLoadingPath=nil;self.captionsTexts=nil;[self.captionsView clear];[self dismissStatus];
-    [self savePosition];RBListeningBookChanged(&_listeningPolicy);[self.brightnessSession restore];[self cancelAutomaticChapterDisplay];self.busy=YES;self.typographyRendering=NO;self.renderGeneration++;self.chapterRequestGeneration++;[self.playback stop];[self.playback discardPreparation];[self.media clear];
+    [self savePosition];RBListeningBookChanged(&_listeningPolicy);[self.brightnessSession restore];[self cancelAutomaticChapterDisplay];self.busy=YES;self.typographyRendering=NO;self.renderGeneration++;self.chapterRequestGeneration++;[self.playback stop];[self.playback discardPreparation];if(![RBStandaloneAudioSession sharedSession].ownsPlayback)[self.media clear];
     self.chapter=nil;self.pageMap=nil;self.preservesReflowAnchor=NO;self.currentID=nil;self.pendingPosition=nil;self.pendingNavFragment=nil;self.lastSavedPosition=nil;
     self.positionCoordinator=nil;self.listeningChapterPath=nil;self.listeningCues=nil;self.listeningChapterIndex=NSNotFound;self.displayLoading=NO;self.openingListening=NO;
     self.preparedChapter=nil;self.preparedChapterPath=nil;self.prefetchReady=nil;self.prefetchRequestedFor=nil;
@@ -695,14 +721,26 @@ static double RBListeningUptime(void){return [NSProcessInfo processInfo].systemU
 }
 - (void)showAudiobooks {
     if(self.audiobookBrowser||![self.presentedViewController isKindOfClass:[UINavigationController class]])return;
-    [self pauseNarration];
+    // Browsing does not interrupt narration. Explicit standalone Play owns
+    // the audio handoff, even after this navigation stack is dismissed.
     RBAudiobooks *browser=[RBAudiobooks new];self.audiobookBrowser=browser;
-    // Standalone audio is foreground-only. Do not leave EPUB lock-screen
-    // commands or metadata controlling a different, paused publication.
-    [self.media clear];
     __weak RBReader *weakSelf=self;
     browser.closed=^{RBReader *reader=weakSelf;reader.audiobookBrowser=nil;[reader publishMedia];};
     [(UINavigationController *)self.presentedViewController pushViewController:browser animated:YES];
+}
+- (void)showCurrentAudiobook {
+    RBAudiobooks *player=[RBAudiobooks currentPlayerController];
+    if(!player)return;
+    if([self.presentedViewController isKindOfClass:[UINavigationController class]]){
+        UINavigationController *nav=(UINavigationController *)self.presentedViewController;
+        if(!nav.presentedViewController)[nav pushViewController:player animated:YES];
+        return;
+    }
+    if(self.presentedViewController)return;
+    player.navigationItem.leftBarButtonItem=[[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemDone target:self action:@selector(closeLaunchCatalog)];
+    UINavigationController *nav=[[UINavigationController alloc] initWithRootViewController:player];
+    RBStyleNavigationController(nav);nav.modalPresentationStyle=UIModalPresentationFormSheet;
+    [self presentViewController:nav animated:YES completion:nil];
 }
 - (void)showLibrarySources:(UIBarButtonItem *)sender {
     if(![self.presentedViewController isKindOfClass:[UINavigationController class]])return;
@@ -710,6 +748,8 @@ static double RBListeningUptime(void){return [NSProcessInfo processInfo].systemU
     if(nav.presentedViewController||![nav.topViewController isKindOfClass:[RBLibraryController class]])return;
     UIAlertController *menu=[UIAlertController alertControllerWithTitle:@"Library" message:nil preferredStyle:UIAlertControllerStyleActionSheet];
     __weak RBReader *weakSelf=self;
+    if([RBStandaloneAudioSession sharedSession].path.length)
+        [menu addAction:[UIAlertAction actionWithTitle:@"Now playing" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action){[weakSelf showCurrentAudiobook];}]];
     [menu addAction:[UIAlertAction actionWithTitle:@"Audiobooks" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action){[weakSelf showAudiobooks];}]];
     [menu addAction:[UIAlertAction actionWithTitle:@"Comics (CBZ)" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action){
         if(weakSelf.presentedViewController==nav)[nav pushViewController:[RBComics new] animated:YES];
@@ -878,7 +918,7 @@ static NSString *RBBookmarkExcerpt(NSString *text, NSUInteger anchor) {
 - (BOOL)storytellerReaderReady {
     RBPlaybackState state=self.playback.state;
     return !self.busy&&!self.auditRunning&&!self.displayLoading&&!self.typographyRendering&&!self.openingListening&&!self.storytellerApplying&&
-        !self.audiobookBrowser&&self.chapter&&self.positionCoordinator&&self.readingStore&&self.readingKey.length&&
+        self.chapter&&self.positionCoordinator&&self.readingStore&&self.readingKey.length&&
         state!=RBPlaybackPlaying&&state!=RBPlaybackLoading&&[UIApplication sharedApplication].applicationState==UIApplicationStateActive;
 }
 - (BOOL)applyStorytellerResult:(NSDictionary *)result chapter:(NSString *)chapter rendered:(NSDictionary *)rendered
@@ -912,7 +952,7 @@ static NSString *RBBookmarkExcerpt(NSString *text, NSUInteger anchor) {
         if(_listeningPolicy.mode==RBSleepSectionEnd&&![snapshot[@"listeningChapter"] isEqual:chapter])RBSleepCancel(&_listeningPolicy);
         self.openingListening=YES;
         self.listeningChapterPath=nil;self.listeningChapterIndex=NSNotFound;self.listeningCues=nil;
-        self.prefetchRequestedFor=nil;self.prefetchReady=nil;[self.playback stop];[self.playback discardPreparation];[self.media clear];
+        self.prefetchRequestedFor=nil;self.prefetchReady=nil;[self.playback stop];[self.playback discardPreparation];if(![RBStandaloneAudioSession sharedSession].ownsPlayback)[self.media clear];
         [self endHandoffTask];self.openingListening=NO;
         self.currentID=nil;self.geometryCount=0;
         for(CALayer *layer in self.highlightLayers)[layer removeFromSuperlayer];[self.highlightLayers removeAllObjects];
@@ -1001,11 +1041,14 @@ static NSString *RBBookmarkExcerpt(NSString *text, NSUInteger anchor) {
     [self presentSelection:@"Contents" entries:entries action:^(NSDictionary *row){if(row[@"find"]){[weakSelf showRenderedFind];return;}if(row[@"bookmarks"]){[weakSelf showBookmarks:nil];return;}if(row[@"annotations"]){[weakSelf showAnnotations];return;}if(row[@"storyteller"]){[weakSelf showStorytellerSync];return;}[weakSelf navigateToChapter:[row[@"index"] integerValue] fragment:row[@"fragment"]];}];
 }
 - (void)showMore {
-    if(self.busy||!self.chapter||self.presentedViewController)return;
+    if(self.busy||self.presentedViewController)return;
+    if(!self.chapter){[self showCurrentAudiobook];return;}
     NSMutableArray *entries=[NSMutableArray arrayWithArray:@[
         @{@"title":@"Search this book",@"icon":@"search",@"find":@YES},
         @{@"title":@"Bookmarks",@"icon":@"bookmark",@"bookmarks":@YES},
         @{@"title":@"Notes & highlights",@"icon":@"note",@"annotations":@YES}]];
+    RBStandaloneAudioSession *standalone=[RBStandaloneAudioSession sharedSession];
+    if(standalone.path.length)[entries insertObject:@{@"title":@"Now playing",@"detail":standalone.title?:@"Audiobook",@"icon":@"play",@"standalone":@YES} atIndex:0];
     if([self hasNarration])[entries addObject:@{@"title":self.captionsMode?@"Return to book pages":@"Read-along captions",@"detail":@"Show the current narrated passage",@"icon":@"caption",@"captions":@YES,@"selected":@(self.captionsMode)}];
     if(!self.captionsMode)[entries addObject:@{@"title":@"Select text",@"detail":@"Or long press a word on the page",@"select":@YES}];
     if(self.resourcesButton.enabled)[entries addObject:@{@"title":@"Links & media",@"detail":@"Notes, illustrations, and tables in this section",@"resources":@YES}];
@@ -1017,7 +1060,8 @@ static NSString *RBBookmarkExcerpt(NSString *text, NSUInteger anchor) {
     __weak RBReader *weakSelf=self;
     [self presentSelection:@"Reading tools" entries:entries action:^(NSDictionary *row){
         RBReader *r=weakSelf;
-        if(row[@"find"])[r showRenderedFind];
+        if(row[@"standalone"])[r showCurrentAudiobook];
+        else if(row[@"find"])[r showRenderedFind];
         else if(row[@"bookmarks"])[r showBookmarks:nil];
         else if(row[@"annotations"])[r showAnnotations];
         else if(row[@"captions"])[r toggleCaptions];
@@ -1468,7 +1512,7 @@ static NSString *RBBookmarkExcerpt(NSString *text, NSUInteger anchor) {
         if(button.hidden)continue;right-=44;button.frame=CGRectMake(right,6,44,44);right-=4;
     }
     CGFloat titleLeft=libraryWidth+20,titleWidth=MAX(0,right-titleLeft-4);
-    self.header.frame=CGRectMake(titleLeft,7,titleWidth,23);
+    self.header.frame=CGRectMake(titleLeft,self.captionsMode?16:7,titleWidth,23);
     self.chapterLabel.frame=CGRectMake(titleLeft,30,titleWidth,20);
     self.topDivider.frame=CGRectMake(0,55,w,1/[UIScreen mainScreen].scale);
     CGFloat transportHeight=self.playbackControls.hidden?0:[RBPlaybackControls heightForWidth:w];
@@ -1639,9 +1683,17 @@ static NSString *RBBookmarkExcerpt(NSString *text, NSUInteger anchor) {
     UIBackgroundTaskIdentifier task=self.handoffTask;self.handoffTask=UIBackgroundTaskInvalid;
     [[UIApplication sharedApplication] endBackgroundTask:task];
 }
+- (void)standaloneAudioWillPlay:(NSNotification *)notification {
+    [self pauseNarration];
+}
+- (void)standaloneAudioChanged:(NSNotification *)notification {
+    [self publishMedia];
+    if([UIApplication sharedApplication].applicationState!=UIApplicationStateBackground)[self controls];
+}
 - (void)publishMedia {
-    if(self.audiobookBrowser){[self.media clear];return;}
-    if(!self.listeningChapterPath)return;
+    RBStandaloneAudioSession *audio=[RBStandaloneAudioSession sharedSession];
+    if(audio.ownsPlayback){[self.media publishNowPlayingInfo:audio.nowPlayingInfo available:audio.ready];return;}
+    if(!self.listeningChapterPath){[self.media clear];return;}
     RBPlaybackState state=self.playback.state;
     if(state==RBPlaybackIdle||state==RBPlaybackFailed){[self.media clear];return;}
     if(state==RBPlaybackLoading&&self.playback.chapterDuration<=0){[self.media clear];return;}
@@ -1718,6 +1770,7 @@ static NSString *RBBookmarkExcerpt(NSString *text, NSUInteger anchor) {
     if(self.pendingFollowChapterPath||self.pendingStoppedReadingChapterPath)[self applyPendingAutomaticChapterDisplay];
     else if(self.currentID&&self.chapter)[self highlight:self.currentID scroll:self.positionCoordinator.followsPlayback&&self.playback.state==RBPlaybackPlaying];
     [self publishMedia];[self applyBookBrightness];[self observeLibraryIfReady];
+    [self startAudiobookValidationIfNeeded];
 }
 
 - (void)updatePlaybackControls {
@@ -1742,7 +1795,7 @@ static NSString *RBBookmarkExcerpt(NSString *text, NSUInteger anchor) {
     self.libraryButton.enabled=!self.busy&&!self.auditRunning&&self.playback.state!=RBPlaybackLoading&&![self isTestLaunch];
     self.contentsButton.enabled=available&&![self isTestLaunch];
     self.typographyButton.enabled=available;self.textButton.enabled=available;self.fullscreenButton.enabled=available;
-    self.moreButton.enabled=available;self.captionsButton.enabled=available&&[self hasNarration];
+    self.moreButton.enabled=available||(!self.busy&&!self.auditRunning&&[RBStandaloneAudioSession sharedSession].path.length>0);self.captionsButton.enabled=available&&[self hasNarration];
     self.resourcesButton.enabled=available&&([self.chapter[@"links"] count]||[self.chapter[@"images"] count]||[self.chapter[@"tables"] count]);
     self.previousButton.enabled=available&&self.chapterIndex>0;
     self.previousPageButton.enabled=available&&(self.chapterIndex>0||(!self.reader.scrollEnabled&&self.pageIndex>0));
@@ -1753,7 +1806,8 @@ static NSString *RBBookmarkExcerpt(NSString *text, NSUInteger anchor) {
     [self updatePlaybackControls];
 }
 - (void)failure:(NSString *)message {
-    [self endHandoffTask];[self.media clear];
+    [self endHandoffTask];
+    if([RBStandaloneAudioSession sharedSession].ownsPlayback)[self publishMedia];else [self.media clear];
     self.busy=NO;self.status.text=message;self.testDone=YES;
     if(!self.chapter){
         [self.brightnessSession restore];self.typographyOptions=self.appearanceStore.defaultOptions;
@@ -1897,6 +1951,7 @@ static NSString *RBBookmarkExcerpt(NSString *text, NSUInteger anchor) {
     if(index<0||index>=(NSInteger)self.publication.chapterPaths.count)return;
     NSString *path=self.publication.chapterPaths[index];NSArray *cues=self.publication.cuesByChapter[path];
     if(!cues.count)return;
+    if(autoplay)[[RBStandaloneAudioSession sharedSession] yieldToOtherPlayback];
     RBListeningSeeked(&_listeningPolicy);
     if(_listeningPolicy.mode==RBSleepSectionEnd&&self.listeningChapterPath&&![self.listeningChapterPath isEqual:path])RBSleepCancel(&_listeningPolicy);
     [self recordListeningPosition];self.openingListening=YES;
@@ -1948,12 +2003,12 @@ static NSString *RBBookmarkExcerpt(NSString *text, NSUInteger anchor) {
         [self.playback stop];self.listeningChapterPath=nil;self.listeningCues=nil;self.listeningChapterIndex=NSNotFound;
         self.positionCoordinator.followsPlayback=NO;
         [self.positionCoordinator recordReadingChapter:path textAnchor:0];self.pendingStoppedReadingChapterPath=path;
-        [self.media clear];[self endHandoffTask];[self savePosition];[self controls];
+        [self publishMedia];[self endHandoffTask];[self savePosition];[self controls];
         [self applyPendingAutomaticChapterDisplay];
     }
 }
 - (void)textOnlyReadyAtAnchor:(NSUInteger)anchor {
-    self.busy=self.typographyRendering||self.displayLoading;self.pendingPosition=nil;[self endHandoffTask];if(!self.listeningChapterPath)[self.media clear];
+    self.busy=self.typographyRendering||self.displayLoading;self.pendingPosition=nil;[self endHandoffTask];[self publishMedia];
     if(!self.listeningChapterPath)[self.playback discardPreparation];self.currentID=nil;self.geometryCount=0;
     self.status.text=[NSString stringWithFormat:@"Text only • section %ld/%lu",(long)self.chapterIndex+1,(unsigned long)self.publication.chapterPaths.count];
     if(![self isTestLaunch]&&self.publication.bookPath)[[NSUserDefaults standardUserDefaults] setObject:self.publication.bookPath forKey:@"RBLastPublicationPath"];
@@ -2642,13 +2697,11 @@ static NSString *RBBookmarkExcerpt(NSString *text, NSUInteger anchor) {
     [self presentReaderController:[[RBPlaybackRateController alloc] initWithRate:self.playback.playbackRate changed:^(double rate){[weakSelf setPlaybackRate:rate];}]];
 }
 - (void)setPlaybackRate:(double)rate {
-    if(self.audiobookBrowser)return;
     self.playback.playbackRate=rate;
     if(![self isTestLaunch])[[NSUserDefaults standardUserDefaults] setDouble:self.playback.playbackRate forKey:@"RBPlaybackRate"];
     [self publishMedia];[self updatePlaybackControls];[self savePosition];
 }
 - (void)seekToChapterTime:(double)seconds {
-    if(self.audiobookBrowser)return;
     if(!isfinite(seconds)||self.playback.state==RBPlaybackLoading||!self.listeningCues.count)return;
     [self expireSleepAtSectionEnd:NO];RBListeningSeeked(&_listeningPolicy);
     if(self.positionCoordinator.followsPlayback){self.positionCoordinator.followsPlayback=YES;[self revealListeningPosition];}
@@ -2660,8 +2713,8 @@ static NSString *RBBookmarkExcerpt(NSString *text, NSUInteger anchor) {
     if(isfinite(seconds))[self seekToChapterTime:self.playback.chapterTime+seconds];
 }
 - (void)playNarration {
-    if(self.audiobookBrowser)return;
-    if(self.auditRunning||self.playback.state==RBPlaybackLoading)return;
+    if(self.auditRunning||self.playback.state==RBPlaybackLoading||![self hasNarration])return;
+    [[RBStandaloneAudioSession sharedSession] yieldToOtherPlayback];
     [self expireSleepAtSectionEnd:NO];
     RBPlaybackState state=self.playback.state;
     if(self.listeningCues.count&&(state==RBPlaybackPaused||state==RBPlaybackPlaying||state==RBPlaybackFinished)){
@@ -2688,7 +2741,7 @@ static NSString *RBBookmarkExcerpt(NSString *text, NSUInteger anchor) {
     else if([self.chapter[@"cues"] count])[self openListeningChapter:self.chapterIndex cue:0 offset:0 autoplay:YES];
 }
 - (void)toggle {
-    if(self.auditRunning||self.audiobookBrowser)return;
+    if(self.auditRunning)return;
     if(self.playback.state==RBPlaybackPlaying||self.playback.state==RBPlaybackLoading)[self pauseNarration];else [self playNarration];
     [self savePosition];[self controls];
 }
@@ -2741,6 +2794,7 @@ static NSString *RBBookmarkExcerpt(NSString *text, NSUInteger anchor) {
     if(self.busy||self.auditRunning)return;
     NSUInteger cue=RBNarrationCueAtTextIndex(index,self.chapter[@"cues"],self.chapter[@"ranges"]);
     if(cue==NSNotFound)return;
+    [[RBStandaloneAudioSession sharedSession] yieldToOtherPlayback];
     self.annotationRequestGeneration++;
     [self expireSleepAtSectionEnd:NO];RBListeningSeeked(&_listeningPolicy);
     [self cancelAutomaticChapterDisplay];
