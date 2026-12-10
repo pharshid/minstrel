@@ -1,6 +1,6 @@
-# Minstrel Text 0.34 styling candidate source package
+# Minstrel Text 0.34 source package
 
-Native development version **0.34**, build **34**, is built for iPad mini 1, iOS 8.4.1. Isolated reader 119/119, controls 38/38 and appearance 31/31 passed; all 14 host suites and 159-object signed/unsigned IPA reproducibility passed. A physical night screenshot was inspected. The ordinary 0.33 installation is retained. Focused playback and ordinary deployment remain pending.
+Native development version **0.34**, build **34**, is installed in place on iPad mini 1, iOS 8.4.1. All 14 host suites, 159-object and signed/unsigned IPA reproducibility, reader UI 119/119, controls 38/38, appearance 31/31 and four focused EPUB playback gates passed. A physical night screenshot was inspected. The reading database was byte-identical across installation and all stored rows were retained through two paused normal launches. The isolated test app was removed.
 
 See [MILESTONE-0.34.md](MILESTONE-0.34.md), [VERIFICATION.md](VERIFICATION.md) and [0.34 evidence](tests/evidence/0.34-device-results.json) for exact scope and limits.
 
