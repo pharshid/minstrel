@@ -489,18 +489,7 @@ static double RBListeningUptime(void){return [NSProcessInfo processInfo].systemU
     self.playbackControls.seekToChapterTime=^(double seconds){[weakSelf seekToChapterTime:seconds];};
     self.playbackControls.chooseRate=^{[weakSelf showPlaybackRate];};
     self.playbackControls.chooseListeningOptions=^{[weakSelf showListeningOptions];};
-    self.playbackControls.resumeReading=^{[weakSelf resumeReading];};
-    self.playbackControls.resumeListening=^{[weakSelf resumeListening];};
     self.playbackControls.followChanged=^(BOOL following){[weakSelf setFollowPlayback:following];};
-    self.playbackControls.canAutoCollapse=^BOOL{
-        RBReader *r=weakSelf;
-        return r&&![r isTestLaunch]&&!r.busy&&!r.reader.dragging&&!r.reader.decelerating&&!r.continuousManualMotion&&!r.reader.selectedRange.length&&!r.presentedViewController&&[UIApplication sharedApplication].applicationState==UIApplicationStateActive;
-    };
-    self.playbackControls.expansionChanged=^(BOOL expanded){
-        RBReader *r=weakSelf;if(!r)return;
-        [r.view setNeedsLayout];[r.view layoutIfNeeded];
-        UIAccessibilityPostNotification(UIAccessibilityAnnouncementNotification,expanded?@"More playback controls shown":@"More playback controls hidden");
-    };
     self.previousButton=[self button:@"Previous section" action:@selector(previous)];self.nextButton=[self button:@"Next section" action:@selector(next)];
     self.previousPageButton=[self button:@"Previous page" action:@selector(previousPage)];
     self.nextPageButton=[self button:@"Next page" action:@selector(nextPage)];
@@ -1154,7 +1143,7 @@ static NSString *RBBookmarkExcerpt(NSString *text, NSUInteger anchor) {
         else if(row[@"previous"])[r previous];
         else if(row[@"next"])[r next];
         else if(row[@"storyteller"])[r showStorytellerSync];
-        else [r presentReaderController:[[RBReaderTextController alloc] initWithTitle:@"Reading help" text:@"Select text\nLong press a word, then drag the selection handles. Choose Copy, Define, or Highlight. For narrated text, Listen from here starts audio at the selected passage. An ordinary tap never starts audio.\n\nRead and listen independently\nReading place returns to your saved reading location. Resume audio returns to your listening location and starts narration. Follow pages turns pages with narration; it does not start or pause audio.\n\nRead-along captions\nThe captions button shows the current passage supplied by a book’s synchronized narration. It does not create a transcript for an audio-only book. Pause audio to select a caption without the next passage replacing it.\n\nNavigate\nSwipe left or right, or use the page arrows. Contents lists sections. Reading tools contains search, bookmarks, notes, and links. Appearance changes apply to this book. Continuous reading scrolls through adjacent sections. Use the paired up and down buttons near the lower edge for overlapping screen steps. Move them to the other side in More. Full screen can be entered or exited with the toolbar button." anchor:0 options:r.typographyOptions]];
+        else [r presentReaderController:[[RBReaderTextController alloc] initWithTitle:@"Reading help" text:@"Select text\nLong press a word, then drag the selection handles. Choose Copy, Define, or Highlight. For narrated text, Listen from here starts audio at the selected passage. An ordinary tap never starts audio.\n\nRead and listen independently\nFollow Off returns to your saved reading location without pausing narration. Follow On shows the saved listening location but does not start narration. Play starts or resumes audio; with Follow On the text tracks it, and with Follow Off your reading page stays where it is.\n\nRead-along captions\nThe captions button shows the current passage supplied by a book’s synchronized narration. It does not create a transcript for an audio-only book. Pause audio to select a caption without the next passage replacing it.\n\nNavigate\nSwipe left or right, or use the page arrows. Contents lists sections. Reading tools contains search, bookmarks, notes, and links. Appearance changes apply to this book. Continuous reading scrolls through adjacent sections. Use the paired up and down buttons near the lower edge for overlapping screen steps. Move them to the other side in More. Full screen can be entered or exited with the toolbar button." anchor:0 options:r.typographyOptions]];
     }];
 }
 - (void)navigateToChapter:(NSInteger)index fragment:(NSString *)fragment {
@@ -1746,7 +1735,6 @@ static NSString *RBBookmarkExcerpt(NSString *text, NSUInteger anchor) {
     self.continuousManualMotion=NO;
     if(self.reader.scrollEnabled){[self commitContinuousBoundaryIfNeeded];[self refreshContinuousWindow];}
     [self recordReadingPosition];[self updatePageAccessibility];[self savePosition];[self controls];
-    [self.playbackControls noteInteraction];
 }
 - (void)updateContinuousNavigation {
     if(!self.reader.scrollEnabled||!self.chapter)return;
@@ -1775,7 +1763,7 @@ static NSString *RBBookmarkExcerpt(NSString *text, NSUInteger anchor) {
     dispatch_async(dispatch_get_main_queue(),^{weakSelf.annotationRefreshQueued=NO;[weakSelf refreshPersonalHighlights];});
 }
 - (void)scrollViewDidEndDecelerating:(UIScrollView *)scrollView {if(scrollView==self.reader)[self finishContinuousMovement];}
-- (void)scrollViewWillBeginDragging:(UIScrollView *)scrollView {if(scrollView==self.reader){self.preservesReflowAnchor=NO;self.continuousManualMotion=YES;[self.playbackControls noteInteraction];[self beginManualReading];}}
+- (void)scrollViewWillBeginDragging:(UIScrollView *)scrollView {if(scrollView==self.reader){self.preservesReflowAnchor=NO;self.continuousManualMotion=YES;[self beginManualReading];}}
 - (void)scrollViewDidEndDragging:(UIScrollView *)scrollView willDecelerate:(BOOL)decelerate {if(scrollView==self.reader&&!decelerate)[self finishContinuousMovement];}
 - (void)scrollViewDidEndScrollingAnimation:(UIScrollView *)scrollView {if(scrollView==self.reader)[self finishContinuousMovement];}
 - (void)startReaderUIValidationIfNeeded {
@@ -1835,7 +1823,7 @@ static NSString *RBBookmarkExcerpt(NSString *text, NSUInteger anchor) {
     self.header.frame=CGRectMake(titleLeft,5,titleWidth,23);
     self.topDivider.frame=CGRectMake(0,51,w,1/[UIScreen mainScreen].scale);
     CGFloat pageFooterHeight=w>=600?0:44;
-    CGFloat transportHeight=self.playbackControls.hidden?0:[RBPlaybackControls heightForWidth:w expanded:self.playbackControls.expanded];
+    CGFloat transportHeight=self.playbackControls.hidden?0:[RBPlaybackControls heightForWidth:w];
     CGFloat transportTop=h-transportHeight;
     self.playbackControls.frame=CGRectMake(0,transportTop,w,transportHeight);
     // The four-point visual gutter is outside the scroll view, so moving
@@ -1971,7 +1959,7 @@ static NSString *RBBookmarkExcerpt(NSString *text, NSUInteger anchor) {
     else [self previousPage];
 }
 - (void)stepContinuousForward:(BOOL)forward {
-    self.preservesReflowAnchor=NO;[self beginManualReading];[self.playbackControls noteInteraction];
+    self.preservesReflowAnchor=NO;[self beginManualReading];
     if([self commitContinuousBoundaryIfNeeded])return;
     [self refreshContinuousWindow];
     CGFloat minimum=-self.reader.contentInset.top,maximum=MAX(minimum,self.reader.contentSize.height-self.reader.bounds.size.height+self.reader.contentInset.bottom);
@@ -2187,7 +2175,7 @@ static NSString *RBBookmarkExcerpt(NSString *text, NSUInteger anchor) {
     if(!self.playbackControls)return;
     BOOL listening=self.listeningCues.count>0||self.positionCoordinator.listeningPosition!=nil;
     RBPlaybackState state=self.playback.state;
-    [self.playbackControls updateState:state time:self.playback.chapterTime duration:self.playback.chapterDuration rate:self.playback.playbackRate following:self.positionCoordinator.followsPlayback readingAvailable:self.chapter!=nil&&!self.busy listeningAvailable:listening];
+    [self.playbackControls updateState:state time:self.playback.chapterTime duration:self.playback.chapterDuration rate:self.playback.playbackRate following:self.positionCoordinator.followsPlayback listeningAvailable:listening];
     [self.playbackControls updateSleepMode:_listeningPolicy.mode remaining:RBSleepRemaining(&_listeningPolicy,RBListeningWall(),RBListeningUptime()) rewind:_listeningPolicy.rewindSeconds available:listening&&self.readingKey.length>0];
     BOOL testing=(self.transitionTesting&&!self.testDone)||(self.testing&&!self.testDone)||(self.lifecycleTesting&&!self.lifecycleDone);
     self.playbackControls.userInteractionEnabled=!self.auditRunning&&!testing;
@@ -3201,20 +3189,22 @@ static NSString *RBBookmarkExcerpt(NSString *text, NSUInteger anchor) {
     if(index==(NSUInteger)self.chapterIndex&&self.chapter)reveal();
     else [self displayChapter:(NSInteger)index anchor:[position[@"textAnchor"] unsignedIntegerValue] completion:reveal];
 }
-- (void)resumeListening {
-    if(self.busy)return;
-    self.annotationRequestGeneration++;
-    [self recordReadingPosition];[self recordListeningPosition];
-    if(![self.positionCoordinator resumeListening])return;
-    [self revealListeningPosition];[self playNarration];[self savePosition];
-}
 - (void)setFollowPlayback:(BOOL)following {
     if(self.busy)return;
+    if(!following){
+        if(self.positionCoordinator.followsPlayback){[self resumeReading];return;}
+        // An explicit Follow Off is still a manual-reading intent. It must
+        // supersede queued annotation/automatic-display callbacks even when
+        // the toggle was already off.
+        self.annotationRequestGeneration++;
+        [self cancelAutomaticChapterDisplay];
+        [self recordReadingPosition];[self savePosition];[self controls];
+        return;
+    }
     self.annotationRequestGeneration++;
     [self cancelAutomaticChapterDisplay];
-    [self recordReadingPosition];[self recordListeningPosition];self.positionCoordinator.followsPlayback=following;
-    if(following)[self revealListeningPosition];else [self recordReadingPosition];
-    [self savePosition];[self controls];
+    [self recordReadingPosition];[self recordListeningPosition];self.positionCoordinator.followsPlayback=YES;
+    [self revealListeningPosition];[self savePosition];[self controls];
 }
 - (void)playFromTextIndex:(NSUInteger)index {
     if(self.busy||self.auditRunning)return;
@@ -3235,7 +3225,6 @@ static NSString *RBBookmarkExcerpt(NSString *text, NSUInteger anchor) {
     // A routine touch must not unexpectedly seek or start narration.
     // Explicit Listen from here remains in the text selection menu and VoiceOver actions.
     if(self.reader.selectedRange.length)[self clearReaderSelection];
-    [self.playbackControls noteInteraction];
 }
 - (BOOL)gestureRecognizer:(UIGestureRecognizer *)gesture shouldReceiveTouch:(UITouch *)touch {
     for(UIView *view=touch.view;view&&view!=self.reader;view=view.superview)if([view isKindOfClass:[UIControl class]])return NO;

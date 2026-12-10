@@ -1,65 +1,28 @@
 # Native playback controls
 
-The compact/expanded dock introduced in 0.28 is retained in the installed 0.32 reader. The 0.30 refinement adds consistent outlines, padding and corner radii without increasing dock height. Earlier milestone records retain the labels and interaction behavior of their tested builds.
+## Simplified dock (0.36)
 
-## 0.28 compact dock
+The playback dock has no secondary drawer. Its primary controls are Play/Pause, skip back 15 seconds, the listening-position slider, skip forward 30 seconds, playback speed, Sleep, and Follow. Sleep and Follow are visible whenever the book has narration. Each button and the slider retains a 44-point minimum touch target.
 
-At widths of 700 points and above, the default dock is one 52-point row:
-Play/Pause, skip back 15 seconds, source-time slider, skip forward 30 seconds,
-playback speed and More. Each button remains a 44-point target; the slider also
-retains a 44-point hit area. More reveals a second 44-point row containing Sleep,
-Reading place, Resume audio and Follow pages. The expanded dock is 104 points
-high. The secondary row is hidden from the accessibility traversal while the
-dock is compact. More exposes the accessibility label Show/Hide more playback controls and
-its Expanded/Collapsed value. When a sleep timer is active, a small
-indicator remains on More and its accessibility value includes the timer state.
+At widths of 700 points and above, the complete dock is one 48-point row. At narrower widths it uses two 44-point rows (88 points total): the time/slider/Sleep row and the transport/Follow row. The narrow VoiceOver traversal follows the visible top-to-bottom order. No Reading place, Resume audio, or playback More controls are present. The separate top-toolbar More button remains the Reading tools menu for search, bookmarks, notes, and other reader actions.
 
-Below 700 points, the existing 132-point three-row layout remains unchanged and
-More is not shown. Expansion is transient UI state; it is not saved with book
-appearance. Toggling it does not play, pause, seek, change Follow pages, or
-write either reading or listening position. The reader host resizes the page
-viewport and reflows around the existing visible text anchor.
+Sleep opens the existing timer and automatic-rewind choices directly. The button title changes to the remaining minutes or `End` while a timer is active; its accessibility value describes the timer and rewind setting. Countdown, stop-at-section-end, and automatic rewind policies are unchanged.
 
-The `RBValidatePlaybackControls()` assertions cover compact and
-expanded geometry at 700, 768 and 1024 points, the narrow fallback at 320, 375
-and 699 points, 44-point targets, non-overlap, VoiceOver element order, hidden
-secondary actions, expansion callbacks and active-sleep discoverability. These
-checks passed on the target device (30/30). Reader and appearance tests also verify paused and active dock reflow; physical touch and spoken VoiceOver acceptance remain pending.
+## Independent reading and listening
 
-The playback strip exposes Play/Pause, skip back 15 seconds, skip forward
-30 seconds, playback speed, Reading place, Resume audio, Follow pages, and a
-section-position slider. All times use seconds on the original narration
-timeline. Changing speed does not change the slider's duration or the meaning
-of a skip interval.
+The reader stores independent reading and listening anchors. Follow On reveals the saved listening position and lets subsequent narration move the displayed text; it does not start playback. Follow Off returns to the saved manual reading position; it does not pause, seek, or reset the audio clock. Manual scrolling/page navigation turns Follow off and records the new reading position.
 
-The 0.27 reader used two 44-point rows on iPad widths. Below 700 points,
-the 0.28 dock uses three rows and retains the Reading place and Resume audio labels.
-Their accessibility labels are Return to reading position and Resume listening.
-Follow pages: On/Off becomes Follow: On/Off in the compact layout; its
-accessibility label remains Follow pages with narration.
-Controls remain native UIKit views. The speed panel offers seven common
-speeds plus a stepper from 0.5× to 2× in 0.05× increments.
+Play/Pause remains independent. With Follow On, Play resumes the saved listening position and the text follows it. With Follow Off, Play resumes the listening position while leaving the manual reading page in place. The former Resume audio action is therefore the two explicit actions Follow On, then Play. A routine text tap remains safe and never seeks or starts narration; Listen from here remains an explicit selection/VoiceOver action.
 
-Dragging the position slider previews a new source time without issuing
-repeated seeks. Releasing it commits one seek. Cancellation restores the most
-recent playback position. Live playback updates do not move the thumb while
-the user is dragging. VoiceOver adjustment actions commit a 15-second seek,
-clamped to the section's duration. Seeking is unavailable while narration is
-loading. The slider always describes the listening section, which may differ
-from the section currently displayed for reading.
+Changing Follow never starts or pauses audio. Read-along captions may disable the Follow control while retaining its saved state. The reader host owns both positions; the controls view only sends actions and does not own another audio player.
 
-Pause remains available while narration is loading so the host can cancel
-pending autoplay during extraction or fallback. Skip, seek and Resume audio
-remain unavailable until loading ends; playback speed remains adjustable.
+## Transport and seeking
 
-Reading place returns to the manual reading anchor and stops following
-narration without pausing or seeking active audio. Resume audio returns to
-the listening position, starts narration and enables following. Follow pages
-controls whether narration moves the ordinary book pages; changing it does
-not start or pause audio. Read-along captions disable this control while
-retaining its underlying setting. The reader host owns these positions and
-decides whether a listening session needs to be restored; the controls view
-does not own a second audio player.
+All times are seconds on the original narration timeline, independent of playback speed. The speed panel offers seven common speeds plus a stepper from 0.5× to 2× in 0.05× increments.
+
+Dragging the position slider previews a new source time without issuing repeated seeks. Releasing it commits one seek. Cancellation restores the most recent playback position. Live playback updates do not move the thumb while the user is dragging. VoiceOver adjustment actions commit a 15-second seek, clamped to the section's duration. Seeking is unavailable while narration is loading. The slider always describes the listening section, which may differ from the section currently displayed for reading.
+
+Pause remains available while narration is loading so the host can cancel pending autoplay during extraction or fallback. Skip and seek remain unavailable until loading ends; playback speed remains adjustable.
 
 ## Listen from a selected passage
 
@@ -115,15 +78,15 @@ accessory or VoiceOver gesture check.
 | Check | Action | Required observation |
 | --- | --- | --- |
 | Physical rotation while paused | Rotate portrait → landscape → portrait with a visible anchor in the middle of a chapter. Repeat with large text. | The same semantic text remains on the page; controls remain reachable and unobscured. |
-| Physical rotation while playing | Repeat rotation at 0.5×, 1× and 2× with Follow pages on, then with Follow pages off. | Narration continues; the listening clock remains monotonic; Follow pages off preserves the manual reading view. |
+| Physical rotation while playing | Repeat rotation at 0.5×, 1× and 2× with Follow On, then with Follow Off. | Narration continues; the listening clock remains monotonic; Follow Off preserves the manual reading view. |
 | Rotation during interaction | Begin a seek drag or open the speed panel, then rotate. | No accidental seek, duplicate playback command, orphaned panel or misplaced touch target. |
 | Headphone play/pause | Use the accessory's actual button with the app foregrounded, backgrounded and screen locked. | One press produces one expected transition; returning to the app shows the correct state and clock. |
 | Headphone skip | Exercise each actual accessory gesture and identify the received command type. | Supported skip gestures move the requested source interval; unsupported track commands are not reported as passing skip tests. |
 | Route removal | Disconnect wired headphones or the active Bluetooth route during narration. | Playback pauses, the source position is retained, and explicit Play resumes from that position. |
-| VoiceOver transport | Navigate by swiping to every control; activate Play/Pause, both skips, speed, Reading place, Resume audio and Follow pages. | Spoken names, values and states are meaningful; each action occurs once and focus remains usable. |
+| VoiceOver transport | Navigate by swiping to every control; activate Play/Pause, both skips, speed, Sleep and Follow. | Spoken names, values and states are meaningful; each action occurs once and focus remains usable. |
 | VoiceOver seek | Focus the slider and swipe up/down; test both ends and a short section. | The spoken source time changes by 15 seconds or clamps at an endpoint, and the listening position matches it. |
 | VoiceOver passage action | Focus a narrated paragraph and choose Play narration from here in Actions. Repeat on an untimed paragraph and a link. | Narrated text starts the associated cue; untimed text has no false narration action; links retain their navigation behavior. |
-| VoiceOver reading modes | Read elsewhere while audio continues; use Reading place, Resume audio and Follow pages. | Both anchors remain distinct and each command restores the position its label describes. |
+| VoiceOver reading modes | Read elsewhere while audio continues; use Follow Off to restore the saved reading anchor, then Follow On and Play to return to listening. | Both anchors remain distinct and each command restores the position its label describes. |
 | Selection and gestures | Single tap a narrated glyph, tap a link, swipe pages, long press text, drag the handles and choose Listen from here on a timed passage. | Ordinary taps do not seek, start narration or open a duplicate popup. Explicit Listen from here starts the selected cue; links, page turns and native text selection remain usable. |
 
 The current remote-command layer registers play, pause, toggle, skip forward

@@ -216,21 +216,22 @@ static UIView *RBFindControl(UIView *root,Class cls,NSString *label){
         if(playback.state!=RBPlaybackPlaying)return;
         RBPlaybackControls *dock=[r valueForKey:@"playbackControls"];
         [r.view layoutIfNeeded];[dock layoutIfNeeded];
-        CGFloat compactHeight=text.bounds.size.height;
+        CGFloat pageHeight=text.bounds.size.height;
         NSDictionary *snapshot=[positions.snapshot copy];
         NSUInteger dockAnchor=[[r valueForKey:@"preservesReflowAnchor"] boolValue]?[[r valueForKey:@"reflowAnchor"] unsignedIntegerValue]:[r visibleTextAnchor];
-        NSUInteger cue=playback.cueIndex;NSString *resource=playback.resource,*backend=playback.backendName;
         double before=playback.chapterTime,wall=[NSProcessInfo processInfo].systemUptime;
-        [dock.moreButton sendActionsForControlEvents:UIControlEventTouchUpInside];[r.view layoutIfNeeded];[dock layoutIfNeeded];
-        double expandedTime=playback.chapterTime;
-        BOOL expanded=dock.expanded&&!dock.sleepButton.hidden&&fabs(dock.bounds.size.height-96)<.5&&fabs(compactHeight-text.bounds.size.height-48)<.5&&[self pageContains:dockAnchor]&&[[r valueForKey:@"reflowAnchor"] unsignedIntegerValue]==dockAnchor&&[positions.snapshot isEqual:snapshot]&&playback.state==RBPlaybackPlaying;
-        [dock.moreButton sendActionsForControlEvents:UIControlEventTouchUpInside];[r.view layoutIfNeeded];[dock layoutIfNeeded];
+        BOOL fixedLayout=fabs(dock.bounds.size.height-[RBPlaybackControls heightForWidth:r.view.bounds.size.width])<.5&&
+            !dock.sleepButton.hidden&&!dock.followButton.hidden&&dock.sleepButton.bounds.size.width>=44&&dock.followButton.bounds.size.width>=44&&
+            dock.accessibilityElements.count==7&&dock.followButton.selected==positions.followsPlayback;
+        BOOL noLegacyActions=YES;
+        for(id element in dock.accessibilityElements){NSString *label=[element accessibilityLabel]?:@"";if([label isEqual:@"Reading place"]||[label isEqual:@"Resume audio"]||[label rangeOfString:@"more playback controls" options:NSCaseInsensitiveSearch].location!=NSNotFound)noLegacyActions=NO;}
+        [r.view layoutIfNeeded];[dock layoutIfNeeded];
         double after=playback.chapterTime,elapsed=[NSProcessInfo processInfo].systemUptime-wall;
-        BOOL collapsed=!dock.expanded&&dock.sleepButton.hidden&&fabs(dock.bounds.size.height-48)<.5&&fabs(compactHeight-text.bounds.size.height)<.5&&[self pageContains:dockAnchor]&&[[r valueForKey:@"reflowAnchor"] unsignedIntegerValue]==dockAnchor&&[positions.snapshot isEqual:snapshot]&&playback.state==RBPlaybackPlaying;
-        BOOL uninterrupted=playback.cueIndex==cue&&[playback.resource isEqual:resource]&&[playback.backendName isEqual:backend]&&expandedTime>=before-.05&&after>=expandedTime-.05&&after-before<=elapsed*playback.playbackRate+.35;
-        self.report[@"dockWhilePlaying"] = @{@"before":@(before),@"expanded":@(expandedTime),@"collapsed":@(after),@"wallSeconds":@(elapsed),@"semanticAnchor":@(dockAnchor),@"backend":backend?:@"",@"expandedOK":@(expanded),@"collapsedOK":@(collapsed),@"clockContinuous":@(uninterrupted)};
-        if(![self check:expanded&&collapsed name:@"dockReflowWhileNarratingPreservesIndependentPositions"])return;
-        if(![self check:uninterrupted name:@"dockReflowDoesNotSeekOrReplacePlayingDecoder"])return;
+        BOOL stable=[self pageContains:dockAnchor]&&fabs(pageHeight-text.bounds.size.height)<.5&&[positions.snapshot isEqual:snapshot]&&playback.state==RBPlaybackPlaying;
+        BOOL uninterrupted=playback.chapterTime>=before-.05&&playback.chapterTime-before<=elapsed*playback.playbackRate+.35;
+        self.report[@"dockSimplification"] = @{@"height":@(dock.bounds.size.height),@"expectedHeight":@([RBPlaybackControls heightForWidth:r.view.bounds.size.width]),@"pageHeight":@(pageHeight),@"semanticAnchor":@(dockAnchor),@"before":@(before),@"after":@(after),@"wallSeconds":@(elapsed),@"fixedLayoutOK":@(fixedLayout),@"noLegacyActions":@(noLegacyActions),@"stableReaderAndPositions":@(stable),@"clockContinuous":@(uninterrupted)};
+        if(![self check:fixedLayout&&noLegacyActions&&stable name:@"simplifiedDockKeepsSleepAndFollowVisibleWithoutDrawer"])return;
+        if(![self check:uninterrupted name:@"simplifiedDockDoesNotSeekOrReplacePlayingDecoder"])return;
         self.report[@"audioBeforeDisplayChange"]=@(playback.chapterTime);
         NSMutableDictionary *next=[options mutableCopy];next[@"horizontalMargin"]=@24;next[@"verticalMargin"]=@12;next[@"theme"]=@"day";next[@"fullscreen"]=@YES;
         [r applyTypographyOptions:next];[self advance];break;

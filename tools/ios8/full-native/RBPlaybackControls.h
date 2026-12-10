@@ -10,27 +10,16 @@
 @property(nonatomic,copy) void (^seekToChapterTime)(double seconds);
 @property(nonatomic,copy) void (^chooseRate)(void);
 @property(nonatomic,copy) void (^chooseListeningOptions)(void);
-@property(nonatomic,copy) void (^resumeReading)(void);
-@property(nonatomic,copy) void (^resumeListening)(void);
 @property(nonatomic,copy) void (^followChanged)(BOOL following);
-@property(nonatomic,copy) void (^expansionChanged)(BOOL expanded);
-@property(nonatomic,copy) BOOL (^canAutoCollapse)(void);
-- (void)noteInteraction;
-- (void)collapseIfIdle;
-@property(nonatomic) BOOL expanded;
 @property(nonatomic,readonly) UIButton *playButton;
 @property(nonatomic,readonly) UIButton *backButton;
 @property(nonatomic,readonly) UIButton *forwardButton;
 @property(nonatomic,readonly) UIButton *rateButton;
 @property(nonatomic,readonly) UIButton *sleepButton;
-@property(nonatomic,readonly) UIButton *readingButton;
-@property(nonatomic,readonly) UIButton *listeningButton;
 @property(nonatomic,readonly) UIButton *followButton;
-@property(nonatomic,readonly) UIButton *moreButton;
 @property(nonatomic,readonly) UISlider *seekSlider;
 @property(nonatomic,readonly) BOOL scrubbing;
 + (CGFloat)heightForWidth:(CGFloat)width;
-+ (CGFloat)heightForWidth:(CGFloat)width expanded:(BOOL)expanded;
 - (void)applyReadingOptions:(NSDictionary *)options;
 - (void)updateSleepMode:(RBSleepMode)mode remaining:(double)seconds rewind:(unsigned)rewind available:(BOOL)available;
 - (void)updateState:(RBPlaybackState)state
@@ -38,7 +27,6 @@
           duration:(double)duration
               rate:(double)rate
          following:(BOOL)following
-  readingAvailable:(BOOL)readingAvailable
 listeningAvailable:(BOOL)listeningAvailable;
 @end
 

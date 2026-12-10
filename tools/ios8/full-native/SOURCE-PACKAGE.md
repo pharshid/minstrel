@@ -1,8 +1,8 @@
-# Minstrel Text 0.35 source package
+# Minstrel Text 0.36 source package
 
-Native development version **0.35**, build **35**, is installed in place on iPad mini 1, iOS 8.4.1. The Libron standard font faces and upstream OFL notice are required application resources. All 14 host suites, 159-object reproducibility, reader UI 119/119, appearance 38/38, playback controls 38/38, position storage 42/42 and four focused EPUB playback gates passed. The database survived the upgrade and two paused launches; the isolated app was removed.
+Native development version **0.36**, build **36**, is installed in place on iPad mini 1, iOS 8.4.1. The playback drawer and separate Reading place / Resume audio buttons have been removed. Sleep and Follow are direct dock controls; Follow Off restores the manual reading anchor, Follow On reveals listening without autoplay, and Play remains independent. The dock is 48 pt at widths >=700 and 88 pt below 700, retaining 44-point targets. Host 13/13 (12 native C suites and two offline OPDS unit tests), reproducibility 159/159, reader 119/119, appearance 38/38, playback controls 32/32, position storage 42/42, and all four focused engine/player playback gates passed. Three saved reading positions survived the in-place upgrade and two paused launches; the isolated app was removed.
 
-See [MILESTONE-0.35.md](MILESTONE-0.35.md), [VERIFICATION.md](VERIFICATION.md) and [0.35 evidence](tests/evidence/0.35-device-results.json) for exact scope and limits.
+See [MILESTONE-0.36.md](MILESTONE-0.36.md), [VERIFICATION.md](VERIFICATION.md) and [0.36 evidence](tests/evidence/0.36-device-results.json) for exact scope and limits.
 
 Source archives must be exported from the final committed Git tree. Record that commit and the resulting archive checksum with the export; this guide does not assign either value. Preserve the repository-relative paths below. The builder locates the repository root relative to `tools/ios8/full-native/build.py`, so moving only that directory to the archive root breaks its dependencies.
 
@@ -20,7 +20,7 @@ Include the following paths, using an explicit file allowlist:
 | `graphics/icon/ios/` | The six original Minstrel PNGs listed below, without image conversion. |
 | Repository root | `LICENSE`. The builder packages it as `Minstrel-LICENSE.txt`. |
 
-Exclude `__pycache__`, bytecode, object files, executables, IPA packages, build directories, raw device reports, device backups, account/session data and private publication/audio files. Do not include `tests/evidence/` recursively. The release archive may additionally include an explicit selection of sanitized acceptance summaries for the exported version from that directory; record those exact files in the export manifest. Earlier release summaries remain historical evidence and must not be relabelled as 0.35 results. Historical evidence links in the documentation may refer to files omitted from the source archive.
+Exclude `__pycache__`, bytecode, object files, executables, IPA packages, build directories, raw device reports, device backups, account/session data and private publication/audio files. Do not include `tests/evidence/` recursively. The release archive may additionally include an explicit selection of sanitized acceptance summaries for the exported version from that directory; record those exact files in the export manifest. Earlier release summaries remain historical evidence and must not be relabelled as 0.36 results. Historical evidence links in the documentation may refer to files omitted from the source archive.
 
 Do not bundle proprietary Apple SDKs or downloaded toolchains. The old Cordova UI, the other native bridge files, `Objective-Zip/`, the vendored `ZLib/` tree and `tools/ios8/build.py` are not dependencies of this native reader. The native builder compiles MiniZip's `ioapi.c` and `unzip.c`, uses its headers, and links the SDK's zlib. Optional MiniZip AES and bzip2 modes are not enabled.
 

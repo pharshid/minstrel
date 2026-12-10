@@ -12,11 +12,10 @@
 
 @interface UIViewController (RBP0ReaderValidationEntryPoints)
 - (NSUInteger)visibleTextAnchor;
-- (void)resumeReading;
-- (void)resumeListening;
 - (void)setFollowPlayback:(BOOL)follow;
 - (void)navigateToChapter:(NSInteger)chapter fragment:(NSString *)fragment;
 - (void)playFromTextIndex:(NSUInteger)index;
+- (void)playNarration;
 - (void)seekToChapterTime:(double)seconds;
 - (BOOL)savePosition;
 - (void)openPublication:(NSString *)path;
@@ -153,13 +152,13 @@ static BOOL RBP0EqualAudioAnchor(NSDictionary *a,NSDictionary *b) {
         if(playback.state!=RBPlaybackPlaying)return;
         if(![self check:playback.cueIndex==self.tapCue&&fabs(playback.time-self.tapBegin)<2 name:@"tapStartsSelectedCue"])return;
         if(![self check:positions.followsPlayback&&[positions.readingPosition isEqual:self.manualReading] name:@"tapEnablesFollowWithoutOverwritingReading"])return;
-        self.clockBefore=playback.chapterTime;[r resumeReading];
+        self.clockBefore=playback.chapterTime;[r setFollowPlayback:NO];
         [self moveTo:3 name:@"reading-resume-preserves-active-audio" timeout:20];break;
     }
     case 3:{
         if(elapsed<1.2)return;
-        if(![self check:[self displayIs:self.initialChapter anchor:self.manualReading]&&!positions.followsPlayback name:@"resumeReadingRestoresManualAnchor"])return;
-        if(![self check:playback.state==RBPlaybackPlaying&&playback.chapterTime>self.clockBefore+0.5&&playback.chapterTime-self.clockBefore<elapsed+1.5&&[positions.readingPosition isEqual:self.manualReading] name:@"resumeReadingDoesNotPauseOrSeekAudio"])return;
+        if(![self check:[self displayIs:self.initialChapter anchor:self.manualReading]&&!positions.followsPlayback name:@"followOffRestoresSavedManualAnchor"])return;
+        if(![self check:playback.state==RBPlaybackPlaying&&playback.chapterTime>self.clockBefore+0.5&&playback.chapterTime-self.clockBefore<elapsed+1.5&&[positions.readingPosition isEqual:self.manualReading] name:@"followOffDoesNotPauseOrSeekAudio"])return;
         self.clockBefore=playback.chapterTime;[r navigateToChapter:self.plainIndex fragment:@""];
         [self moveTo:4 name:@"reading-untimed-section-during-narration" timeout:25];break;
     }
@@ -183,18 +182,23 @@ static BOOL RBP0EqualAudioAnchor(NSDictionary *a,NSDictionary *b) {
         if(![[r valueForKey:@"chapterPath"] isEqual:self.initialChapter])return;
         if(![self check:playback.state==RBPlaybackPaused&&fabs(playback.chapterTime-self.clockBefore)<0.15 name:@"followDoesNotRestartPausedAudio"])return;
         if(![self check:positions.followsPlayback&&[self displayFollowsCue]&&[positions.readingPosition isEqual:self.plainReading] name:@"followRevealsCueAndKeepsReadingAnchor"])return;
-        [r resumeReading];[self moveTo:7 name:@"returning-to-independent-text" timeout:25];break;
+        [r setFollowPlayback:NO];[self moveTo:7 name:@"follow-off-restores-independent-text" timeout:25];break;
     }
     case 7:{
         if(![[r valueForKey:@"chapterPath"] isEqual:self.plainChapter])return;
         if(![self check:[self displayIs:self.plainChapter anchor:self.plainReading]&&playback.state==RBPlaybackPaused name:@"readingResumePreservesPausedAudio"])return;
-        self.clockBefore=playback.chapterTime;[r resumeListening];
-        [self moveTo:8 name:@"listening-resume-from-saved-audio" timeout:25];break;
+        self.clockBefore=playback.chapterTime;[r setFollowPlayback:YES];
+        // Chapter reveal is an asynchronous reader handoff. Assert immediately
+        // that Follow On itself did not autoplay or overwrite the manual anchor,
+        // then Play starts the saved listening position.
+        if(![self check:playback.state==RBPlaybackPaused&&positions.followsPlayback&&[positions.readingPosition isEqual:self.plainReading] name:@"followOnDoesNotAutoplayOrOverwriteReading"])return;
+        [r playNarration];
+        [self moveTo:8 name:@"follow-on-then-play-from-saved-audio" timeout:25];break;
     }
     case 8:{
         if(playback.state!=RBPlaybackPlaying||elapsed<1)return;
-        if(![self check:playback.chapterTime>self.clockBefore+0.3&&playback.chapterTime-self.clockBefore<elapsed+1.5&&[self displayFollowsCue]&&positions.followsPlayback&&[positions.readingPosition isEqual:self.plainReading] name:@"resumeListeningRestoresAudioAndFollow"])return;
-        [r resumeReading];[self moveTo:9 name:@"preparing-hidden-chapter-handoff" timeout:25];break;
+        if(![self check:playback.chapterTime>self.clockBefore+0.3&&playback.chapterTime-self.clockBefore<elapsed+1.5&&[self displayFollowsCue]&&positions.followsPlayback&&[positions.readingPosition isEqual:self.plainReading] name:@"followOnThenPlayRestoresAudioAndFollow"])return;
+        [r setFollowPlayback:NO];[self moveTo:9 name:@"follow-off-restores-reading-before-handoff" timeout:25];break;
     }
     case 9:{
         if(![[r valueForKey:@"chapterPath"] isEqual:self.plainChapter])return;
@@ -226,8 +230,10 @@ static BOOL RBP0EqualAudioAnchor(NSDictionary *a,NSDictionary *b) {
         double actualOffset=playback.cueIndex<cues.count?playback.time-[cues[playback.cueIndex][@"begin"] doubleValue]:INFINITY;
         if(![self check:RBP0EqualAudioAnchor(positions.listeningPosition,self.savedListening)&&[[r valueForKey:@"listeningChapterPath"] isEqual:self.nextAudioChapter]&&playback.cueIndex==[self.savedListening[@"cue"] unsignedIntegerValue]&&[playback.resource isEqual:self.savedListening[@"resource"]]&&fabs(actualOffset-[self.savedListening[@"offset"] doubleValue])<0.15 name:@"reopenRestoresIndependentPausedAudio"])return;
         if(![self check:!positions.followsPlayback&&[positions.resumeMode isEqual:@"reading"] name:@"reopenRetainsFollowAndResumeMode"])return;
-        self.clockBefore=playback.chapterTime;[r resumeListening];
-        [self moveTo:12 name:@"resuming-listening-after-reopen" timeout:25];break;
+        self.clockBefore=playback.chapterTime;[r setFollowPlayback:YES];
+        if(![self check:playback.state==RBPlaybackPaused&&positions.followsPlayback&&[positions.readingPosition isEqual:self.plainReading] name:@"reopenedFollowOnDoesNotAutoplayOrOverwriteReading"])return;
+        [r playNarration];
+        [self moveTo:12 name:@"follow-on-then-play-after-reopen" timeout:25];break;
     }
     case 12:{
         if(playback.state!=RBPlaybackPlaying||elapsed<1)return;

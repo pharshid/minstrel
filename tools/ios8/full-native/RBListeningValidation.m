@@ -15,7 +15,6 @@
 - (void)seekToChapterTime:(double)seconds;
 - (void)setPlaybackRate:(double)rate;
 - (void)setFollowPlayback:(BOOL)following;
-- (void)resumeReading;
 - (void)pauseNarration;
 - (void)playNarration;
 - (BOOL)savePosition;

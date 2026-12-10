@@ -1,10 +1,10 @@
 # Minstrel Text: native iOS 8 reader
 
-**[Minstrel Text 0.35, build 35](MILESTONE-0.35.md) is installed.** Bundled Libron v0.33 is the default reading font at 22 pt, 1.1x spacing, 56 pt side and 20 pt vertical margins. Customized book profiles remain intact. Fresh appearance 38/38, reader 119/119, focused playback on both backends, 14 host suites and 159-object reproducibility passed. The ordinary 0.34 database was preserved through upgrade and two paused launches; the isolated app was removed. See [0.35 evidence](tests/evidence/0.35-device-results.json).
+**[Minstrel Text 0.36, build 36](MILESTONE-0.36.md) is installed.** The playback More drawer and the Reading place / Resume audio buttons are removed. Sleep and Follow are direct dock controls whenever narration is available. Follow Off restores the saved manual reading anchor without pausing audio; Follow On reveals the listening position without autoplay; Play starts/resumes audio independently. The dock is 48 pt at widths >=700 and 88 pt on narrower layouts, with 44-point targets. Reader 119/119, appearance 38/38, playback controls 32/32, storage 42/42, four focused gates, 13 host suites and 159-object reproducibility passed. The ordinary 0.35 database was preserved through in-place upgrade and two paused launches; the validation app was removed. See [0.36 device evidence](tests/evidence/0.36-device-results.json).
 
-The [0.33 milestone](MILESTONE-0.33.md) added bounded forward/reverse section continuation, mirrored thumb controls and an idle-collapsing dock. Its acceptance results are historical; see 0.35 for current device evidence.
+The [0.33 milestone](MILESTONE-0.33.md) added bounded forward/reverse section continuation, mirrored thumb controls and an idle-collapsing dock. Its acceptance results are historical; see 0.36 for current device evidence.
 
-The [0.32 milestone](MILESTONE-0.32.md) introduced per-book continuous reading and accessible full-screen controls. Its acceptance results are historical; see 0.35 for current device evidence.
+The [0.32 milestone](MILESTONE-0.32.md) introduced per-book continuous reading and accessible full-screen controls. Its acceptance results are historical; see 0.36 for current device evidence.
 
 The [0.31 milestone](MILESTONE-0.31.md) records paragraph pagination and structured table details; the [0.30 milestone](MILESTONE-0.30.md) records page-edge and menu polish. Their independent device suites are historical rather than fresh 0.32 acceptance.
 
@@ -40,7 +40,7 @@ Long press a word on the rendered page, then drag the in-page selection handles 
 | **Contents** | Browse the publication's chapters and section links. Reader utilities are in Reading tools. |
 | **More / Reading tools** | Open Search this book, Bookmarks, Notes & highlights, Select text, Links & media, Full screen and Reading help; Storyteller sync appears for an associated edition. Now playing reopens a selected standalone audiobook without changing playback. |
 | **Aa / Reading appearance** | Adjust this book's typography, theme and display options. |
-| **Playback controls** | Play/pause, skip back 15 or forward 30 seconds, seek and adjust speed. Reading place, Resume audio and Follow pages keep their distinct reading/listening purposes. |
+| **Playback controls** | Play/pause, skip back 15 or forward 30 seconds, seek, speed, Sleep and Follow. Follow Off restores the saved reading place; Follow On reveals the listening position without autoplay. Play starts/resumes audio independently. |
 | **Read-along captions** | Show only the current verified narrated fragment, with native selectable text and scrolling for a long passage. |
 | **Standalone player: Back / Done** | Leave the player screen while retaining the selected audio session and its playback state. |
 | **Standalone player: Close audio** | Stop the selected audiobook and release its decoder and, after pending metadata work finishes, its extracted ABZ lease. |

@@ -64,8 +64,6 @@
 - (void)navigateToChapter:(NSInteger)index fragment:(NSString *)fragment;
 - (void)openAnnotationRecord:(NSDictionary *)record;
 - (void)beginManualReading;
-- (void)resumeReading;
-- (void)resumeListening;
 - (void)setFollowPlayback:(BOOL)following;
 - (void)recordListeningPosition;
 - (BOOL)savePosition;
@@ -525,14 +523,14 @@ static BOOL RBSelectStorytellerContentsEntry(UIViewController *reader) {
     self.report[@"annotationIntentCase"]=@(index);
     RBReadingPositionCoordinator *positions=[r valueForKey:@"positionCoordinator"];
     NSDictionary *chapter=[r valueForKey:@"chapter"];
-    NSArray *names=@[@"manualReading",@"resumeReading",@"resumeListening",@"followChoice"];
+    NSArray *names=@[@"manualReading",@"followOff",@"followOnThenPlay",@"followChoice"];
     [r openAnnotationRecord:record];
     if(index<names.count){
         // The request is queued on the publication worker. These user intents
         // run before its main-thread callback even if rendering is very fast.
         if(index==0)[r beginManualReading];
-        else if(index==1)[r resumeReading];
-        else if(index==2)[r resumeListening];
+        else if(index==1)[r setFollowPlayback:NO];
+        else if(index==2){[r setFollowPlayback:YES];[r playNarration];}
         else [r setFollowPlayback:NO];
     }
     NSDictionary *expected=[positions.snapshot copy];
@@ -853,34 +851,28 @@ static BOOL RBSelectStorytellerContentsEntry(UIViewController *reader) {
         NSUInteger readingAnchor=[r visibleTextAnchor];NSString *readingChapter=[r valueForKey:@"chapterPath"];
         [r tapPassage:[RBTapFixtureGesture new]];
         if(![self check:playback.state==RBPlaybackPaused&&fabs(playback.chapterTime-captionTime)<.05&&[captionPositions.snapshot isEqual:captionBefore]&&!r.presentedViewController name:@"ordinaryTapDoesNotSeekPlayOrOpenPopup"])return;
-        // Exercise the real reader's dock height callback, not just the
-        // isolated component. The semantic reflow anchor may differ from
-        // the first glyph of a newly paginated page.
         RBPlaybackControls *dock=[r valueForKey:@"playbackControls"];
         UIView *pageView=[r valueForKey:@"reader"];
         [r.view layoutIfNeeded];[dock layoutIfNeeded];
         NSUInteger dockAnchor=[[r valueForKey:@"preservesReflowAnchor"] boolValue]?[[r valueForKey:@"reflowAnchor"] unsignedIntegerValue]:[r visibleTextAnchor];
-        CGFloat compactHeight=pageView.bounds.size.height;
+        CGFloat pageHeight=pageView.bounds.size.height;
         NSArray *arguments=[NSProcessInfo processInfo].arguments;
-        BOOL nightPreview=[arguments containsObject:@"--observe-reader-ui=night-dock-compact"]||[arguments containsObject:@"--observe-reader-ui=night-dock-expanded"];
+        BOOL nightPreview=[arguments containsObject:@"--observe-reader-ui=night-dock"]||[arguments containsObject:@"--observe-reader-ui=night-dock-compact"]||[arguments containsObject:@"--observe-reader-ui=night-dock-expanded"];
         if(nightPreview){
             NSMutableDictionary *night=[[r valueForKey:@"typographyOptions"] mutableCopy];night[@"theme"]=@"night";
             if(![[[r valueForKey:@"typographyOptions"] objectForKey:@"theme"] isEqual:@"night"]){[r applyTypographyOptions:night];return;}
-            [r.view layoutIfNeeded];[dock layoutIfNeeded];
-            if([arguments containsObject:@"--observe-reader-ui=night-dock-expanded"]&&!dock.expanded){[dock.moreButton sendActionsForControlEvents:UIControlEventTouchUpInside];[r.view layoutIfNeeded];[dock layoutIfNeeded];}
-            if([self capture:dock.expanded?@"night-dock-expanded":@"night-dock-compact"])return;
+            [r.view layoutIfNeeded];[dock layoutIfNeeded];if([self capture:@"night-dock"])return;
         }
-        if([arguments containsObject:@"--observe-reader-ui=dock-compact"]&&[self capture:@"dock-compact"])return;
-        [dock.moreButton sendActionsForControlEvents:UIControlEventTouchUpInside];[r.view layoutIfNeeded];[dock layoutIfNeeded];
-        BOOL expanded=dock.expanded&&!dock.sleepButton.hidden&&fabs(dock.bounds.size.height-96)<.5&&fabs(compactHeight-pageView.bounds.size.height-48)<.5&&[self pageContains:dockAnchor]&&[[r valueForKey:@"reflowAnchor"] unsignedIntegerValue]==dockAnchor&&[captionPositions.snapshot isEqual:captionBefore]&&playback.state==RBPlaybackPaused&&fabs(playback.chapterTime-captionTime)<.05;
-        if(![self check:expanded name:@"dockExpansionPreservesPausedReaderAndListeningAnchors"])return;
-        if([arguments containsObject:@"--observe-reader-ui=dock-expanded"]&&[self capture:@"dock-expanded"])return;
-        [dock.moreButton sendActionsForControlEvents:UIControlEventTouchUpInside];[r.view layoutIfNeeded];[dock layoutIfNeeded];
-        BOOL collapsed=!dock.expanded&&dock.sleepButton.hidden&&fabs(dock.bounds.size.height-48)<.5&&fabs(compactHeight-pageView.bounds.size.height)<.5&&[self pageContains:dockAnchor]&&[[r valueForKey:@"reflowAnchor"] unsignedIntegerValue]==dockAnchor&&[captionPositions.snapshot isEqual:captionBefore]&&playback.state==RBPlaybackPaused&&fabs(playback.chapterTime-captionTime)<.05;
-        self.report[@"dockReflow"] = @{@"compactDockHeight":@(dock.bounds.size.height),@"compactPageHeight":@(compactHeight),@"expandedDockHeight":@96,@"expandedPageHeight":@(compactHeight-48),@"semanticAnchor":@(dockAnchor),@"pausedTime":@(captionTime),@"expandedOK":@(expanded),@"collapsedOK":@(collapsed)};
-        if(![self check:collapsed name:@"dockCollapseRestoresPageWithoutSeekOrPositionWrite"])return;
-        // Refresh the page-start value after reflow; the exact anchor above
-        // is the preservation contract, not necessarily the new first glyph.
+        if(([arguments containsObject:@"--observe-reader-ui=dock"]||[arguments containsObject:@"--observe-reader-ui=dock-compact"]||[arguments containsObject:@"--observe-reader-ui=dock-expanded"])&&[self capture:@"dock"])return;
+        BOOL fixedLayout=fabs(dock.bounds.size.height-[RBPlaybackControls heightForWidth:r.view.bounds.size.width])<.5&&
+            !dock.sleepButton.hidden&&!dock.followButton.hidden&&dock.sleepButton.bounds.size.width>=44&&dock.followButton.bounds.size.width>=44&&
+            dock.accessibilityElements.count==7&&dock.followButton.selected==captionPositions.followsPlayback;
+        BOOL noLegacyActions=YES;
+        for(id element in dock.accessibilityElements){NSString *label=[element accessibilityLabel]?:@"";if([label isEqual:@"Reading place"]||[label isEqual:@"Resume audio"]||[label rangeOfString:@"more playback controls" options:NSCaseInsensitiveSearch].location!=NSNotFound)noLegacyActions=NO;}
+        BOOL stable=[self pageContains:dockAnchor]&&fabs(pageHeight-pageView.bounds.size.height)<.5&&[captionPositions.snapshot isEqual:captionBefore]&&playback.state==RBPlaybackPaused&&fabs(playback.chapterTime-captionTime)<.05;
+        self.report[@"dockSimplification"] = @{@"height":@(dock.bounds.size.height),@"expectedHeight":@([RBPlaybackControls heightForWidth:r.view.bounds.size.width]),@"pageHeight":@(pageHeight),@"semanticAnchor":@(dockAnchor),@"fixedLayoutOK":@(fixedLayout),@"noLegacyActions":@(noLegacyActions),@"stableReaderAndPositions":@(stable)};
+        if(![self check:fixedLayout&&noLegacyActions name:@"simplifiedDockKeepsSleepAndFollowVisibleWithoutDrawer"])return;
+        if(![self check:stable name:@"simplifiedDockPreservesPausedReaderAndListeningAnchors"])return;
         readingAnchor=[r visibleTextAnchor];
         [r setCaptionsEnabled:YES];[r.view layoutIfNeeded];[r updateCaptions];
         RBCaptionsView *captions=[r valueForKey:@"captionsView"];self.captionExpected=chapter[@"logicalTextByFragment"][@"spoken"];
@@ -898,9 +890,6 @@ static BOOL RBSelectStorytellerContentsEntry(UIViewController *reader) {
         NSDictionary *preview=RBSTResolveLocator(locator,chapterPath,chapter);
         if(![self check:[preview[@"fragment"] isEqual:@"spoken"]&&[preview[@"textAnchor"] unsignedIntegerValue]==spoken.location&&[preview[@"cue"] isEqual:@0] name:@"storytellerActualRenderedSentenceLocator"])return;
         RBAccessibleTextView *selectableView=[r valueForKey:@"reader"];
-        // The bookmark anchor above deliberately permits any text offset;
-        // direct word selection requires a non-whitespace glyph. Offset 10
-        // in this fixture is the space after "short", not a selectable word.
         NSRange listenWord=[text rangeOfString:@"timed" options:0 range:spoken];
         BOOL selected=listenWord.location!=NSNotFound&&[selectableView selectWordAtIndex:listenWord.location]&&[selectableView.selectedText isEqual:@"timed"];
         if(![self check:selected name:@"explicitListenHasVerifiedSelectedWord"])return;
@@ -908,6 +897,7 @@ static BOOL RBSelectStorytellerContentsEntry(UIViewController *reader) {
         __block NSUInteger listened=NSNotFound;void(^listenAction)(NSUInteger)=selectableView.listenFromText;
         selectableView.listenFromText=^(NSUInteger index){listened=index;};
         BOOL offered=[selectableView canPerformAction:@selector(rbListen:) withSender:nil];[selectableView rbListen:nil];selectableView.listenFromText=listenAction;
+
         if(![self check:offered&&listened==selectedStart&&!selectableView.selectedRange.length&&playback.state==RBPlaybackPaused&&!r.presentedViewController name:@"explicitListenMenuDispatchesSelectedVerifiedPassage"])return;
 
         NSRange excerpt=[text rangeOfComposedCharacterSequencesForRange:NSMakeRange(anchor,MIN((NSUInteger)80,text.length-anchor))];

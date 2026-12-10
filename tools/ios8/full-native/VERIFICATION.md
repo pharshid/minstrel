@@ -108,3 +108,12 @@ Confirm actual night-theme More rendering, compact Follow states and 44-point ta
 ## 0.34 inset chrome
 
 Validate the rendered top and bottom controls, not just their full-size hit rectangles. Explicit state backgrounds must leave clearance, preserve 44-point targets, distinguish toggles without a bright fill and retain disabled labels. Inspect a genuine system screenshot with the night-mode expanded-dock preview. Verify slider thumb, sleep indicator and reduced cue overlay; repeat reader and appearance suites, with focused playback and ordinary deployment separately gated. For the final 0.34 build, all four focused gates passed and the ordinary app was upgraded in place. Two paused normal launches and cleanup passed with all stored rows retained. See MILESTONE-0.34.md.
+
+
+## 0.36 simplified playback dock and reading/listening intent
+
+Remove the playback More drawer and the Reading place / Resume audio actions. Keep the separate top-toolbar Reading tools menu. The dock exposes Play/Pause, back 15, source-time slider, forward 30, speed, Sleep and Follow. Verify 48-point layout at widths >=700 and 88-point two-row layout below 700, with non-overlapping 44-point targets at 320, 375, 699, 700, 768 and 1024. Verify VoiceOver order, timer title/value, selected Follow state, no hidden legacy controls, and theme styling.
+
+Follow Off must restore the previously saved manual reading chapter/anchor without pausing, seeking or changing the independent listening anchor. Follow On reveals the listening position without autoplay. Play while Follow On starts/resumes audio and follows it; Play while Follow Off leaves the manual reading page in place. Manual scroll/page navigation automatically disables Follow and records the new reading anchor. Check the same behavior across chapter boundaries, captions, process restart, and timed/untimed EPUBs. Keep Sleep countdown, section-end stopping and automatic rewind unchanged.
+
+Run `RBValidatePlaybackControls`, the reader UI, appearance, P0 and listening suites on both audio backends. Preserve all prior independent reading/listening positions. Physical touch, VoiceOver speech/gestures, and accessory controls require separate manual verification.
