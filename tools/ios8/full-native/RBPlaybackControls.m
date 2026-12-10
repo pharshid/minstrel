@@ -72,8 +72,8 @@ static NSString *RBSpokenPlaybackTime(double seconds) {
         _backButton=[self button:nil label:@"Skip back 15 seconds" action:@selector(back)];
         _playButton=[self button:nil label:@"Play narration" action:@selector(toggle)];
         _forwardButton=[self button:nil label:@"Skip forward 30 seconds" action:@selector(forward)];
-        [_backButton setImage:RBReaderIcon(@"skip-back",30) forState:UIControlStateNormal];
-        [_forwardButton setImage:RBReaderIcon(@"skip-forward",30) forState:UIControlStateNormal];
+        [_backButton setImage:RBReaderIcon(@"skip-back",26) forState:UIControlStateNormal];
+        [_forwardButton setImage:RBReaderIcon(@"skip-forward",26) forState:UIControlStateNormal];
         _playButton.layer.cornerRadius=22;_playButton.accessibilityIdentifier=@"reader.play";
         _rateButton=[self button:@"1×" label:@"Playback speed" action:@selector(rate)];
         _sleepButton=[self button:@"Sleep" label:@"Sleep timer and automatic rewind" action:@selector(listeningOptions)];
@@ -116,7 +116,7 @@ static NSString *RBSpokenPlaybackTime(double seconds) {
         _moreButton.layer.cornerRadius=12;
         _sleepIndicator=[UIView new];_sleepIndicator.backgroundColor=RBReaderAccent(nil);_sleepIndicator.layer.cornerRadius=4;
         _sleepIndicator.layer.borderWidth=1/[UIScreen mainScreen].scale;_sleepIndicator.layer.borderColor=RBReadingBackground(nil).CGColor;
-        _sleepIndicator.isAccessibilityElement=NO;_sleepIndicator.userInteractionEnabled=NO;_sleepIndicator.hidden=YES;[_moreButton addSubview:_sleepIndicator];
+        _sleepIndicator.accessibilityIdentifier=@"reader.playback.sleep-indicator";_sleepIndicator.isAccessibilityElement=NO;_sleepIndicator.userInteractionEnabled=NO;_sleepIndicator.hidden=YES;[_moreButton addSubview:_sleepIndicator];
         _sleepSummary=@"Off";
         _followButton.layer.cornerRadius=8;
         [self applyReadingOptions:@{}];
@@ -148,7 +148,7 @@ static NSString *RBSpokenPlaybackTime(double seconds) {
         self.forwardButton.frame=CGRectMake(x,y,44,44);x+=48;
         self.rateButton.frame=CGRectMake(x,y,52,44);x+=56;
         self.moreButton.frame=CGRectMake(x,y,44,44);
-        self.sleepIndicator.frame=CGRectMake(31,4,8,8);
+        self.sleepIndicator.frame=CGRectMake(30,7,6,6);self.sleepIndicator.layer.cornerRadius=3;
         self.positionRule.hidden=YES;
         self.positionRule.frame=CGRectMake(inset,48,usable,1/[UIScreen mainScreen].scale);
         if(self.expanded){
@@ -205,22 +205,21 @@ static NSString *RBSpokenPlaybackTime(double seconds) {
 - (void)applyReadingOptions:(NSDictionary *)options {
     self.readingOptions=[options copy];self.backgroundColor=RBReadingBackground(options);self.tintColor=RBReaderAccent(options);
     self.timeLabel.textColor=RBReaderSecondary(options);self.durationLabel.textColor=RBReaderSecondary(options);
-    self.topRule.backgroundColor=RBReaderSeparator(options);self.positionRule.backgroundColor=RBReaderSeparator(options);
+    self.topRule.backgroundColor=[RBReaderSeparator(options) colorWithAlphaComponent:.6];self.positionRule.backgroundColor=RBReaderSeparator(options);
     self.seekSlider.minimumTrackTintColor=RBReaderAccent(options);
     self.seekSlider.maximumTrackTintColor=[options[@"theme"] isEqual:@"night"]?[UIColor colorWithWhite:0.38 alpha:1]:[UIColor colorWithWhite:0.68 alpha:1];
-    self.playButton.backgroundColor=RBReaderAccent(options);self.playButton.tintColor=RBReadingBackground(options);
-    UIColor *accent=RBReaderAccent(options),*rule=RBReaderSeparator(options);
-    for(UIButton *button in @[self.rateButton,self.sleepButton,self.readingButton,self.listeningButton]){
-        button.layer.cornerRadius=8;button.layer.borderWidth=1/[UIScreen mainScreen].scale;button.layer.borderColor=rule.CGColor;
-        button.backgroundColor=[accent colorWithAlphaComponent:.025];
-        [button setTitleColor:accent forState:UIControlStateNormal];
-        [button setTitleColor:RBReaderSecondary(options) forState:UIControlStateDisabled];
+    [self.seekSlider setThumbImage:RBReaderSliderThumb(options,NO) forState:UIControlStateNormal];
+    [self.seekSlider setThumbImage:RBReaderSliderThumb(options,YES) forState:UIControlStateHighlighted];
+    [self.seekSlider setThumbImage:RBReaderSliderThumb(options,NO) forState:UIControlStateDisabled];
+    RBStyleInsetButton(self.playButton,RBReaderButtonPrimary,options);
+    for(UIButton *button in @[self.backButton,self.forwardButton,self.rateButton])RBStyleInsetButton(button,RBReaderButtonQuiet,options);
+    for(UIButton *button in @[self.sleepButton,self.readingButton,self.listeningButton]){
+        RBStyleInsetButton(button,RBReaderButtonChip,options);
         button.titleLabel.font=[UIFont systemFontOfSize:14];
-        button.contentEdgeInsets=UIEdgeInsetsMake(0,4,0,4);
+        button.contentEdgeInsets=UIEdgeInsetsMake(0,8,0,8);
     }
-    for(UIButton *button in @[self.backButton,self.forwardButton])button.tintColor=accent;
-    [self.followButton setTitleColor:[RBReaderAccent(options) colorWithAlphaComponent:0.65] forState:UIControlStateHighlighted];
-    [self.followButton setTitleColor:RBReaderSecondary(options) forState:UIControlStateDisabled];
+    self.rateButton.titleLabel.font=[UIFont systemFontOfSize:14];
+    self.followButton.contentEdgeInsets=UIEdgeInsetsMake(0,8,0,8);
     RBStyleToggleButton(self.followButton,self.following,options);
     RBStyleToggleButton(self.moreButton,self.expanded,options);
     self.sleepIndicator.backgroundColor=RBReaderAccent(options);self.sleepIndicator.layer.borderColor=RBReadingBackground(options).CGColor;

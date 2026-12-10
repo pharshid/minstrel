@@ -102,28 +102,79 @@ void RBStyleActionButton(UIButton *button,NSString *iconName,NSString *visibleTi
     button.titleEdgeInsets=UIEdgeInsetsMake(0,paired?3:0,0,paired?-3:0);
     button.isAccessibilityElement=YES;button.accessibilityLabel=accessibilityLabel?:visibleTitle;button.accessibilityTraits=UIAccessibilityTraitButton;button.exclusiveTouch=YES;
 }
-void RBStyleToggleButton(UIButton *button,BOOL selected,NSDictionary *options) {
-    if(!button)return;
+// A stretchable plate leaves four points of transparent clearance on every
+// side. The entire UIButton frame remains available to touches and VoiceOver.
+// Explicit images avoid the iOS 8 synthesized system selected background.
+static UIImage *RBReaderPlate(UIColor *fill,UIColor *stroke,BOOL primary) {
+    static NSCache *cache;static dispatch_once_t once;
+    dispatch_once(&once,^{cache=[NSCache new];cache.countLimit=128;});
     CGFloat scale=MAX(1,[UIScreen mainScreen].scale);
-    UIColor *accent=RBReaderAccent(options),*rule=RBReaderSeparator(options);
-    button.selected=selected;button.tintColor=selected?accent:RBReaderSecondary(options);
-    // System-type buttons on iOS 8 can synthesize a saturated selected
-    // background. Supply explicit transparent state backgrounds as well as
-    // using custom buttons in the reader, so the theme owns every pixel.
-    static UIImage *clearState;static dispatch_once_t once;
-    dispatch_once(&once,^{UIGraphicsBeginImageContextWithOptions(CGSizeMake(1,1),NO,1);clearState=[UIGraphicsGetImageFromCurrentImageContext() imageWithRenderingMode:UIImageRenderingModeAlwaysOriginal];UIGraphicsEndImageContext();});
-    for(NSNumber *state in @[@(UIControlStateNormal),@(UIControlStateSelected),@(UIControlStateHighlighted),@(UIControlStateSelected|UIControlStateHighlighted),@(UIControlStateDisabled),@(UIControlStateSelected|UIControlStateDisabled)])
-        if([button backgroundImageForState:state.unsignedIntegerValue]!=clearState)[button setBackgroundImage:clearState forState:state.unsignedIntegerValue];
-    button.adjustsImageWhenHighlighted=NO;button.adjustsImageWhenDisabled=NO;button.showsTouchWhenHighlighted=NO;
-    button.backgroundColor=selected?[accent colorWithAlphaComponent:0.12]:RBReadingBackground(options);
-    button.layer.cornerRadius=10;button.layer.masksToBounds=YES;
-    button.layer.borderWidth=(selected?1.5:1.0)/scale;
-    button.layer.borderColor=(selected?accent:rule).CGColor;
-    [button setTitleColor:selected?accent:RBReadingForeground(options) forState:UIControlStateNormal];
+    NSString *key=[NSString stringWithFormat:@"%@|%@|%d|%g",fill,stroke,primary,scale];
+    UIImage *cached=[cache objectForKey:key];if(cached)return cached;
+    UIGraphicsBeginImageContextWithOptions(CGSizeMake(44,44),NO,scale);
+    CGFloat margin=primary?6:4,weight=1/scale;
+    CGRect rect=CGRectInset(CGRectMake(0,0,44,44),margin+weight/2,margin+weight/2);
+    UIBezierPath *path=[UIBezierPath bezierPathWithRoundedRect:rect cornerRadius:primary?15:7];
+    [fill setFill];[path fill];
+    [stroke setStroke];path.lineWidth=weight;[path stroke];
+    UIImage *image=[[UIGraphicsGetImageFromCurrentImageContext() imageWithRenderingMode:UIImageRenderingModeAlwaysOriginal]
+        resizableImageWithCapInsets:UIEdgeInsetsMake(20,20,20,20) resizingMode:UIImageResizingModeStretch];
+    UIGraphicsEndImageContext();if(image)[cache setObject:image forKey:key];return image;
+}
+static void RBSetReaderButtonStates(UIButton *button, RBReaderButtonStyle style, BOOL toggle, BOOL selected, NSDictionary *options) {
+    if(!button)return;
+    UIColor *accent=RBReaderAccent(options),*secondary=RBReaderSecondary(options),*rule=RBReaderSeparator(options),*clear=[UIColor clearColor];
+    BOOL primary=style==RBReaderButtonPrimary,chip=style==RBReaderButtonChip;
+    UIColor *offFill=chip?[accent colorWithAlphaComponent:.025]:clear;
+    UIColor *offStroke=chip?[rule colorWithAlphaComponent:.65]:clear;
+    UIColor *onFill=[accent colorWithAlphaComponent:primary?.20:.13];
+    UIColor *onStroke=[accent colorWithAlphaComponent:primary?.42:.58];
+    UIImage *normal=RBReaderPlate(primary||selected?onFill:offFill,primary||selected?onStroke:offStroke,primary);
+    UIImage *active=RBReaderPlate([accent colorWithAlphaComponent:primary?.28:.18],[accent colorWithAlphaComponent:.65],primary);
+    UIImage *pressed=RBReaderPlate([accent colorWithAlphaComponent:.28],[accent colorWithAlphaComponent:.78],primary);
+    UIImage *disabled=RBReaderPlate(clear,chip?[rule colorWithAlphaComponent:.28]:clear,primary);
+    NSArray *images=@[normal,active,pressed,pressed,disabled,disabled];
+    NSArray *states=@[@(UIControlStateNormal),@(UIControlStateSelected),@(UIControlStateHighlighted),@(UIControlStateHighlighted|UIControlStateSelected),@(UIControlStateDisabled),@(UIControlStateDisabled|UIControlStateSelected)];
+    for(NSUInteger i=0;i<states.count;i++){
+        UIControlState state=[states[i] unsignedIntegerValue];
+        if([button backgroundImageForState:state]!=images[i])[button setBackgroundImage:images[i] forState:state];
+    }
+    button.backgroundColor=clear;button.layer.borderWidth=0;button.layer.cornerRadius=0;button.layer.masksToBounds=NO;
+    button.adjustsImageWhenHighlighted=NO;button.adjustsImageWhenDisabled=YES;button.showsTouchWhenHighlighted=NO;
+    button.selected=toggle&&selected;button.tintColor=accent;
+    [button setTitleColor:toggle&&!selected&&chip?RBReadingForeground(options):accent forState:UIControlStateNormal];
     [button setTitleColor:accent forState:UIControlStateSelected];
-    [button setTitleColor:RBReaderSecondary(options) forState:UIControlStateDisabled];
-    [button setTitleColor:RBReaderSecondary(options) forState:UIControlStateDisabled|UIControlStateSelected];
-    button.accessibilityTraits=UIAccessibilityTraitButton|(selected?UIAccessibilityTraitSelected:0);
+    [button setTitleColor:accent forState:UIControlStateHighlighted];
+    [button setTitleColor:secondary forState:UIControlStateDisabled];
+    [button setTitleColor:secondary forState:UIControlStateDisabled|UIControlStateSelected];
+    button.accessibilityTraits=UIAccessibilityTraitButton|(toggle&&selected?UIAccessibilityTraitSelected:0);
+}
+void RBStyleInsetButton(UIButton *button,RBReaderButtonStyle style,NSDictionary *options) {
+    RBSetReaderButtonStates(button,style,NO,NO,options);
+}
+void RBStyleToggleButton(UIButton *button,BOOL selected,NSDictionary *options) {
+    RBSetReaderButtonStates(button,[button titleForState:UIControlStateNormal].length?RBReaderButtonChip:RBReaderButtonQuiet,YES,selected,options);
+}
+UIImage *RBReaderSliderThumb(NSDictionary *options,BOOL pressed) {
+    static NSCache *cache;static dispatch_once_t once;
+    dispatch_once(&once,^{cache=[NSCache new];cache.countLimit=12;});
+    UIColor *accent=RBReaderAccent(options),*background=RBReadingBackground(options);
+    NSString *key=[NSString stringWithFormat:@"%@|%@|%d",accent,background,pressed];
+    UIImage *image=[cache objectForKey:key];if(image)return image;
+    // Transparent 24pt canvas around a 14pt visible thumb; the native slider
+    // remains 44pt tall and keeps its existing adjustment/seek semantics.
+    UIGraphicsBeginImageContextWithOptions(CGSizeMake(24,24),NO,0);
+    CGFloat inset=pressed?3:5;
+    UIBezierPath *path=[UIBezierPath bezierPathWithOvalInRect:CGRectInset(CGRectMake(0,0,24,24),inset,inset)];
+    [accent setFill];[path fill];[background setStroke];path.lineWidth=1/[UIScreen mainScreen].scale;[path stroke];
+    image=[UIGraphicsGetImageFromCurrentImageContext() imageWithRenderingMode:UIImageRenderingModeAlwaysOriginal];
+    UIGraphicsEndImageContext();if(image)[cache setObject:image forKey:key];return image;
+}
+UIColor *RBReaderNarrationHighlight(NSDictionary *options) {
+    // The overlay is above the text. Keep its alpha low enough that glyphs
+    // remain legible even in night mode and the cue does not become a lamp.
+    return RBNightAppearance(options)?[UIColor colorWithRed:.85 green:.65 blue:.18 alpha:.18]:
+        [UIColor colorWithRed:1 green:.81 blue:.20 alpha:.22];
 }
 void RBStyleToggleSwitch(UISwitch *toggle,NSDictionary *options) {
     if(!toggle)return;

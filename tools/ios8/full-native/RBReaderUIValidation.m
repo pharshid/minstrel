@@ -285,12 +285,12 @@ static BOOL RBSelectStorytellerContentsEntry(UIViewController *reader) {
     RBReadingPositionCoordinator *positions=[r valueForKey:@"positionCoordinator"];
     NSDictionary *snapshot=[positions.snapshot copy];
     NSUInteger anchor=[r visibleTextAnchor];
-    UIColor *fullscreenOffBackground=fullscreen.backgroundColor;CGFloat fullscreenOffBorder=fullscreen.layer.borderWidth;
+    UIImage *fullscreenOffBackground=[fullscreen backgroundImageForState:UIControlStateNormal];
     NSMutableDictionary *full=[original mutableCopy];full[@"fullscreen"]=@YES;
     [r applyTypographyOptions:full];[r.view layoutIfNeeded];
     BOOL fullAccessible=!fullscreen.hidden&&!fullscreen.accessibilityElementsHidden&&fullscreen.isAccessibilityElement&&
         fullscreen.accessibilityLabel.length>0&&[fullscreen.accessibilityLabel isEqual:@"Exit full screen"]&&
-        [fullscreen.accessibilityValue isEqual:@"On"]&&fullscreen.selected&&![fullscreen.backgroundColor isEqual:fullscreenOffBackground]&&fullscreen.layer.borderWidth>fullscreenOffBorder&&fullscreen.frame.size.width>=44&&fullscreen.frame.size.height>=44&&
+        [fullscreen.accessibilityValue isEqual:@"On"]&&fullscreen.selected&&[fullscreen backgroundImageForState:UIControlStateNormal]!=fullscreenOffBackground&&fullscreen.frame.size.width>=44&&fullscreen.frame.size.height>=44&&
         CGRectContainsRect(r.view.bounds,fullscreen.frame);
     if(![self check:fullAccessible name:@"fullscreenExitRemainsVisibleAndVoiceOverAccessible"])return NO;
     [r applyTypographyOptions:original];[r.view layoutIfNeeded];
@@ -862,6 +862,14 @@ static BOOL RBSelectStorytellerContentsEntry(UIViewController *reader) {
         NSUInteger dockAnchor=[[r valueForKey:@"preservesReflowAnchor"] boolValue]?[[r valueForKey:@"reflowAnchor"] unsignedIntegerValue]:[r visibleTextAnchor];
         CGFloat compactHeight=pageView.bounds.size.height;
         NSArray *arguments=[NSProcessInfo processInfo].arguments;
+        BOOL nightPreview=[arguments containsObject:@"--observe-reader-ui=night-dock-compact"]||[arguments containsObject:@"--observe-reader-ui=night-dock-expanded"];
+        if(nightPreview){
+            NSMutableDictionary *night=[[r valueForKey:@"typographyOptions"] mutableCopy];night[@"theme"]=@"night";
+            if(![[[r valueForKey:@"typographyOptions"] objectForKey:@"theme"] isEqual:@"night"]){[r applyTypographyOptions:night];return;}
+            [r.view layoutIfNeeded];[dock layoutIfNeeded];
+            if([arguments containsObject:@"--observe-reader-ui=night-dock-expanded"]&&!dock.expanded){[dock.moreButton sendActionsForControlEvents:UIControlEventTouchUpInside];[r.view layoutIfNeeded];[dock layoutIfNeeded];}
+            if([self capture:dock.expanded?@"night-dock-expanded":@"night-dock-compact"])return;
+        }
         if([arguments containsObject:@"--observe-reader-ui=dock-compact"]&&[self capture:@"dock-compact"])return;
         [dock.moreButton sendActionsForControlEvents:UIControlEventTouchUpInside];[r.view layoutIfNeeded];[dock layoutIfNeeded];
         BOOL expanded=dock.expanded&&!dock.sleepButton.hidden&&fabs(dock.bounds.size.height-96)<.5&&fabs(compactHeight-pageView.bounds.size.height-48)<.5&&[self pageContains:dockAnchor]&&[[r valueForKey:@"reflowAnchor"] unsignedIntegerValue]==dockAnchor&&[captionPositions.snapshot isEqual:captionBefore]&&playback.state==RBPlaybackPaused&&fabs(playback.chapterTime-captionTime)<.05;

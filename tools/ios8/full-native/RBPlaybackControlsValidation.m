@@ -95,16 +95,16 @@ NSDictionary *RBValidatePlaybackControls(void) {
     checks[@"disabledFollowKeepsVisibleTitle"]=@(followTitleVisible);
     [view applyReadingOptions:@{@"theme":@"day"}];
     [view updateState:RBPlaybackPlaying time:60 duration:240 rate:1.5 following:NO readingAvailable:YES listeningAvailable:YES];
-    UIColor *followOffBackground=view.followButton.backgroundColor;UIColor *followOffBorder=[UIColor colorWithCGColor:view.followButton.layer.borderColor];
+    UIImage *followOffBackground=[view.followButton backgroundImageForState:UIControlStateNormal];
     BOOL followOff=!view.followButton.selected&&!(view.followButton.accessibilityTraits&UIAccessibilityTraitSelected);
     [view updateState:RBPlaybackPlaying time:60 duration:240 rate:1.5 following:YES readingAvailable:YES listeningAvailable:YES];
     BOOL followOn=view.followButton.selected&&(view.followButton.accessibilityTraits&UIAccessibilityTraitSelected)&&
-        ![view.followButton.backgroundColor isEqual:followOffBackground]&&![[UIColor colorWithCGColor:view.followButton.layer.borderColor] isEqual:followOffBorder];
+        [view.followButton backgroundImageForState:UIControlStateNormal]!=followOffBackground;
     checks[@"followToggleHasDistinctOnOffStylesAndSelectedTrait"]=@(followOff&&followOn);
-    view.expanded=NO;UIColor *moreOffBackground=view.moreButton.backgroundColor;CGFloat moreOffBorder=view.moreButton.layer.borderWidth;
+    view.expanded=NO;UIImage *moreOffBackground=[view.moreButton backgroundImageForState:UIControlStateNormal];
     view.expanded=YES;
     checks[@"moreToggleHasDistinctExpandedAndCollapsedStyles"]=@(view.moreButton.selected&&
-        ![view.moreButton.backgroundColor isEqual:moreOffBackground]&&view.moreButton.layer.borderWidth>moreOffBorder);
+        [view.moreButton backgroundImageForState:UIControlStateNormal]!=moreOffBackground);
     [view applyReadingOptions:@{@"theme":@"night"}];view.expanded=YES;
     view.frame=CGRectMake(0,0,768,[RBPlaybackControls heightForWidth:768 expanded:YES]);[view layoutIfNeeded];
     // Render the actual selected control over the night background. The
@@ -115,6 +115,21 @@ NSDictionary *RBValidatePlaybackControls(void) {
     CGContextSetRGBFillColor(context,.09,.09,.09,1);CGContextFillRect(context,CGRectMake(0,0,1,1));
     CGContextTranslateCTM(context,-8,-22);[view.moreButton.layer renderInContext:context];CGContextRelease(context);
     checks[@"nightExpandedToggleRendersSubtleNotSolidAccent"]=@(view.moreButton.buttonType==UIButtonTypeCustom&&pixel[0]<100&&pixel[1]<110&&pixel[2]<130);
+    // Actual rendered edge pixels must remain the theme background, rather
+    // than a border painted at the edge of a 44pt target.
+    BOOL clearance=YES;
+    for(UIButton *button in @[view.playButton,view.rateButton,view.moreButton,view.sleepButton,view.readingButton,view.listeningButton,view.followButton]){
+        [button layoutIfNeeded];
+        unsigned char edge[4]={0};CGColorSpaceRef rgb=CGColorSpaceCreateDeviceRGB();
+        CGContextRef c=CGBitmapContextCreate(edge,1,1,8,4,rgb,kCGImageAlphaPremultipliedLast|kCGBitmapByteOrder32Big);CGColorSpaceRelease(rgb);
+        CGContextSetRGBFillColor(c,.09,.09,.09,1);CGContextFillRect(c,CGRectMake(0,0,1,1));
+        CGContextTranslateCTM(c,-CGRectGetMidX(button.bounds),-1);[button.layer renderInContext:c];CGContextRelease(c);
+        clearance=clearance&&edge[0]<32&&edge[1]<32&&edge[2]<32&&button.bounds.size.height>=44&&button.layer.borderWidth==0;
+    }
+    checks[@"visibleButtonPlatesLeaveClearanceInsideFullTouchFrames"]=@(clearance);
+    checks[@"seekThumbUsesSmallThemeImageAndFullHeight"]=@(view.seekSlider.bounds.size.height>=44&&CGSizeEqualToSize([view.seekSlider thumbImageForState:UIControlStateNormal].size,CGSizeMake(24,24)));
+    UIColor *nightHighlight=RBReaderNarrationHighlight(@{@"theme":@"night"}),*dayHighlight=RBReaderNarrationHighlight(@{@"theme":@"day"});
+    checks[@"narrationHighlightUsesReducedThemeSpecificOpacity"]=@(CGColorGetAlpha(nightHighlight.CGColor)<.20&&CGColorGetAlpha(dayHighlight.CGColor)<.25&&![nightHighlight isEqual:dayHighlight]);
     checks[@"secondaryRowUsesCompactChipsAndRetainsTargets"]=@(view.followButton.bounds.size.width==112&&view.followButton.bounds.size.height==44&&view.sleepButton.bounds.size.width==76);
     view.canAutoCollapse=^BOOL{return YES;};[view setValue:@([NSProcessInfo processInfo].systemUptime-11) forKey:@"lastInteraction"];
     [view collapseIfIdle];
@@ -133,7 +148,7 @@ NSDictionary *RBValidatePlaybackControls(void) {
     [view updateSleepMode:RBSleepCountdown remaining:65 rewind:15 available:YES];
     for(UIButton *button in @[view.playButton,view.backButton,view.forwardButton,view.rateButton,view.sleepButton,view.readingButton,view.listeningButton,view.followButton])[button sendActionsForControlEvents:UIControlEventTouchUpInside];
     [view.moreButton sendActionsForControlEvents:UIControlEventTouchUpInside];[view layoutIfNeeded];
-    BOOL sleepBadgeVisible=NO;for(UIView *subview in view.moreButton.subviews)if(fabs(subview.frame.origin.x-31)<0.5&&fabs(subview.frame.size.width-8)<0.5)sleepBadgeVisible=!subview.hidden;
+    BOOL sleepBadgeVisible=NO;for(UIView *subview in view.moreButton.subviews)if([subview.accessibilityIdentifier isEqual:@"reader.playback.sleep-indicator"])sleepBadgeVisible=!subview.hidden&&!subview.userInteractionEnabled&&CGRectContainsRect(view.moreButton.bounds,subview.frame)&&subview.bounds.size.width>=6&&subview.bounds.size.width<=8;
     BOOL collapsed=expansionCount==1&&!expansionValue&&view.moreButton.hidden==NO&&view.sleepButton.hidden&&sleepBadgeVisible&&[view.moreButton.accessibilityValue containsString:@"Sleep timer: 2 minutes remaining"];
     [view.moreButton sendActionsForControlEvents:UIControlEventTouchUpInside];[view layoutIfNeeded];BOOL expanded=expansionCount==2&&expansionValue&&!view.sleepButton.hidden&&[view.moreButton.accessibilityValue containsString:@"Expanded"];
     checks[@"transportAndPositionCallbacks"]=@(playCount==1&&rateCount==1&&sleepCount==1&&readCount==1&&listenCount==1&&followCount==1&&followValue&&[skips isEqual:@[@(-15),@30]]);

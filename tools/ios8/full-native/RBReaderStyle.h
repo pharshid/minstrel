@@ -12,7 +12,14 @@ UIColor *RBReaderSecondary(NSDictionary *options);
 UIColor *RBReaderSeparator(NSDictionary *options);
 // Hosts still own layout: every interactive frame must be at least 44 points.
 void RBStyleActionButton(UIButton *button, NSString *iconName, NSString *visibleTitle, NSString *accessibilityLabel);
+// Render chrome inside a full-size touch frame rather than painting its edge.
+typedef NS_ENUM(NSUInteger, RBReaderButtonStyle) {
+    RBReaderButtonQuiet, RBReaderButtonChip, RBReaderButtonPrimary
+};
+void RBStyleInsetButton(UIButton *button, RBReaderButtonStyle style, NSDictionary *options);
 void RBStyleToggleButton(UIButton *button, BOOL selected, NSDictionary *options);
+UIImage *RBReaderSliderThumb(NSDictionary *options, BOOL pressed);
+UIColor *RBReaderNarrationHighlight(NSDictionary *options);
 void RBStyleToggleSwitch(UISwitch *toggle, NSDictionary *options);
 void RBStyleNavigationController(UINavigationController *navigation);
 void RBStyleTableView(UITableView *table);

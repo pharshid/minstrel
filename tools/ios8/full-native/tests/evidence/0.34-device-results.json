@@ -1,0 +1,136 @@
+{
+  "schemaVersion": 1,
+  "release": {
+    "version": "0.34",
+    "build": 34,
+    "baseCommit": "11c3a1d15bdfb859252710370357434774b0c63f",
+    "device": "iPad2,6",
+    "systemVersion": "8.4.1",
+    "status": "Styling candidate; ordinary 0.33 retained; isolated validation installed"
+  },
+  "build": {
+    "nativeSourceCount": 159,
+    "hostRegression": {
+      "ok": true,
+      "nativeSuites": 12,
+      "offlineOPDSPythonTests": 2
+    },
+    "reproducibility": {
+      "ok": true,
+      "objectsCompared": 159,
+      "signedAndUnsignedOrdinaryIPA": true
+    },
+    "artifacts": {
+      "reader-signed": {
+        "bytes": 1347084,
+        "sha256": "d6ae46d0ef1d0dee009d7449fe3b374c5e2da401c2ae5ef032a0dc5efcab791e",
+        "executableSha256": "5666edd7f0fdfc9a238a0fe76df12fb00664af7ab7b25daacf928faf22123b5c",
+        "bundle": "local.dev.minstreltext"
+      },
+      "validation-signed": {
+        "bytes": 1347098,
+        "sha256": "057c367d3449588b5446d83635be358ac85d40ea9e4d2296e1141ab82de39e09",
+        "executableSha256": "5666edd7f0fdfc9a238a0fe76df12fb00664af7ab7b25daacf928faf22123b5c",
+        "bundle": "local.dev.minstreltext.validation"
+      }
+    }
+  },
+  "readerAcceptance": {
+    "ok": true,
+    "runID": "63F12B69-23CD-47FB-BB97-1B75B6D9C2B4",
+    "topLevelChecks": 119,
+    "passed": 119,
+    "nativePlaybackControls": {
+      "passed": 38,
+      "total": 38
+    },
+    "continuousSeams": {
+      "plainContinuousForwardSeam": {
+        "actualOffset": -16.0,
+        "beforeOffset": 9286.0,
+        "driftPoints": 0.0,
+        "listeningPreserved": true,
+        "previewOrigin": 9302.0,
+        "previewTextHeight": 298.0,
+        "readingChapterChanged": true,
+        "translatedOffset": -16.0
+      },
+      "plainContinuousReverseSeam": {
+        "actualOffset": 8752.0,
+        "beforeOffset": -550.0,
+        "driftPoints": 0.0,
+        "listeningPreserved": true,
+        "previewOrigin": -9302.0,
+        "translatedOffset": 8752.0
+      },
+      "timedContinuousForwardSeam": {
+        "actualOffset": -16.0,
+        "beforeOffset": 167.0,
+        "driftPoints": 0.0,
+        "listeningPreserved": true,
+        "previewOrigin": 183.0,
+        "previewTextHeight": 135.0,
+        "readingChapterChanged": true,
+        "translatedOffset": -16.0
+      },
+      "timedContinuousReverseSeam": {
+        "actualOffset": 45.0,
+        "beforeOffset": -138.0,
+        "driftPoints": 0.0,
+        "listeningPreserved": true,
+        "previewOrigin": -183.0,
+        "translatedOffset": 45.0
+      }
+    },
+    "dockReflow": {
+      "collapsedOK": true,
+      "compactDockHeight": 48.0,
+      "compactPageHeight": 920.0,
+      "expandedDockHeight": 96,
+      "expandedOK": true,
+      "expandedPageHeight": 872.0,
+      "pausedTime": 0.0,
+      "semanticAnchor": 0
+    },
+    "newStyleChecks": {
+      "visibleButtonPlatesLeaveClearanceInsideFullTouchFrames": true,
+      "seekThumbUsesSmallThemeImageAndFullHeight": 1,
+      "narrationHighlightUsesReducedThemeSpecificOpacity": 1
+    }
+  },
+  "appearanceAcceptance": {
+    "ok": true,
+    "runID": "CE5454C3-920E-40EE-89BA-58CD1E86B157",
+    "passed": 31,
+    "total": 31,
+    "dockWhilePlaying": {
+      "backend": "AVAudioEngine",
+      "before": 0.0,
+      "clockContinuous": true,
+      "collapsed": 0.2786394557823129,
+      "collapsedOK": true,
+      "expanded": 0.13931972789115646,
+      "expandedOK": true,
+      "semanticAnchor": 0,
+      "wallSeconds": 0.2834643749999941
+    }
+  },
+  "visualObservation": {
+    "runID": "78A3AA4D-70C1-4AE9-95C6-A95AC7A5AAFC",
+    "preview": "night-dock-expanded",
+    "observationOnly": true,
+    "systemScreenshotSha256": "62305ffc8300cfa55e56c78e0af7b79128b445f07192252b53a462b70adb6b42",
+    "inspection": "Actual top and bottom screenshot crops reviewed: quiet toolbar states, visible inset plates, compact primary control and small slider thumb; soft amber cue. Synthetic short timed fixture, not user publication."
+  },
+  "ordinaryDeployment": {
+    "attempted": false,
+    "installedVersion": "0.33",
+    "validationVersion": "0.34"
+  },
+  "limits": [
+    "No ordinary 0.34 upgrade or normal-launch verification performed.",
+    "Focused P0/listening and extended standalone playback matrices not repeated. The 0.33 matrix is historical.",
+    "Actual portrait night screenshot inspected; physical touch, landscape visual acceptance and spoken VoiceOver still outstanding.",
+    "No reader page geometry or navigation logic changes."
+  ]
+}

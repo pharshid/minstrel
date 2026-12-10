@@ -1224,20 +1224,16 @@ static NSString *RBBookmarkExcerpt(NSString *text, NSUInteger anchor) {
     UIColor *accent=RBReaderAccent(self.typographyOptions);
     self.view.tintColor=accent;[self.playbackControls applyReadingOptions:self.typographyOptions];
     for(UIButton *button in @[self.libraryButton,self.contentsButton,self.typographyButton,self.moreButton,self.previousPageButton,self.nextPageButton]){
-        button.tintColor=accent;[button setTitleColor:accent forState:UIControlStateNormal];[button setTitleColor:RBReaderSecondary(self.typographyOptions) forState:UIControlStateDisabled];
+        RBStyleInsetButton(button,RBReaderButtonQuiet,self.typographyOptions);
     }
     [self.captionsView applyReadingOptions:self.typographyOptions];
-    self.topDivider.backgroundColor=RBReaderSeparator(self.typographyOptions);self.footerDivider.backgroundColor=self.topDivider.backgroundColor;
+    self.topDivider.backgroundColor=[RBReaderSeparator(self.typographyOptions) colorWithAlphaComponent:.6];self.footerDivider.backgroundColor=self.topDivider.backgroundColor;
     UIColor *pageControlBackground=[background colorWithAlphaComponent:1];
     RBStyleToggleButton(self.fullscreenButton,self.fullscreen,self.typographyOptions);
-    self.captionsButton.layer.cornerRadius=10;
     self.emptyLibraryButton.backgroundColor=accent;self.emptyLibraryButton.layer.cornerRadius=10;
     [self.emptyLibraryButton setTitleColor:background forState:UIControlStateNormal];
-    for(UIButton *button in @[self.previousPageButton,self.nextPageButton]){
-        button.backgroundColor=pageControlBackground;button.tintColor=accent;
-        button.layer.cornerRadius=12;button.layer.masksToBounds=YES;
-        button.layer.borderWidth=0.5/[UIScreen mainScreen].scale;button.layer.borderColor=RBReaderSeparator(self.typographyOptions).CGColor;
-    }
+    for(UIButton *button in @[self.previousPageButton,self.nextPageButton])
+        RBStyleInsetButton(button,RBReaderButtonChip,self.typographyOptions);
     BOOL floatingPageCounter=self.fullscreen&&self.view.bounds.size.width>=600;
     self.pageLabel.backgroundColor=floatingPageCounter?pageControlBackground:[UIColor clearColor];
     self.pageLabel.layer.cornerRadius=floatingPageCounter?12:0;self.pageLabel.clipsToBounds=floatingPageCounter;
@@ -2575,7 +2571,7 @@ static NSString *RBBookmarkExcerpt(NSString *text, NSUInteger anchor) {
     if(!rangeValue)return;
     NSRange range=rangeValue.rangeValue;
     DTAttributedTextContentView *view=self.reader.attributedTextContentView;
-    CGRect unionRect=[self drawRange:range layers:self.highlightLayers color:[UIColor colorWithRed:1 green:0.83 blue:0.1 alpha:0.32]];
+    CGRect unionRect=[self drawRange:range layers:self.highlightLayers color:RBReaderNarrationHighlight(self.typographyOptions)];
     self.geometryCount=self.highlightLayers.count;
     if(scroll&&!CGRectIsNull(unionRect)){
         self.preservesReflowAnchor=NO;
