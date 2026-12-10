@@ -121,11 +121,15 @@ NSDictionary *RBValidatePlaybackControls(void) {
     checks[@"idleCollapseRespectsVoiceOverAndReclaimsSpace"]=@(UIAccessibilityIsVoiceOverRunning()?view.expanded:!view.expanded);
     view.canAutoCollapse=nil;
     [view applyReadingOptions:@{}];update(RBPlaybackPlaying,60);
+    // Establish the starting state before counting user callbacks. The idle
+    // collapse check above deliberately leaves this dock collapsed unless
+    // VoiceOver is running.
+    view.expanded=YES;
     __block NSUInteger playCount=0,rateCount=0,sleepCount=0,readCount=0,listenCount=0,followCount=0,expansionCount=0;
     __block BOOL followValue=NO,expansionValue=NO;
     NSMutableArray *skips=[NSMutableArray array];
     view.playPause=^{playCount++;};view.chooseRate=^{rateCount++;};view.chooseListeningOptions=^{sleepCount++;};view.resumeReading=^{readCount++;};view.resumeListening=^{listenCount++;};view.followChanged=^(BOOL value){followCount++;followValue=value;};view.expansionChanged=^(BOOL value){expansionCount++;expansionValue=value;};view.skipBySeconds=^(double value){[skips addObject:@(value)];};
-    view.expanded=YES;view.frame=CGRectMake(0,0,768,[RBPlaybackControls heightForWidth:768 expanded:YES]);[view layoutIfNeeded];
+    view.frame=CGRectMake(0,0,768,[RBPlaybackControls heightForWidth:768 expanded:YES]);[view layoutIfNeeded];
     [view updateSleepMode:RBSleepCountdown remaining:65 rewind:15 available:YES];
     for(UIButton *button in @[view.playButton,view.backButton,view.forwardButton,view.rateButton,view.sleepButton,view.readingButton,view.listeningButton,view.followButton])[button sendActionsForControlEvents:UIControlEventTouchUpInside];
     [view.moreButton sendActionsForControlEvents:UIControlEventTouchUpInside];[view layoutIfNeeded];

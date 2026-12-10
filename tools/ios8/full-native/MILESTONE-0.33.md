@@ -17,19 +17,21 @@
 | Host tests | 14/14 passed: 12 native suites, 2 offline catalog tests. |
 | Build reproducibility | 159/159 objects and signed/unsigned ordinary IPAs reproduced. |
 | Validation installation | Final 0.33 validation IPA installed; 29 synthetic fixture transfers verified by exact readback. |
-| Fresh device reader, appearance and listening gates | Pending. Automated launch services failed. Existing reports belong to older builds. |
+| Fresh reader UI | 119/119 passed, including 35/35 playback controls, 26/26 captions and 12/12 secondary UI assertions. Four continuous section seams had zero measured offset drift. |
+| Appearance | 31/31 passed, including uninterrupted narration during dock reflow. |
+| Focused playback | Engine listening: 19 checks passed before foreground return; actual background observed. Final return check and remaining three gates are pending because DVT launch/handshake failed. |
 | Ordinary application | Version 0.32 retained, database integrity OK, three saved reading positions present. |
 
-The reader validation now exercises forward/reverse continuous boundaries with untimed and timed fixtures, preloading/attachment offsets, independent listening positions, mirrored thumb-control geometry, short-section extent and restoration to paged mode. Control checks exercise night-theme layer rendering, compact targets and inactivity collapse. These new assertions are compiled, not yet observed passing on the iPad.
+The reader validation now exercises forward/reverse continuous boundaries with untimed and timed fixtures, preloading/attachment offsets, independent listening positions, mirrored thumb-control geometry, short-section extent and restoration to paged mode. Control checks exercise night-theme layer rendering, compact targets and inactivity collapse. All new reader and control assertions passed in the final build. An initial manual validation failed because the idle-collapse test left the dock collapsed before registering the expansion callback counter; the test setup was corrected and the reader and appearance suites rerun. No production behavior changed.
 
-Force-close Minstrel Checks in the iPad app switcher and launch it from its icon to run the final validation binary. Obtain a fresh report rather than relying on an earlier run ID. Require successful fresh reader, appearance and focused playback checks before ordinary upgrade and normal-launch verification.
+The manual launch restored intermittent developer access. The corrected reader run and fresh appearance report are retained. The engine listening gate entered the background, but two foreground-return requests failed with DTX handshake timeouts. Repeat the unfinished focused playback gates once developer access is usable; ordinary upgrade and normal-launch verification remain gated. The ordinary database was re-read after validation and is byte-identical to the 40,960-byte baseline.
 
 Continuous reading is a bounded adjacent-section window, not a single unlimited whole-book layout. Promotion occurs after drag/deceleration settlement; previews remain read-only before promotion. It retains the native scroll indicator, rather than adding a custom draggable scrollbar. Physical touch ergonomics, actual visual appearance, VoiceOver speech and long-duration playback remain separate gates.
 
-Signed ordinary IPA SHA-256: a1a5d4aa6f264e26a991aad64073a5ceb4641c421943e5149ee679f31c049a4e.
+Signed ordinary IPA SHA-256: 02931df26d2418d36fc1866f27c0d1783d2c16331565c6b56f46e7efc1c1e85d.
 
-Signed validation IPA SHA-256: 73ae6bda664f7a452cb1e6417be9ea552d16ae207f1a32ed3692b8926bafc0c6.
+Signed validation IPA SHA-256: 500ddc7bc6b7b5d7d7f1f5e7663c8d4ed087955ea956bf773fe699423db23837.
 
-Identical executable SHA-256: 74d4f404cb3e96f08228401e00d81fe44f292279661074ba3d9bede275e563ed.
+Identical executable SHA-256: daeaf1853e645e5c6ecff99ccbac85161e86dfbcfc98008f87d0cd3bab7a0b89.
 
 See tests/evidence/0.33-device-results.json.

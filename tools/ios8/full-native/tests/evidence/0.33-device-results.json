@@ -6,7 +6,7 @@
     "baseCommit": "1042533dc5aff4a2d06633ed99e0d02c2a5a8053",
     "device": "iPad2,6",
     "systemVersion": "8.4.1",
-    "status": "candidate; validation app installed, fresh physical-device acceptance pending"
+    "status": "Candidate; final reader and appearance acceptance passed; focused playback gates incomplete"
   },
   "build": {
     "nativeSourceCount": 159,
@@ -22,26 +22,31 @@
     },
     "artifacts": {
       "reader-signed": {
-        "bytes": 1344850,
-        "sha256": "a1a5d4aa6f264e26a991aad64073a5ceb4641c421943e5149ee679f31c049a4e",
-        "executableSha256": "74d4f404cb3e96f08228401e00d81fe44f292279661074ba3d9bede275e563ed",
+        "bytes": 1344808,
+        "sha256": "02931df26d2418d36fc1866f27c0d1783d2c16331565c6b56f46e7efc1c1e85d",
+        "executableSha256": "daeaf1853e645e5c6ecff99ccbac85161e86dfbcfc98008f87d0cd3bab7a0b89",
         "bundle": "local.dev.minstreltext"
       },
       "validation-signed": {
-        "bytes": 1344864,
-        "sha256": "73ae6bda664f7a452cb1e6417be9ea552d16ae207f1a32ed3692b8926bafc0c6",
-        "executableSha256": "74d4f404cb3e96f08228401e00d81fe44f292279661074ba3d9bede275e563ed",
+        "bytes": 1344822,
+        "sha256": "500ddc7bc6b7b5d7d7f1f5e7663c8d4ed087955ea956bf773fe699423db23837",
+        "executableSha256": "daeaf1853e645e5c6ecff99ccbac85161e86dfbcfc98008f87d0cd3bab7a0b89",
         "bundle": "local.dev.minstreltext.validation"
       }
     }
   },
   "deviceAcceptance": {
-    "freshReaderUIResult": false,
-    "freshAppearanceResult": false,
+    "freshReaderUIResult": true,
+    "freshAppearanceResult": true,
     "freshPlaybackMatrix": false,
     "validationInstallationSucceeded": true,
     "fixtureReadbackCount": 29,
-    "launchBlocker": "DVT launch failed; legacy debugserver task attachment failed. Manual validation app launch is needed. Earlier result reports do not establish this build."
+    "launchBlocker": "Intermittent DVT SBLaunchFailure and DTX handshake timeouts. Manual launch enabled fresh reader and appearance acceptance, but foreground return of engine listening gate could not be completed.",
+    "manualAttempt": {
+      "runID": "676C3D9F-4BB0-47D9-B88C-C5BBAC0B267E",
+      "ok": false,
+      "reason": "Test counted setup expansion after idle-collapse validation. Fixed validation callback counter setup only."
+    }
   },
   "ordinaryDeployment": {
     "attempted": false,
@@ -54,7 +59,8 @@
       "bookmark": 0,
       "annotation": 0,
       "sqlite_sequence": 0
-    }
+    },
+    "databaseBytesUnchangedDuringValidation": true
   },
   "implementation": {
     "compactDockHeight": 48,
@@ -67,9 +73,106 @@
     "scrollControls": "Free drag; overlapping screen steps; left/right edge preference; native scroll indicator"
   },
   "limits": [
-    "No fresh device UI or playback acceptance; do not promote ordinary IPA before checking fresh results.",
+    "Reader and appearance device acceptance passed; focused playback and normal-launch acceptance pending. Ordinary 0.32 retained.",
     "Neighbor previews are read-only until promotion; not an unbounded whole-book layout.",
     "Native scroll indicator rather than custom draggable scrubber.",
     "Actual touch ergonomics, night-theme screenshot, VoiceOver speech and prolonged listening remain unverified."
-  ]
+  ],
+  "readerAcceptance": {
+    "ok": true,
+    "runID": "F6A5A5A5-AACD-429B-9C22-4AB50041EC87",
+    "topLevelChecks": 119,
+    "passed": 119,
+    "nativePlaybackControls": {
+      "passed": 35,
+      "total": 35
+    },
+    "captions": {
+      "passed": 26,
+      "total": 26
+    },
+    "secondaryUI": {
+      "passed": 12,
+      "total": 12
+    },
+    "continuousSeams": {
+      "plainContinuousForwardSeam": {
+        "actualOffset": -16.0,
+        "beforeOffset": 9286.0,
+        "driftPoints": 0.0,
+        "listeningPreserved": true,
+        "previewOrigin": 9302.0,
+        "previewTextHeight": 298.0,
+        "readingChapterChanged": true,
+        "translatedOffset": -16.0
+      },
+      "plainContinuousReverseSeam": {
+        "actualOffset": 8752.0,
+        "beforeOffset": -550.0,
+        "driftPoints": 0.0,
+        "listeningPreserved": true,
+        "previewOrigin": -9302.0,
+        "translatedOffset": 8752.0
+      },
+      "timedContinuousForwardSeam": {
+        "actualOffset": -16.0,
+        "beforeOffset": 167.0,
+        "driftPoints": 0.0,
+        "listeningPreserved": true,
+        "previewOrigin": 183.0,
+        "previewTextHeight": 135.0,
+        "readingChapterChanged": true,
+        "translatedOffset": -16.0
+      },
+      "timedContinuousReverseSeam": {
+        "actualOffset": 45.0,
+        "beforeOffset": -138.0,
+        "driftPoints": 0.0,
+        "listeningPreserved": true,
+        "previewOrigin": -183.0,
+        "translatedOffset": 45.0
+      }
+    },
+    "dockReflow": {
+      "collapsedOK": true,
+      "compactDockHeight": 48.0,
+      "compactPageHeight": 920.0,
+      "expandedDockHeight": 96,
+      "expandedOK": true,
+      "expandedPageHeight": 872.0,
+      "pausedTime": 0.0,
+      "semanticAnchor": 0
+    }
+  },
+  "appearanceAcceptance": {
+    "ok": true,
+    "runID": "73F5ADAF-7936-432B-86A5-FC6BD1447175",
+    "passed": 31,
+    "total": 31,
+    "dockWhilePlaying": {
+      "backend": "AVAudioEngine",
+      "before": 0.09287981859410431,
+      "clockContinuous": true,
+      "collapsed": 0.34829931972789113,
+      "collapsedOK": true,
+      "expanded": 0.23219954648526078,
+      "expandedOK": true,
+      "semanticAnchor": 0,
+      "wallSeconds": 0.23808916666530422
+    },
+    "launchReceipt": "DVT launch error; verified fresh completed result"
+  },
+  "focusedPlaybackAcceptance": {
+    "complete": false,
+    "engineListening": {
+      "runID": "A42E9522-36E5-4927-AD29-3FB2A1B6EACF",
+      "passedBeforeForegroundReturn": 19,
+      "backgroundObserved": true,
+      "phase": 13,
+      "finalCheck": "not verified; foreground DVT launch and handshake failed"
+    },
+    "engineP0": "not run",
+    "playerListening": "not run",
+    "playerP0": "not run"
+  }
 }

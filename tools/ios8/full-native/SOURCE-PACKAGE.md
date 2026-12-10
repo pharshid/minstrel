@@ -1,6 +1,6 @@
 # Minstrel Text 0.33 candidate source package
 
-This guide covers native development version **0.33**, build **33**, installed in the isolated Minstrel Checks bundle on iPad mini 1, iOS 8.4.1. All 14 host suites passed and 159 native objects and signed/unsigned ordinary IPAs reproduced. Fresh device UI and playback acceptance remain pending. The ordinary 0.32 app and its saved database are retained.
+This guide covers native development version **0.33**, build **33**, installed in the isolated Minstrel Checks bundle on iPad mini 1, iOS 8.4.1. All 14 host suites passed and 159 native objects and signed/unsigned ordinary IPAs reproduced. Fresh reader UI (119/119) and appearance (31/31) passed; focused playback acceptance remains pending. The ordinary 0.32 app and its saved database are retained.
 
 See [VERIFICATION.md](VERIFICATION.md), [MILESTONE-0.33.md](MILESTONE-0.33.md) and [0.33-device-results.json](tests/evidence/0.33-device-results.json) for exact evidence and acceptance limits. This is a development candidate, not an App Store distribution claim.
 
