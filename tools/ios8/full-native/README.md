@@ -1,8 +1,8 @@
 # Minstrel Text: native iOS 8 reader
 
-**[0.31 UI refinement candidate](MILESTONE-0.31.md)** adds paragraph widow/orphan protection and a structured, labeled native table-detail view. It builds 159 native sources, passes all 14 host suites and reproduces all 159 objects and the signed/unsigned IPA. The 0.31 Minstrel Checks app and fixtures are installed on the iPad; its device UI suite now starts from a normal app-icon launch. The ordinary Minstrel Text app remains on 0.29 with all three saved reading positions intact; 0.31 awaits that final device run.
+**[Development version 0.31, build 31](MILESTONE-0.31.md) is installed in the ordinary app.** It retains the 0.30 page-edge and control polish, adds paragraph widow/orphan prevention and structured table details, and passed the fresh physical-device reader suite (102/102), nested playback controls (30/30), secondary UI (12/12) and captions (26/26). All 14 host suites and 159-object reproducibility checks passed. The ordinary app was upgraded in place from 0.29, retaining all three saved position rows through two paused launches; both validation apps were removed. See [0.31 evidence](tests/evidence/0.31-device-results.json).
 
-**Current installed development version: [0.29, build 29](MILESTONE-0.29.md).** Installed in place on iPad mini 1 (iPad2,6), iOS 8.4.1.
+The [0.30 milestone](MILESTONE-0.30.md) records the preceding reader polish and separate device suites; those results are historical rather than fresh 0.31 acceptance.
 
 The 0.29 milestone mitigates the 0.28 paused-seek engine crash sequence by deferring cold file commands until explicit Play. Its 24 repeated paused seeks, PCM/AAC comparisons, delayed handoff cases, focused EPUB gates, reader and appearance tests passed. The root cause of the earlier crash remains unproven; physical and extended acceptance are still separate.
 

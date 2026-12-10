@@ -2,9 +2,11 @@
 
 ## Minstrel Text native iOS 8 development
 
-**[0.31 UI refinement candidate](tools/ios8/full-native/MILESTONE-0.31.md)** adds paragraph widow/orphan protection and a structured, labeled native table-detail view. It builds 159 native sources, passes all 14 host suites and reproduces all 159 objects and the signed/unsigned IPA. The 0.31 Minstrel Checks app and fixtures are installed on the iPad; its device UI suite now starts from a normal app-icon launch. The ordinary Minstrel Text app remains on 0.29 with all three saved reading positions intact; 0.31 awaits that final device run.
+The `ios8-modernization` branch contains **Minstrel Text**, a native Objective-C/Core Text reader for iPad mini 1 (ARMv7, iOS 8.4.1).
 
-The `ios8-modernization` branch contains **Minstrel Text**, a native Objective-C/Core Text reader for iPad mini 1 (ARMv7, iOS 8.4.1). **[Development version 0.29, build 29](tools/ios8/full-native/MILESTONE-0.29.md) is installed in the ordinary app.**
+**[Development version 0.31, build 31](tools/ios8/full-native/MILESTONE-0.31.md) is installed in the ordinary app.** It retains the 0.30 page-edge and control polish, adds paragraph widow/orphan prevention and structured table details, and passed the fresh physical-device reader suite (102/102), nested playback controls (30/30), secondary UI (12/12) and captions (26/26). All 14 host suites and 159-object reproducibility checks passed. The ordinary app was upgraded in place from 0.29, retaining all three saved position rows through two paused launches; both validation apps were removed. See [0.31 evidence](tools/ios8/full-native/tests/evidence/0.31-device-results.json).
+
+The [0.30 milestone](tools/ios8/full-native/MILESTONE-0.30.md) records the preceding page-edge and control polish; its separate appearance/catalog and EPUB playback matrices are historical, not fresh 0.31 results.
 
 The 0.29 milestone mitigates the 0.28 paused-seek engine crash sequence by deferring cold file commands until explicit Play. Its 24 repeated paused seeks, PCM/AAC comparisons, delayed handoff cases, focused EPUB gates, reader and appearance tests passed. The root cause of the earlier crash remains unproven; physical and extended acceptance are still separate. All 14 host suites and 159-object reproducibility checks passed. The ordinary app was upgraded in place with all saved database rows preserved and both test bundles removed. See [0.29 evidence](tools/ios8/full-native/tests/evidence/0.29-device-results.json).
 

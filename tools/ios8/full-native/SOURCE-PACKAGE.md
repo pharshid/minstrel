@@ -1,8 +1,8 @@
 # Minstrel Text 0.31 source package
 
-This guide covers native development candidate **0.31**, build **31**, targeting ARMv7 iPad hardware and iOS 8.0 or later. All 14 host suites passed and 159 native objects and signed/unsigned ordinary IPAs reproduced. The isolated 0.31 validation app is installed and waits for its manual reader UI acceptance run; ordinary 0.29 remains installed.
+This guide covers native development version **0.31**, build **31**, installed in place on iPad mini 1, iOS 8.4.1. The fresh reader UI suite passed 102/102, all 14 host suites passed, and 159 native objects and signed/unsigned ordinary IPAs reproduced. Three saved reading-position rows survived installation and two ordinary paused launches; both test apps were removed.
 
-See [VERIFICATION.md](VERIFICATION.md), [MILESTONE-0.31.md](MILESTONE-0.31.md) and [0.31-device-results.json](tests/evidence/0.31-device-results.json) for exact evidence and acceptance limits. This is a development candidate, not an App Store distribution claim.
+See [VERIFICATION.md](VERIFICATION.md), [MILESTONE-0.31.md](MILESTONE-0.31.md) and [0.31-device-results.json](tests/evidence/0.31-device-results.json) for exact evidence and acceptance limits. This is a development build, not an App Store distribution claim.
 
 Source archives must be exported from the final committed Git tree. Record that commit and the resulting archive checksum with the export; this guide does not assign either value. Preserve the repository-relative paths below. The builder locates the repository root relative to `tools/ios8/full-native/build.py`, so moving only that directory to the archive root breaks its dependencies.
 
