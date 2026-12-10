@@ -201,10 +201,10 @@ static UIView *RBFindControl(UIView *root,Class cls,NSString *label){
         double before=playback.chapterTime,wall=[NSProcessInfo processInfo].systemUptime;
         [dock.moreButton sendActionsForControlEvents:UIControlEventTouchUpInside];[r.view layoutIfNeeded];[dock layoutIfNeeded];
         double expandedTime=playback.chapterTime;
-        BOOL expanded=dock.expanded&&!dock.sleepButton.hidden&&fabs(dock.bounds.size.height-104)<.5&&fabs(compactHeight-text.bounds.size.height-52)<.5&&[self pageContains:dockAnchor]&&[[r valueForKey:@"reflowAnchor"] unsignedIntegerValue]==dockAnchor&&[positions.snapshot isEqual:snapshot]&&playback.state==RBPlaybackPlaying;
+        BOOL expanded=dock.expanded&&!dock.sleepButton.hidden&&fabs(dock.bounds.size.height-96)<.5&&fabs(compactHeight-text.bounds.size.height-48)<.5&&[self pageContains:dockAnchor]&&[[r valueForKey:@"reflowAnchor"] unsignedIntegerValue]==dockAnchor&&[positions.snapshot isEqual:snapshot]&&playback.state==RBPlaybackPlaying;
         [dock.moreButton sendActionsForControlEvents:UIControlEventTouchUpInside];[r.view layoutIfNeeded];[dock layoutIfNeeded];
         double after=playback.chapterTime,elapsed=[NSProcessInfo processInfo].systemUptime-wall;
-        BOOL collapsed=!dock.expanded&&dock.sleepButton.hidden&&fabs(dock.bounds.size.height-52)<.5&&fabs(compactHeight-text.bounds.size.height)<.5&&[self pageContains:dockAnchor]&&[[r valueForKey:@"reflowAnchor"] unsignedIntegerValue]==dockAnchor&&[positions.snapshot isEqual:snapshot]&&playback.state==RBPlaybackPlaying;
+        BOOL collapsed=!dock.expanded&&dock.sleepButton.hidden&&fabs(dock.bounds.size.height-48)<.5&&fabs(compactHeight-text.bounds.size.height)<.5&&[self pageContains:dockAnchor]&&[[r valueForKey:@"reflowAnchor"] unsignedIntegerValue]==dockAnchor&&[positions.snapshot isEqual:snapshot]&&playback.state==RBPlaybackPlaying;
         BOOL uninterrupted=playback.cueIndex==cue&&[playback.resource isEqual:resource]&&[playback.backendName isEqual:backend]&&expandedTime>=before-.05&&after>=expandedTime-.05&&after-before<=elapsed*playback.playbackRate+.35;
         self.report[@"dockWhilePlaying"] = @{@"before":@(before),@"expanded":@(expandedTime),@"collapsed":@(after),@"wallSeconds":@(elapsed),@"semanticAnchor":@(dockAnchor),@"backend":backend?:@"",@"expandedOK":@(expanded),@"collapsedOK":@(collapsed),@"clockContinuous":@(uninterrupted)};
         if(![self check:expanded&&collapsed name:@"dockReflowWhileNarratingPreservesIndependentPositions"])return;

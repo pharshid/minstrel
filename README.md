@@ -4,6 +4,8 @@
 
 The `ios8-modernization` branch contains **Minstrel Text**, a native Objective-C/Core Text reader for iPad mini 1 (ARMv7, iOS 8.4.1).
 
+**[0.33 development candidate](tools/ios8/full-native/MILESTONE-0.33.md) is installed in Minstrel Checks only.** It corrects dock selected-state styling, adds a compact idle-collapsing dock, bounded forward/reverse section continuation and mirrored thumb controls for continuous reading. The 14 host suites and 159-object reproducibility check passed. Fresh device acceptance is pending because automated launch failed; ordinary 0.32 and its three saved reading positions remain intact. See [0.33 evidence](tools/ios8/full-native/tests/evidence/0.33-device-results.json).
+
 **[Minstrel Text 0.32, build 32](tools/ios8/full-native/MILESTONE-0.32.md) is installed.** Toggle buttons now have clear on/off styling and accessibility states; full-screen has a persistent accessible entry/exit control; continuous reading is available from More and Appearance > Display and scrolls the full section while saving the reading position. The physical-device UI run passed 108/108, including fullscreen and continuous-mode behavior. All 14 host suites and 159-object reproducibility checks passed. The ordinary app was upgraded in place from 0.31 with its 40,960-byte database byte-identical and all three saved reading positions preserved. One final settings-switch assertion and normal-launch verification remain pending because the iOS 8 DVT launch service returned SBLaunchFailure.
 
 The [0.30 milestone](tools/ios8/full-native/MILESTONE-0.30.md) records the preceding page-edge and control polish; its separate appearance/catalog and EPUB playback matrices are historical, not fresh 0.32 results.

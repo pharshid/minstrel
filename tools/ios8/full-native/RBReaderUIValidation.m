@@ -36,6 +36,11 @@
 - (void)rebuildPagesAtOffset:(NSUInteger)offset;
 - (void)showPage:(NSUInteger)index persist:(BOOL)persist;
 - (void)scrollViewDidScroll:(UIScrollView *)scrollView;
+- (void)finishContinuousMovement;
+- (void)refreshContinuousWindow;
+- (CGFloat)continuousNaturalEnd;
+- (UIEdgeInsets)readingInsetsForWidth:(CGFloat)width;
+- (NSInteger)continuousAdjacentIndexForward:(BOOL)forward;
 - (void)applyTypographyOptions:(NSDictionary *)options;
 - (void)showTypography;
 - (void)showContents;
@@ -174,6 +179,12 @@ static BOOL RBSelectStorytellerContentsEntry(UIViewController *reader) {
 @property(nonatomic) BOOL readableLimitCheckStarted;
 @property(nonatomic,copy) NSString *captionExpected;
 @property(nonatomic,copy) NSDictionary *captionCrossSnapshot;
+@property(nonatomic) BOOL modeChecksDone,plainWindowDone,timedWindowDone;
+@property(nonatomic) NSUInteger windowPhase,windowAnchor;
+@property(nonatomic) NSInteger windowChapterIndex;
+@property(nonatomic) double windowClock;
+@property(nonatomic,copy) NSDictionary *windowOptions,*windowSnapshot,*windowListening;
+@property(nonatomic,copy) NSString *windowChapterPath;
 @end
 @implementation RBReaderUIValidation
 - (void)start:(UIViewController *)reader {
@@ -243,7 +254,7 @@ static BOOL RBSelectStorytellerContentsEntry(UIViewController *reader) {
         }
         UIView *text=[r valueForKey:@"reader"],*transport=[r valueForKey:@"playbackControls"];
         CGFloat pageFooterHeight=viewport.width>=600?0:44;
-        CGFloat overhead=52+pageFooterHeight+(transport.hidden?0:transport.bounds.size.height);
+        CGFloat overhead=52+pageFooterHeight+(transport.hidden?0:transport.bounds.size.height+4);
         ok=ok&&fabs(text.bounds.size.height-(viewport.height-overhead))<1;
         UIButton *previousPage=[r valueForKey:@"previousPageButton"],*nextPage=[r valueForKey:@"nextPageButton"];
         UILabel *pageLabel=[r valueForKey:@"pageLabel"];
@@ -325,6 +336,87 @@ static BOOL RBSelectStorytellerContentsEntry(UIViewController *reader) {
         !fullscreen.hidden&&[fullscreen.accessibilityLabel isEqual:@"Enter full screen"]&&
         [positions.snapshot isEqual:snapshot]&&fabs((double)[r visibleTextAnchor]-(double)anchor)<1;
     return [self check:restored name:@"continuousReadingToggleRestoresPagedModeAndBothPositions"];
+}
+- (BOOL)verifyContinuousWindow:(NSString *)prefix {
+    UIViewController *r=self.reader;RBAccessibleTextView *reader=[r valueForKey:@"reader"];
+    RBReadingPositionCoordinator *positions=[r valueForKey:@"positionCoordinator"];
+    RBPlaybackSession *playback=[r valueForKey:@"playback"];
+    NSString *(^name)(NSString *)=^NSString *(NSString *suffix){return [prefix stringByAppendingString:suffix];};
+    if(self.windowPhase==0){
+        self.windowOptions=[[r valueForKey:@"typographyOptions"] copy];self.windowSnapshot=[positions.snapshot copy];
+        self.windowListening=[positions.listeningPosition copy];self.windowClock=playback.chapterTime;
+        self.windowChapterPath=[r valueForKey:@"chapterPath"];self.windowChapterIndex=[[r valueForKey:@"chapterIndex"] integerValue];
+        self.windowAnchor=[r visibleTextAnchor];[r beginManualReading];
+        NSMutableDictionary *options=[self.windowOptions mutableCopy];options[@"continuousReading"]=@YES;options[@"scrollControlsLeft"]=@NO;
+        [r applyTypographyOptions:options];[r.view layoutIfNeeded];
+        UIButton *up=[r valueForKey:@"previousPageButton"],*down=[r valueForKey:@"nextPageButton"];
+        BOOL right=fabs(up.frame.origin.x-down.frame.origin.x)<.5&&fabs(CGRectGetMaxX(up.frame)-(r.view.bounds.size.width-4))<.5&&
+            up.frame.size.width>=44&&up.frame.size.height>=44&&down.frame.size.width>=44&&down.frame.size.height>=44&&
+            !CGRectIntersectsRect(up.frame,down.frame)&&CGRectGetMaxY(down.frame)<=CGRectGetMaxY(reader.frame)&&
+            [up.accessibilityLabel isEqual:@"Previous screen"]&&[down.accessibilityLabel isEqual:@"Next screen"];
+        options[@"scrollControlsLeft"]=@YES;[r applyTypographyOptions:options];[r.view layoutIfNeeded];
+        BOOL left=fabs(up.frame.origin.x-4)<.5&&fabs(down.frame.origin.x-4)<.5&&CGRectGetMaxX(up.frame)<=reader.contentInset.left;
+        options[@"scrollControlsLeft"]=@NO;[r applyTypographyOptions:options];[r.view layoutIfNeeded];
+        if(![self check:right&&left name:name(@"ThumbControlsCanMoveToEitherSide")])return NO;
+        CGFloat baseTop=[r readingInsetsForWidth:r.view.bounds.size.width].top;
+        CGFloat end=[r continuousNaturalEnd],height=reader.bounds.size.height;
+        CGFloat target=MAX(-baseTop,end-height+reader.contentInset.bottom);
+        [r setValue:@NO forKey:@"preservesReflowAnchor"];
+        [reader setContentOffset:CGPointMake(-reader.contentInset.left,target) animated:NO];
+        [r scrollViewDidScroll:reader];[r refreshContinuousWindow];
+        self.windowPhase=1;return NO;
+    }
+    if(self.windowPhase==1){
+        id strip=[r valueForKey:@"continuousNext"];if(!strip){[r refreshContinuousWindow];return NO;}
+        UIView *preview=strip,*clip=[strip valueForKey:@"clip"];DTAttributedTextContentView *text=[strip valueForKey:@"text"];
+        CGFloat origin=[[strip valueForKey:@"textOriginY"] doubleValue],baseTop=[r readingInsetsForWidth:r.view.bounds.size.width].top;
+        CGFloat natural=[r continuousNaturalEnd],nextEnd=[[strip valueForKey:@"sliceEnd"] doubleValue];
+        BOOL attached=preview.superview==reader&&clip.clipsToBounds&&!preview.userInteractionEnabled&&preview.accessibilityElementsHidden&&
+            CGRectGetMinY(preview.frame)>=natural-.5&&text.attributedString.length>0&&text.layoutFrame.lines.count>0&&
+            [[strip valueForKey:@"chapterIndex"] integerValue]==[r continuousAdjacentIndexForward:YES]&&
+            [[strip valueForKey:@"attachmentOffsetDelta"] doubleValue]<.51&&reader.contentSize.height>=CGRectGetMaxY(preview.frame)-.5&&
+            [[r valueForKey:@"chapterPath"] isEqual:self.windowChapterPath];
+        if(![self check:attached name:name(@"NextSectionPreloadsWithoutMovingCurrentReadingLine")])return NO;
+        // Put both the current tail and the following section's opening in
+        // the viewport. This is the actual production adjacent strip.
+        if([prefix isEqual:@"plainContinuous"]&&[[NSProcessInfo processInfo].arguments containsObject:@"--observe-reader-ui=continuous-seam"]){
+            CGFloat y=MAX(-baseTop,origin-reader.bounds.size.height*.45);
+            [reader setContentOffset:CGPointMake(-reader.contentInset.left,y) animated:NO];
+            if([self capture:@"continuous-seam"])return NO;
+        }
+        CGFloat requested=origin-baseTop;
+        [reader setContentOffset:CGPointMake(-reader.contentInset.left,requested) animated:NO];
+        CGFloat before=reader.contentOffset.y;
+        NSString *nextPath=[[strip valueForKey:@"chapterPath"] copy];
+        NSInteger nextIndex=[[strip valueForKey:@"chapterIndex"] integerValue];
+        [r finishContinuousMovement];
+        CGFloat expected=before-origin,actual=reader.contentOffset.y;
+        BOOL listening=(!self.windowListening&&!positions.listeningPosition)||[positions.listeningPosition isEqual:self.windowListening];
+        BOOL promoted=[[r valueForKey:@"chapterPath"] isEqual:nextPath]&&[[r valueForKey:@"chapterIndex"] integerValue]==nextIndex&&
+            [positions.readingPosition[@"chapter"] isEqual:nextPath]&&fabs(expected-actual)<1.1&&listening&&fabs(playback.chapterTime-self.windowClock)<.06;
+        self.report[name(@"ForwardSeam")]=@{@"previewTextHeight":@(nextEnd),@"beforeOffset":@(before),@"previewOrigin":@(origin),@"translatedOffset":@(expected),@"actualOffset":@(actual),@"driftPoints":@(fabs(expected-actual)),@"readingChapterChanged":@([[r valueForKey:@"chapterPath"] isEqual:nextPath]),@"listeningPreserved":@(listening)};
+        if(![self check:promoted name:name(@"ForwardScrollPromotesNeighborWithoutOffsetOrListeningJump")])return NO;
+        self.windowPhase=2;return NO;
+    }
+    id strip=[r valueForKey:@"continuousPrevious"];if(!strip){[r refreshContinuousWindow];return NO;}
+    CGFloat origin=[[strip valueForKey:@"textOriginY"] doubleValue],start=[[strip valueForKey:@"sliceStart"] doubleValue],end=[[strip valueForKey:@"sliceEnd"] doubleValue];
+    CGFloat baseTop=[r readingInsetsForWidth:r.view.bounds.size.width].top;
+    CGFloat target=origin+end-MIN((end-start)*.55,reader.bounds.size.height*.5)-baseTop;
+    [reader setContentOffset:CGPointMake(-reader.contentInset.left,target) animated:NO];
+    CGFloat before=reader.contentOffset.y,expected=before-origin;
+    [r finishContinuousMovement];
+    CGFloat actual=reader.contentOffset.y;
+    BOOL listening=(!self.windowListening&&!positions.listeningPosition)||[positions.listeningPosition isEqual:self.windowListening];
+    BOOL reverse=[[r valueForKey:@"chapterPath"] isEqual:self.windowChapterPath]&&[[r valueForKey:@"chapterIndex"] integerValue]==self.windowChapterIndex&&
+        [positions.readingPosition[@"chapter"] isEqual:self.windowChapterPath]&&fabs(expected-actual)<1.1&&listening&&fabs(playback.chapterTime-self.windowClock)<.06;
+    self.report[name(@"ReverseSeam")]=@{@"beforeOffset":@(before),@"previewOrigin":@(origin),@"translatedOffset":@(expected),@"actualOffset":@(actual),@"driftPoints":@(fabs(expected-actual)),@"listeningPreserved":@(listening)};
+    if(![self check:reverse name:name(@"ReverseScrollPromotesPreviousWithoutOffsetOrListeningJump")])return NO;
+    [r applyTypographyOptions:self.windowOptions];[r.view layoutIfNeeded];[r rebuildPagesAtOffset:self.windowAnchor];
+    RBReadingPositionCoordinator *restored=[[RBReadingPositionCoordinator alloc] initWithSnapshot:self.windowSnapshot defaultChapter:self.windowChapterPath];
+    [r setValue:restored forKey:@"positionCoordinator"];[r setValue:@YES forKey:@"preservesReflowAnchor"];[r setValue:@(self.windowAnchor) forKey:@"reflowAnchor"];[r savePosition];
+    BOOL cleared=![r valueForKey:@"continuousPrevious"]&&![r valueForKey:@"continuousNext"]&&!reader.continuationTrailingEnd&&!reader.minimumContinuousContentHeight&&!reader.scrollEnabled&&[restored.snapshot isEqual:self.windowSnapshot];
+    self.windowPhase=0;self.windowOptions=nil;self.windowSnapshot=nil;self.windowListening=nil;
+    return [self check:cleared name:name(@"ExitClearsPreviewExtentsAndRestoresOriginalPositions")];
 }
 - (BOOL)verifyPageEdges:(NSString *)name {
     UIViewController *r=self.reader;RBAccessibleTextView *reader=[r valueForKey:@"reader"];
@@ -481,8 +573,8 @@ static BOOL RBSelectStorytellerContentsEntry(UIViewController *reader) {
     switch(self.step){
     case 0:{
         if([NSProcessInfo processInfo].systemUptime-self.began<0.8)return;
-        if(![self verifyReaderChrome])return;
-        if(![self verifyReadingModes])return;
+        if(!self.modeChecksDone){if(![self verifyReaderChrome]||![self verifyReadingModes])return;self.modeChecksDone=YES;}
+        if(!self.plainWindowDone){if(![self verifyContinuousWindow:@"plainContinuous"])return;self.plainWindowDone=YES;}
         if(![self verifyPageEdges:@"defaultPagesKeepWholeGlyphsAndBlankMargins"])return;
         NSArray *previewArgs=[NSProcessInfo processInfo].arguments;
         RBPageMap *previewMap=[r valueForKey:@"pageMap"];
@@ -753,6 +845,7 @@ static BOOL RBSelectStorytellerContentsEntry(UIViewController *reader) {
     case 13:{
         if(playback.state!=RBPlaybackPaused)return;
         NSDictionary *chapter=[r valueForKey:@"chapter"];
+        if(!self.timedWindowDone){if(![self verifyContinuousWindow:@"timedContinuous"])return;self.timedWindowDone=YES;chapter=[r valueForKey:@"chapter"];}
         if(![self check:[chapter[@"cues"] count]==1 name:@"timedToTextFixtureReady"])return;
         if(![self verifyReaderChrome])return;
         RBReadingPositionCoordinator *captionPositions=[r valueForKey:@"positionCoordinator"];
@@ -771,12 +864,12 @@ static BOOL RBSelectStorytellerContentsEntry(UIViewController *reader) {
         NSArray *arguments=[NSProcessInfo processInfo].arguments;
         if([arguments containsObject:@"--observe-reader-ui=dock-compact"]&&[self capture:@"dock-compact"])return;
         [dock.moreButton sendActionsForControlEvents:UIControlEventTouchUpInside];[r.view layoutIfNeeded];[dock layoutIfNeeded];
-        BOOL expanded=dock.expanded&&!dock.sleepButton.hidden&&fabs(dock.bounds.size.height-104)<.5&&fabs(compactHeight-pageView.bounds.size.height-52)<.5&&[self pageContains:dockAnchor]&&[[r valueForKey:@"reflowAnchor"] unsignedIntegerValue]==dockAnchor&&[captionPositions.snapshot isEqual:captionBefore]&&playback.state==RBPlaybackPaused&&fabs(playback.chapterTime-captionTime)<.05;
+        BOOL expanded=dock.expanded&&!dock.sleepButton.hidden&&fabs(dock.bounds.size.height-96)<.5&&fabs(compactHeight-pageView.bounds.size.height-48)<.5&&[self pageContains:dockAnchor]&&[[r valueForKey:@"reflowAnchor"] unsignedIntegerValue]==dockAnchor&&[captionPositions.snapshot isEqual:captionBefore]&&playback.state==RBPlaybackPaused&&fabs(playback.chapterTime-captionTime)<.05;
         if(![self check:expanded name:@"dockExpansionPreservesPausedReaderAndListeningAnchors"])return;
         if([arguments containsObject:@"--observe-reader-ui=dock-expanded"]&&[self capture:@"dock-expanded"])return;
         [dock.moreButton sendActionsForControlEvents:UIControlEventTouchUpInside];[r.view layoutIfNeeded];[dock layoutIfNeeded];
-        BOOL collapsed=!dock.expanded&&dock.sleepButton.hidden&&fabs(dock.bounds.size.height-52)<.5&&fabs(compactHeight-pageView.bounds.size.height)<.5&&[self pageContains:dockAnchor]&&[[r valueForKey:@"reflowAnchor"] unsignedIntegerValue]==dockAnchor&&[captionPositions.snapshot isEqual:captionBefore]&&playback.state==RBPlaybackPaused&&fabs(playback.chapterTime-captionTime)<.05;
-        self.report[@"dockReflow"] = @{@"compactDockHeight":@(dock.bounds.size.height),@"compactPageHeight":@(compactHeight),@"expandedDockHeight":@104,@"expandedPageHeight":@(compactHeight-52),@"semanticAnchor":@(dockAnchor),@"pausedTime":@(captionTime),@"expandedOK":@(expanded),@"collapsedOK":@(collapsed)};
+        BOOL collapsed=!dock.expanded&&dock.sleepButton.hidden&&fabs(dock.bounds.size.height-48)<.5&&fabs(compactHeight-pageView.bounds.size.height)<.5&&[self pageContains:dockAnchor]&&[[r valueForKey:@"reflowAnchor"] unsignedIntegerValue]==dockAnchor&&[captionPositions.snapshot isEqual:captionBefore]&&playback.state==RBPlaybackPaused&&fabs(playback.chapterTime-captionTime)<.05;
+        self.report[@"dockReflow"] = @{@"compactDockHeight":@(dock.bounds.size.height),@"compactPageHeight":@(compactHeight),@"expandedDockHeight":@96,@"expandedPageHeight":@(compactHeight-48),@"semanticAnchor":@(dockAnchor),@"pausedTime":@(captionTime),@"expandedOK":@(expanded),@"collapsedOK":@(collapsed)};
         if(![self check:collapsed name:@"dockCollapseRestoresPageWithoutSeekOrPositionWrite"])return;
         // Refresh the page-start value after reflow; the exact anchor above
         // is the preservation contract, not necessarily the new first glyph.

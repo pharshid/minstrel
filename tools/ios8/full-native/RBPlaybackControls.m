@@ -55,14 +55,16 @@ static NSString *RBSpokenPlaybackTime(double seconds) {
 @property(nonatomic,readwrite) BOOL scrubbing;
 @property(nonatomic) BOOL following;
 @property(nonatomic) double sourceTime,sourceDuration;
+@property(nonatomic) NSUInteger collapseGeneration;
+@property(nonatomic) double lastInteraction;
 @end
 @implementation RBPlaybackControls
 + (CGFloat)heightForWidth:(CGFloat)width {return [self heightForWidth:width expanded:NO];}
-+ (CGFloat)heightForWidth:(CGFloat)width expanded:(BOOL)expanded {return width>=700?(expanded?104:52):132;}
++ (CGFloat)heightForWidth:(CGFloat)width expanded:(BOOL)expanded {return width>=700?(expanded?96:48):132;}
 - (UIButton *)button:(NSString *)title label:(NSString *)label action:(SEL)action {
-    UIButton *button=[UIButton buttonWithType:UIButtonTypeSystem];
+    UIButton *button=[UIButton buttonWithType:UIButtonTypeCustom];
     RBStyleActionButton(button,nil,title,label);
-    [button addTarget:self action:action forControlEvents:UIControlEventTouchUpInside];[self addSubview:button];return button;
+    [button addTarget:self action:action forControlEvents:UIControlEventTouchUpInside];[button addTarget:self action:@selector(noteInteraction) forControlEvents:UIControlEventTouchDown];[self addSubview:button];return button;
 }
 - (instancetype)initWithFrame:(CGRect)frame {
     if((self=[super initWithFrame:frame])){
@@ -80,8 +82,8 @@ static NSString *RBSpokenPlaybackTime(double seconds) {
         _readingButton=[self button:@"Reading place" label:@"Return to reading position" action:@selector(read)];
         _listeningButton=[self button:@"Resume audio" label:@"Resume listening" action:@selector(listen)];
         _followButton=[[RBFollowPagesButton alloc] initWithFrame:CGRectZero];
-        RBStyleActionButton(_followButton,nil,@"Follow pages: On",@"Follow pages with narration");
-        [_followButton addTarget:self action:@selector(follow) forControlEvents:UIControlEventTouchUpInside];[self addSubview:_followButton];
+        RBStyleActionButton(_followButton,nil,@"Follow: On",@"Follow text with narration");
+        [_followButton addTarget:self action:@selector(follow) forControlEvents:UIControlEventTouchUpInside];[_followButton addTarget:self action:@selector(noteInteraction) forControlEvents:UIControlEventTouchDown];[self addSubview:_followButton];
         _followButton.titleLabel.font=[UIFont systemFontOfSize:14];_followButton.titleLabel.numberOfLines=1;
         _followButton.titleLabel.adjustsFontSizeToFitWidth=NO;_followButton.titleLabel.textAlignment=NSTextAlignmentCenter;
         _followButton.titleLabel.lineBreakMode=NSLineBreakByTruncatingTail;
@@ -91,7 +93,7 @@ static NSString *RBSpokenPlaybackTime(double seconds) {
         }
         _readingButton.accessibilityHint=@"Returns to your reading position. Narration keeps its own position.";
         _listeningButton.accessibilityHint=@"Starts playback from your saved listening position and follows the narration.";
-        _followButton.accessibilityHint=@"Choose whether narration turns the ordinary book pages. Turning a page yourself stops following. Captions have their own presentation.";
+        _followButton.accessibilityHint=@"Keeps the text with the narration. Manually reading or scrolling stops following.";
         _rateButton.accessibilityHint=@"Adjust from half speed to double speed while preserving pitch.";
         _seekSlider=[[RBChapterSeekSlider alloc] initWithFrame:CGRectZero];_seekSlider.continuous=YES;
         _seekSlider.isAccessibilityElement=YES;
@@ -136,7 +138,7 @@ static NSString *RBSpokenPlaybackTime(double seconds) {
     if(wide){
         // Primary actions, source-time slider and expansion affordance share
         // one 44-point row. No control is made smaller to gain the space.
-        CGFloat x=inset,y=4,timeWidth=56;
+        CGFloat x=inset,y=2,timeWidth=56;
         self.playButton.frame=CGRectMake(x,y,44,44);x+=48;
         self.backButton.frame=CGRectMake(x,y,44,44);x+=48;
         self.timeLabel.frame=CGRectMake(x,y,timeWidth,44);x+=timeWidth+gap;
@@ -147,14 +149,18 @@ static NSString *RBSpokenPlaybackTime(double seconds) {
         self.rateButton.frame=CGRectMake(x,y,52,44);x+=56;
         self.moreButton.frame=CGRectMake(x,y,44,44);
         self.sleepIndicator.frame=CGRectMake(31,4,8,8);
-        self.positionRule.hidden=!self.expanded;
-        self.positionRule.frame=CGRectMake(inset,52,usable,1/[UIScreen mainScreen].scale);
+        self.positionRule.hidden=YES;
+        self.positionRule.frame=CGRectMake(inset,48,usable,1/[UIScreen mainScreen].scale);
         if(self.expanded){
-            CGFloat groupWidth=MIN(640,usable),groupStart=(w-groupWidth)/2,positionGap=8;
+            // Secondary actions are compact chips, not four full-width slabs.
             NSArray *positions=@[self.sleepButton,self.readingButton,self.listeningButton,self.followButton];
-            CGFloat itemWidth=(groupWidth-positionGap*(positions.count-1))/positions.count;
-            for(NSUInteger i=0;i<positions.count;i++)
-                [positions[i] setFrame:CGRectMake(groupStart+i*(itemWidth+positionGap),56,itemWidth,44)];
+            NSArray *widths=@[@76,@120,@120,@112];
+            CGFloat positionGap=6,groupWidth=446,groupStart=(w-groupWidth)/2;
+            CGFloat x=groupStart;
+            for(NSUInteger i=0;i<positions.count;i++){
+                CGFloat itemWidth=[widths[i] doubleValue];
+                [positions[i] setFrame:CGRectMake(x,50,itemWidth,44)];x+=itemWidth+positionGap;
+            }
         }
         self.accessibilityElements=self.expanded?@[self.playButton,self.backButton,self.seekSlider,self.forwardButton,self.rateButton,self.moreButton,self.sleepButton,self.readingButton,self.listeningButton,self.followButton]:@[self.playButton,self.backButton,self.seekSlider,self.forwardButton,self.rateButton,self.moreButton];
     }else{
@@ -205,9 +211,14 @@ static NSString *RBSpokenPlaybackTime(double seconds) {
     self.playButton.backgroundColor=RBReaderAccent(options);self.playButton.tintColor=RBReadingBackground(options);
     UIColor *accent=RBReaderAccent(options),*rule=RBReaderSeparator(options);
     for(UIButton *button in @[self.rateButton,self.sleepButton,self.readingButton,self.listeningButton]){
-        button.layer.cornerRadius=10;button.layer.borderWidth=1/[UIScreen mainScreen].scale;button.layer.borderColor=rule.CGColor;
-        button.backgroundColor=[accent colorWithAlphaComponent:.045];
+        button.layer.cornerRadius=8;button.layer.borderWidth=1/[UIScreen mainScreen].scale;button.layer.borderColor=rule.CGColor;
+        button.backgroundColor=[accent colorWithAlphaComponent:.025];
+        [button setTitleColor:accent forState:UIControlStateNormal];
+        [button setTitleColor:RBReaderSecondary(options) forState:UIControlStateDisabled];
+        button.titleLabel.font=[UIFont systemFontOfSize:14];
+        button.contentEdgeInsets=UIEdgeInsetsMake(0,4,0,4);
     }
+    for(UIButton *button in @[self.backButton,self.forwardButton])button.tintColor=accent;
     [self.followButton setTitleColor:[RBReaderAccent(options) colorWithAlphaComponent:0.65] forState:UIControlStateHighlighted];
     [self.followButton setTitleColor:RBReaderSecondary(options) forState:UIControlStateDisabled];
     RBStyleToggleButton(self.followButton,self.following,options);
@@ -251,7 +262,7 @@ static NSString *RBSpokenPlaybackTime(double seconds) {
 - (void)setExpanded:(BOOL)expanded {
     if(_expanded==expanded)return;
     _expanded=expanded;
-    [self.moreButton setImage:RBReaderIcon(@"more",24) forState:UIControlStateNormal];
+    [self.moreButton setImage:RBReaderIcon(expanded?@"close":@"more",24) forState:UIControlStateNormal];
     self.moreButton.selected=expanded;
     self.moreButton.accessibilityLabel=expanded?@"Hide more playback controls":@"Show more playback controls";
     [self updateMoreAccessibility];
@@ -259,9 +270,25 @@ static NSString *RBSpokenPlaybackTime(double seconds) {
     RBStyleToggleButton(self.moreButton,expanded,self.readingOptions);
     [self setNeedsLayout];
     if(self.expansionChanged)self.expansionChanged(expanded);
+    [self noteInteraction];
+}
+- (void)noteInteraction {
+    self.lastInteraction=[NSProcessInfo processInfo].systemUptime;
+    NSUInteger generation=++self.collapseGeneration;
+    if(!self.expanded||!self.canAutoCollapse)return;
+    __weak RBPlaybackControls *weakSelf=self;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW,10*NSEC_PER_SEC),dispatch_get_main_queue(),^{
+        RBPlaybackControls *view=weakSelf;
+        if(view&&view.collapseGeneration==generation)[view collapseIfIdle];
+    });
+}
+- (void)collapseIfIdle {
+    if(!self.expanded||!self.canAutoCollapse||UIAccessibilityIsVoiceOverRunning())return;
+    if(self.scrubbing||!self.canAutoCollapse()||[NSProcessInfo processInfo].systemUptime-self.lastInteraction<9.5){[self noteInteraction];return;}
+    self.expanded=NO;
 }
 - (void)updateFollowTitle {
-    NSString *title=self.bounds.size.width>=700?(self.following?@"Follow pages: On":@"Follow pages: Off"):(self.following?@"Follow: On":@"Follow: Off");
+    NSString *title=self.following?@"Follow: On":@"Follow: Off";
     [self.followButton setTitle:title forState:UIControlStateNormal];
     [self.followButton setTitle:title forState:UIControlStateDisabled];
 }
@@ -278,7 +305,7 @@ static NSString *RBSpokenPlaybackTime(double seconds) {
 - (void)read {if(self.resumeReading)self.resumeReading();}
 - (void)listen {if(self.resumeListening)self.resumeListening();}
 - (void)follow {if(self.followChanged)self.followChanged(!self.following);}
-- (void)scrubBegan:(UISlider *)slider {if(slider.enabled)self.scrubbing=YES;}
+- (void)scrubBegan:(UISlider *)slider {[self noteInteraction];if(slider.enabled)self.scrubbing=YES;}
 - (void)scrubChanged:(UISlider *)slider {
     if(!slider.enabled)return;
     if(self.scrubbing){[self updateTimeLabels];return;}

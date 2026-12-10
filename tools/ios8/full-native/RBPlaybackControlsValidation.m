@@ -1,3 +1,4 @@
+#import <QuartzCore/QuartzCore.h>
 #import "RBPlaybackControlsValidation.h"
 #import "RBPlaybackControls.h"
 #import "RBReadingUI.h"
@@ -69,7 +70,7 @@ NSDictionary *RBValidatePlaybackControls(void) {
     checks[@"allActionsHaveAccessibilityLabels"]=@(labelsOK);
     checks[@"compactDockHidesSecondaryActionsAccessibly"]=@(compactVisibilityOK);
     checks[@"expandedDockRestoresSecondaryActions"]=@(expandedVisibilityOK);
-    checks[@"compactDockReclaimsVerticalSpace"]=@([RBPlaybackControls heightForWidth:768 expanded:NO]==52&&[RBPlaybackControls heightForWidth:768 expanded:YES]==104&&[RBPlaybackControls heightForWidth:699 expanded:NO]==132);
+    checks[@"compactDockReclaimsVerticalSpace"]=@([RBPlaybackControls heightForWidth:768 expanded:NO]==48&&[RBPlaybackControls heightForWidth:768 expanded:YES]==96&&[RBPlaybackControls heightForWidth:699 expanded:NO]==132);
     checks[@"transportSymbolsAndSeparatePositionActions"]=@([view.backButton imageForState:UIControlStateNormal]!=nil&&[view.forwardButton imageForState:UIControlStateNormal]!=nil&&[view.playButton imageForState:UIControlStateNormal]!=nil&&[view.moreButton imageForState:UIControlStateNormal]!=nil&&[[view.readingButton titleForState:UIControlStateNormal] isEqual:@"Reading place"]&&[[view.listeningButton titleForState:UIControlStateNormal] isEqual:@"Resume audio"]);
     checks[@"voiceOverFollowsVisualControlOrder"]=@(accessibilityOrderOK);
     BOOL followTitleVisible=YES;NSMutableArray *followTitleDetails=[NSMutableArray array];
@@ -84,7 +85,7 @@ NSDictionary *RBValidatePlaybackControls(void) {
                 UIButton *button=view.followButton;NSString *enabledTitle=button.currentTitle?:@"";
                 button.enabled=NO;[button setNeedsLayout];[button layoutIfNeeded];
                 UILabel *label=button.titleLabel;
-                NSString *expectedTitle=width.doubleValue>=700?(following.boolValue?@"Follow pages: On":@"Follow pages: Off"):(following.boolValue?@"Follow: On":@"Follow: Off");
+                NSString *expectedTitle=following.boolValue?@"Follow: On":@"Follow: Off";
                 BOOL visible=[enabledTitle isEqual:expectedTitle]&&[button.currentTitle isEqual:expectedTitle]&&[label.text isEqual:expectedTitle]&&label.numberOfLines==1&&!button.hidden&&button.alpha>0&&!label.hidden&&label.alpha>0&&label.bounds.size.width>0&&label.bounds.size.height>0&&CGRectContainsRect(button.bounds,label.frame)&&label.textColor&&CGColorGetAlpha(label.textColor.CGColor)>0;
                 followTitleVisible=followTitleVisible&&visible;
                 [followTitleDetails addObject:@{@"theme":theme,@"viewportWidth":width,@"following":following,@"visible":@(visible),@"buttonClass":NSStringFromClass([button class]),@"state":@(button.state),@"enabledTitle":enabledTitle,@"currentTitle":button.currentTitle?:@"",@"normalTitle":[button titleForState:UIControlStateNormal]?:@"",@"disabledTitle":[button titleForState:UIControlStateDisabled]?:@"",@"labelText":label.text?:@"",@"labelAttributedText":label.attributedText.string?:@"",@"buttonBounds":RBValidationRect(button.bounds),@"labelFrame":RBValidationRect(label.frame),@"labelBounds":RBValidationRect(label.bounds),@"buttonHidden":@(button.hidden),@"buttonAlpha":@(button.alpha),@"labelHidden":@(label.hidden),@"labelAlpha":@(label.alpha),@"labelLines":@(label.numberOfLines),@"labelColor":label.textColor.description?:@"",@"currentTitleColor":button.currentTitleColor.description?:@""}];
@@ -104,6 +105,21 @@ NSDictionary *RBValidatePlaybackControls(void) {
     view.expanded=YES;
     checks[@"moreToggleHasDistinctExpandedAndCollapsedStyles"]=@(view.moreButton.selected&&
         ![view.moreButton.backgroundColor isEqual:moreOffBackground]&&view.moreButton.layer.borderWidth>moreOffBorder);
+    [view applyReadingOptions:@{@"theme":@"night"}];view.expanded=YES;
+    view.frame=CGRectMake(0,0,768,[RBPlaybackControls heightForWidth:768 expanded:YES]);[view layoutIfNeeded];
+    // Render the actual selected control over the night background. The
+    // previously reported iOS system-button white fill must not appear.
+    unsigned char pixel[4]={0};CGColorSpaceRef space=CGColorSpaceCreateDeviceRGB();
+    CGContextRef context=CGBitmapContextCreate(pixel,1,1,8,4,space,kCGImageAlphaPremultipliedLast|kCGBitmapByteOrder32Big);
+    CGColorSpaceRelease(space);
+    CGContextSetRGBFillColor(context,.09,.09,.09,1);CGContextFillRect(context,CGRectMake(0,0,1,1));
+    CGContextTranslateCTM(context,-8,-22);[view.moreButton.layer renderInContext:context];CGContextRelease(context);
+    checks[@"nightExpandedToggleRendersSubtleNotSolidAccent"]=@(view.moreButton.buttonType==UIButtonTypeCustom&&pixel[0]<100&&pixel[1]<110&&pixel[2]<130);
+    checks[@"secondaryRowUsesCompactChipsAndRetainsTargets"]=@(view.followButton.bounds.size.width==112&&view.followButton.bounds.size.height==44&&view.sleepButton.bounds.size.width==76);
+    view.canAutoCollapse=^BOOL{return YES;};[view setValue:@([NSProcessInfo processInfo].systemUptime-11) forKey:@"lastInteraction"];
+    [view collapseIfIdle];
+    checks[@"idleCollapseRespectsVoiceOverAndReclaimsSpace"]=@(UIAccessibilityIsVoiceOverRunning()?view.expanded:!view.expanded);
+    view.canAutoCollapse=nil;
     [view applyReadingOptions:@{}];update(RBPlaybackPlaying,60);
     __block NSUInteger playCount=0,rateCount=0,sleepCount=0,readCount=0,listenCount=0,followCount=0,expansionCount=0;
     __block BOOL followValue=NO,expansionValue=NO;

@@ -1,5 +1,7 @@
 # Native reader roadmap
 
+**[0.33 development candidate](MILESTONE-0.33.md) is installed in Minstrel Checks only.** It corrects dock selected-state styling, adds a compact idle-collapsing dock, bounded forward/reverse section continuation and mirrored thumb controls for continuous reading. The 14 host suites and 159-object reproducibility check passed. Fresh device acceptance is pending because automated launch failed; ordinary 0.32 and its three saved reading positions remain intact. See [0.33 evidence](tests/evidence/0.33-device-results.json).
+
 **[Development version 0.32, build 32](MILESTONE-0.32.md) is installed in the ordinary app.** Toggle controls now have distinct on/off states, full-screen is directly accessible, and continuous reading is available per book. The reader suite passed 108/108; host and 159-object reproducibility checks passed. The ordinary database remained byte-identical across installation and all three saved reading positions were preserved. One final switch-action assertion and normal-launch verification remain pending. See [0.32 evidence](tests/evidence/0.32-device-results.json).
 
 The [0.31 milestone](MILESTONE-0.31.md) records paragraph pagination and structured table details; the [0.30 milestone](MILESTONE-0.30.md) records page-edge and menu polish. Their separate suites are historical rather than fresh 0.32 acceptance.

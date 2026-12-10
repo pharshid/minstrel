@@ -1,0 +1,75 @@
+{
+  "schemaVersion": 1,
+  "release": {
+    "version": "0.33",
+    "build": 33,
+    "baseCommit": "1042533dc5aff4a2d06633ed99e0d02c2a5a8053",
+    "device": "iPad2,6",
+    "systemVersion": "8.4.1",
+    "status": "candidate; validation app installed, fresh physical-device acceptance pending"
+  },
+  "build": {
+    "nativeSourceCount": 159,
+    "hostRegression": {
+      "ok": true,
+      "nativeSuites": 12,
+      "offlineOPDSPythonTests": 2
+    },
+    "reproducibility": {
+      "ok": true,
+      "objectsCompared": 159,
+      "signedAndUnsignedOrdinaryIPA": true
+    },
+    "artifacts": {
+      "reader-signed": {
+        "bytes": 1344850,
+        "sha256": "a1a5d4aa6f264e26a991aad64073a5ceb4641c421943e5149ee679f31c049a4e",
+        "executableSha256": "74d4f404cb3e96f08228401e00d81fe44f292279661074ba3d9bede275e563ed",
+        "bundle": "local.dev.minstreltext"
+      },
+      "validation-signed": {
+        "bytes": 1344864,
+        "sha256": "73ae6bda664f7a452cb1e6417be9ea552d16ae207f1a32ed3692b8926bafc0c6",
+        "executableSha256": "74d4f404cb3e96f08228401e00d81fe44f292279661074ba3d9bede275e563ed",
+        "bundle": "local.dev.minstreltext.validation"
+      }
+    }
+  },
+  "deviceAcceptance": {
+    "freshReaderUIResult": false,
+    "freshAppearanceResult": false,
+    "freshPlaybackMatrix": false,
+    "validationInstallationSucceeded": true,
+    "fixtureReadbackCount": 29,
+    "launchBlocker": "DVT launch failed; legacy debugserver task attachment failed. Manual validation app launch is needed. Earlier result reports do not establish this build."
+  },
+  "ordinaryDeployment": {
+    "attempted": false,
+    "installedVersion": "0.32",
+    "databaseIntegrity": "ok",
+    "databaseSchema": 5,
+    "databaseBytes": 40960,
+    "tableCounts": {
+      "reading_position": 3,
+      "bookmark": 0,
+      "annotation": 0,
+      "sqlite_sequence": 0
+    }
+  },
+  "implementation": {
+    "compactDockHeight": 48,
+    "expandedDockHeight": 96,
+    "minimumTouchTarget": 44,
+    "idleCollapseSeconds": 10,
+    "readerDockGap": 4,
+    "narratedBottomInsetMinimum": 24,
+    "continuousAdjacentWindow": "Bounded previous/next previews; chapter-local anchors; promotion on scroll settlement; skips nonlinear spine items",
+    "scrollControls": "Free drag; overlapping screen steps; left/right edge preference; native scroll indicator"
+  },
+  "limits": [
+    "No fresh device UI or playback acceptance; do not promote ordinary IPA before checking fresh results.",
+    "Neighbor previews are read-only until promotion; not an unbounded whole-book layout.",
+    "Native scroll indicator rather than custom draggable scrubber.",
+    "Actual touch ergonomics, night-theme screenshot, VoiceOver speech and prolonged listening remain unverified."
+  ]
+}

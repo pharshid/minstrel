@@ -9,6 +9,9 @@ UIColor *RBReadingForeground(NSDictionary *options);
 @interface RBAccessibleTextView : DTAttributedTextView
 @property(nonatomic,copy) BOOL (^pageTurn)(BOOL forward);
 @property(nonatomic,copy) NSArray *readingAccessibilityElements;
+// DT resets its natural contentSize on relayout. The reader can extend the
+// trailing edge with a bounded neighboring-section preview.
+@property(nonatomic) CGFloat continuationTrailingEnd,minimumContinuousContentHeight;
 // Hit testing is restricted to visible text lines; margins, attachments and
 // links never become narration targets. Point uses this scroll view's coordinates.
 - (NSUInteger)narrationTextIndexAtPoint:(CGPoint)point;

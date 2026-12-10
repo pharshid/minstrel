@@ -49,6 +49,7 @@
 #import "RBRealInterruptionValidation.h"
 #import "RBBackgroundFallbackValidation.h"
 #import <DTCoreText/DTLinkButton.h>
+#import <DTFoundation/DTTiledLayerWithoutFade.h>
 
 typedef NS_ENUM(NSInteger,RBChapterDisplayIntent) {
     RBChapterDisplayExplicit,RBChapterDisplayFollow,RBChapterDisplayStoppedReading
@@ -72,6 +73,36 @@ static NSDictionary *RBMemory(void) {
     [super setText:text];if(changed&&self.textChanged)self.textChanged();
 }
 @end
+@interface RBContinuousTextContent : DTAttributedTextContentView
+@end
+@implementation RBContinuousTextContent
++ (Class)layerClass {return [DTTiledLayerWithoutFade class];}
+@end
+
+@interface RBContinuousStrip : UIView
+@property(nonatomic,strong) NSDictionary *chapter;
+@property(nonatomic,copy) NSString *chapterPath;
+@property(nonatomic) NSInteger chapterIndex;
+@property(nonatomic,strong) RBContinuousTextContent *text;
+@property(nonatomic,strong) UIView *clip,*rule;
+@property(nonatomic,strong) UILabel *title;
+@property(nonatomic) CGFloat sliceStart,sliceEnd,textOriginY,attachmentOffsetDelta;
+@end
+@implementation RBContinuousStrip
+@end
+
+// Layout lines are ordered by their vertical positions. This avoids scanning
+// an entire long section on every native scroll callback.
+static NSUInteger RBContinuousLineIndex(NSArray *lines,CGFloat y) {
+    if(!lines.count)return NSNotFound;
+    NSUInteger low=0,high=lines.count;
+    while(low<high){
+        NSUInteger middle=low+(high-low)/2;
+        if(CGRectGetMaxY([(DTCoreTextLayoutLine *)lines[middle] frame])<=y)low=middle+1;else high=middle;
+    }
+    return MIN(low,lines.count-1);
+}
+
 @interface RBReader : UIViewController<DTAttributedTextContentViewDelegate,UIScrollViewDelegate,UIGestureRecognizerDelegate>
 @property(nonatomic,strong) RBAccessibleTextView *reader;
 @property(nonatomic,strong) UIButton *typographyButton;
@@ -143,6 +174,14 @@ static NSDictionary *RBMemory(void) {
 @property(nonatomic,strong) RBPageMap *pageMap;
 @property(nonatomic) NSUInteger pageIndex;
 @property(nonatomic) CGSize pageViewport;
+@property(nonatomic,strong) RBContinuousStrip *continuousPrevious,*continuousNext;
+@property(nonatomic,strong) NSMutableDictionary *continuousPrepared;
+@property(nonatomic,strong) NSMutableSet *continuousRequests;
+@property(nonatomic,strong) UILabel *continuousLoadingLabel;
+@property(nonatomic) NSUInteger continuousGeneration;
+@property(nonatomic) BOOL continuousUpdating,continuousPromoting;
+@property(nonatomic) CGFloat continuousLeadingExtent;
+@property(nonatomic) BOOL continuousManualMotion;
 @property(nonatomic,strong) RBReadingStore *readingStore;
 @property(nonatomic,strong) dispatch_queue_t catalogWork;
 @property(nonatomic,strong) RBReadingPositionCoordinator *positionCoordinator;
@@ -260,7 +299,7 @@ static double RBListeningUptime(void){return [NSProcessInfo processInfo].systemU
     RBListeningPolicy _listeningPolicy;
 }
 - (UIButton *)button:(NSString *)title action:(SEL)action {
-    UIButton *b=[UIButton buttonWithType:UIButtonTypeSystem];[b setTitle:title forState:UIControlStateNormal];
+    UIButton *b=[UIButton buttonWithType:UIButtonTypeCustom];[b setTitle:title forState:UIControlStateNormal];[b setTitleColor:RBReaderAccent(nil) forState:UIControlStateNormal];[b setTitleColor:RBReaderSecondary(nil) forState:UIControlStateDisabled];
     b.titleLabel.font=[UIFont systemFontOfSize:20];[b addTarget:self action:action forControlEvents:UIControlEventTouchUpInside];return b;
 }
 - (void)viewDidLoad {
@@ -453,6 +492,10 @@ static double RBListeningUptime(void){return [NSProcessInfo processInfo].systemU
     self.playbackControls.resumeReading=^{[weakSelf resumeReading];};
     self.playbackControls.resumeListening=^{[weakSelf resumeListening];};
     self.playbackControls.followChanged=^(BOOL following){[weakSelf setFollowPlayback:following];};
+    self.playbackControls.canAutoCollapse=^BOOL{
+        RBReader *r=weakSelf;
+        return r&&![r isTestLaunch]&&!r.busy&&!r.reader.dragging&&!r.reader.decelerating&&!r.continuousManualMotion&&!r.reader.selectedRange.length&&!r.presentedViewController&&[UIApplication sharedApplication].applicationState==UIApplicationStateActive;
+    };
     self.playbackControls.expansionChanged=^(BOOL expanded){
         RBReader *r=weakSelf;if(!r)return;
         [r.view setNeedsLayout];[r.view layoutIfNeeded];
@@ -552,6 +595,9 @@ static double RBListeningUptime(void){return [NSProcessInfo processInfo].systemU
     BOOL ready=self.chapter&&!self.busy&&!self.displayLoading&&!self.typographyRendering&&self.playback.state!=RBPlaybackLoading;
     return @{@"ready":@(ready),@"playing":@(self.playback.state==RBPlaybackPlaying),@"readingPosition":self.positionCoordinator.readingPosition?:@{}};
 }
+- (void)didReceiveMemoryWarning {
+    [super didReceiveMemoryWarning];[self commitContinuousBoundaryIfNeeded];[self discardContinuousWindow];
+}
 - (void)dealloc {[[NSNotificationCenter defaultCenter] removeObserver:self];}
 - (BOOL)isTestLaunch {
     return self.audiobookTesting||self.storytellerLiveReaderTesting||self.abzTesting||self.comicTesting||self.smilTesting||self.listeningTesting||self.appearanceTesting||self.catalogTesting||self.p0Testing||self.speedTesting||self.testing||self.transitionTesting||self.lifecycleTesting||self.libraryTesting||self.textLibraryTesting||self.storageWriteTest||self.storageRestoreTest||self.cacheRepairTest||self.readerUITesting||self.realInterruptionTesting||self.backgroundFallbackTesting;
@@ -569,6 +615,7 @@ static double RBListeningUptime(void){return [NSProcessInfo processInfo].systemU
     if(width>=600)inset=MAX(inset,56);
     inset=MIN(inset,MAX(16,(width-180)/2));
     margins.left=inset;margins.right=inset;
+    if(!self.fullscreen&&[self hasNarration])margins.bottom=MAX(margins.bottom,24);
     // Full-screen keeps its page counter inside the existing lower reading margin.
     if(self.fullscreen&&width>=600){margins.top=MAX(margins.top,52);margins.bottom=MAX(margins.bottom,36);}
     return margins;
@@ -613,6 +660,8 @@ static double RBListeningUptime(void){return [NSProcessInfo processInfo].systemU
     self.captionsView.hidden=!hasBook||!self.captionsMode;self.captionsView.accessibilityElementsHidden=self.captionsView.hidden;
     self.pageMask.hidden=self.pageTopMask.hidden=!hasBook||self.captionsMode||self.reader.scrollEnabled||!self.pageMap;
     BOOL continuous=self.reader.scrollEnabled;
+    [self.previousPageButton setImage:RBReaderIcon(continuous?@"scroll-up":@"back",24) forState:UIControlStateNormal];
+    [self.nextPageButton setImage:RBReaderIcon(continuous?@"scroll-down":@"forward",24) forState:UIControlStateNormal];
     self.reader.accessibilityCustomActions=@[[[UIAccessibilityCustomAction alloc] initWithName:continuous?@"Next screen":@"Next page" target:self selector:@selector(accessibleNextPage:)],[[UIAccessibilityCustomAction alloc] initWithName:continuous?@"Previous screen":@"Previous page" target:self selector:@selector(accessiblePreviousPage:)],[[UIAccessibilityCustomAction alloc] initWithName:@"Select and read text" target:self selector:@selector(accessibleSelectText:)],[[UIAccessibilityCustomAction alloc] initWithName:@"Links and media" target:self selector:@selector(accessibleResources:)]];
     self.previousPageButton.hidden=!hasBook||self.captionsMode;self.nextPageButton.hidden=self.previousPageButton.hidden;
     self.previousPageButton.accessibilityElementsHidden=self.previousPageButton.hidden;self.nextPageButton.accessibilityElementsHidden=self.nextPageButton.hidden;
@@ -632,6 +681,7 @@ static double RBListeningUptime(void){return [NSProcessInfo processInfo].systemU
 - (void)setCaptionsEnabled:(BOOL)enabled {
     if(enabled&&![self hasNarration])return;
     if(self.captionsMode==enabled)return;
+    if(enabled)[self discardContinuousWindow];
     [self clearReaderSelection];self.annotationRequestGeneration++;
     NSMutableDictionary *options=[self.typographyOptions mutableCopy];options[@"captions"]=@(enabled);
     self.typographyOptions=RBValidatedReadingOptions(options);
@@ -682,6 +732,7 @@ static double RBListeningUptime(void){return [NSProcessInfo processInfo].systemU
     [self.findController invalidate];
     self.captionsGeneration++;self.captionsChapterPath=nil;self.captionsLoadingPath=nil;self.captionsTexts=nil;[self.captionsView clear];[self dismissStatus];
     [self savePosition];RBListeningBookChanged(&_listeningPolicy);[self.brightnessSession restore];[self cancelAutomaticChapterDisplay];self.busy=YES;self.typographyRendering=NO;self.renderGeneration++;self.chapterRequestGeneration++;[self.playback stop];[self.playback discardPreparation];if(![RBStandaloneAudioSession sharedSession].ownsPlayback)[self.media clear];
+    [self discardContinuousWindow];
     self.chapter=nil;self.pageMap=nil;self.preservesReflowAnchor=NO;self.currentID=nil;self.pendingPosition=nil;self.pendingNavFragment=nil;self.lastSavedPosition=nil;
     self.positionCoordinator=nil;self.listeningChapterPath=nil;self.listeningCues=nil;self.listeningChapterIndex=NSNotFound;self.displayLoading=NO;self.openingListening=NO;
     self.preparedChapter=nil;self.preparedChapterPath=nil;self.prefetchReady=nil;self.prefetchRequestedFor=nil;
@@ -924,7 +975,7 @@ static NSString *RBBookmarkExcerpt(NSString *text, NSUInteger anchor) {
             CGRect rect=[self drawRange:[hit[@"range"] rangeValue] layers:self.findLayers color:[UIColor colorWithRed:0.2 green:0.65 blue:1 alpha:0.4]];
             if(self.reader.scrollEnabled&&!CGRectIsNull(rect)){
                 CGRect target=[self.reader.attributedTextContentView convertRect:rect toView:self.reader];
-                [self.reader scrollRectToVisible:target animated:NO];
+                [self scrollReaderRectToVisible:target];
             }
             [self recordReadingPosition];
         }];
@@ -1080,7 +1131,9 @@ static NSString *RBBookmarkExcerpt(NSString *text, NSUInteger anchor) {
     if(!self.captionsMode)[entries addObject:@{@"title":@"Select text",@"detail":@"Or long press a word on the page",@"icon":@"appearance",@"select":@YES}];
     if(self.resourcesButton.enabled)[entries addObject:@{@"title":@"Links & media",@"detail":@"Notes, illustrations, and tables in this section",@"icon":@"contents",@"resources":@YES}];
     [entries addObject:@{@"title":self.fullscreen?@"Exit full screen":@"Full screen",@"icon":self.fullscreen?@"collapse":@"expand",@"fullscreen":@YES}];
-    [entries addObject:@{@"title":@"Continuous reading",@"detail":@"Scroll vertically through the whole section instead of turning fixed pages",@"icon":@"contents",@"continuousReading":@YES,@"selected":@([self.typographyOptions[@"continuousReading"] boolValue])}];
+    [entries addObject:@{@"title":@"Continuous reading",@"detail":@"Scroll through adjacent sections without page turns",@"icon":@"contents",@"continuousReading":@YES,@"selected":@([self.typographyOptions[@"continuousReading"] boolValue])}];
+    if([self.typographyOptions[@"continuousReading"] boolValue])
+        [entries addObject:@{@"title":[self.typographyOptions[@"scrollControlsLeft"] boolValue]?@"Move scroll controls to right":@"Move scroll controls to left",@"detail":@"Keep both screen-step buttons within reach of one thumb",@"icon":@"settings",@"scrollControlsLeft":@YES}];
     if(self.previousButton.enabled)[entries addObject:@{@"title":@"Previous section",@"icon":@"back",@"previous":@YES}];
     if(self.nextButton.enabled)[entries addObject:@{@"title":@"Next section",@"icon":@"forward",@"next":@YES}];
     if([self storytellerBinding])[entries addObject:@{@"title":@"Storyteller sync",@"detail":@"Review shared reading or listening progress",@"storyteller":@YES}];
@@ -1097,10 +1150,11 @@ static NSString *RBBookmarkExcerpt(NSString *text, NSUInteger anchor) {
         else if(row[@"resources"])[r showPageResources];
         else if(row[@"fullscreen"])[r toggleFullscreen];
         else if(row[@"continuousReading"]){NSMutableDictionary *options=[r.typographyOptions mutableCopy];options[@"continuousReading"]=@(![options[@"continuousReading"] boolValue]);[r applyTypographyOptions:options];}
+        else if(row[@"scrollControlsLeft"]){NSMutableDictionary *options=[r.typographyOptions mutableCopy];options[@"scrollControlsLeft"]=@(![options[@"scrollControlsLeft"] boolValue]);[r applyTypographyOptions:options];}
         else if(row[@"previous"])[r previous];
         else if(row[@"next"])[r next];
         else if(row[@"storyteller"])[r showStorytellerSync];
-        else [r presentReaderController:[[RBReaderTextController alloc] initWithTitle:@"Reading help" text:@"Select text\nLong press a word, then drag the selection handles. Choose Copy, Define, or Highlight. For narrated text, Listen from here starts audio at the selected passage. An ordinary tap never starts audio.\n\nRead and listen independently\nReading place returns to your saved reading location. Resume audio returns to your listening location and starts narration. Follow pages turns pages with narration; it does not start or pause audio.\n\nRead-along captions\nThe captions button shows the current passage supplied by a book’s synchronized narration. It does not create a transcript for an audio-only book. Pause audio to select a caption without the next passage replacing it.\n\nNavigate\nSwipe left or right, or use the page arrows. Contents lists sections. Reading tools contains search, bookmarks, notes, and links. Appearance changes apply to this book. Continuous reading scrolls vertically through the full section. Full screen can be entered or exited with the toolbar button." anchor:0 options:r.typographyOptions]];
+        else [r presentReaderController:[[RBReaderTextController alloc] initWithTitle:@"Reading help" text:@"Select text\nLong press a word, then drag the selection handles. Choose Copy, Define, or Highlight. For narrated text, Listen from here starts audio at the selected passage. An ordinary tap never starts audio.\n\nRead and listen independently\nReading place returns to your saved reading location. Resume audio returns to your listening location and starts narration. Follow pages turns pages with narration; it does not start or pause audio.\n\nRead-along captions\nThe captions button shows the current passage supplied by a book’s synchronized narration. It does not create a transcript for an audio-only book. Pause audio to select a caption without the next passage replacing it.\n\nNavigate\nSwipe left or right, or use the page arrows. Contents lists sections. Reading tools contains search, bookmarks, notes, and links. Appearance changes apply to this book. Continuous reading scrolls through adjacent sections. Use the paired up and down buttons near the lower edge for overlapping screen steps. Move them to the other side in More. Full screen can be entered or exited with the toolbar button." anchor:0 options:r.typographyOptions]];
     }];
 }
 - (void)navigateToChapter:(NSInteger)index fragment:(NSString *)fragment {
@@ -1120,12 +1174,12 @@ static NSString *RBBookmarkExcerpt(NSString *text, NSUInteger anchor) {
     self.preservesReflowAnchor=NO;
     if(self.pageMap&&!self.reader.scrollEnabled)
         [self showPage:[self.pageMap pageForTextOffset:range?range.rangeValue.location:0] persist:NO];
-    else if(!fragment.length)[self.reader setContentOffset:CGPointMake(-self.reader.contentInset.left,-self.reader.contentInset.top) animated:NO];
+    else if(!fragment.length)[self.reader setContentOffset:CGPointMake(-self.reader.contentInset.left,CGRectGetMinY(self.reader.attributedTextContentView.frame)-[self readingInsetsForWidth:self.view.bounds.size.width].top) animated:NO];
     else{
         for(DTCoreTextLayoutLine *line in self.reader.attributedTextContentView.layoutFrame.lines){
             if(NSIntersectionRange(line.stringRange,range.rangeValue).length){
                 CGRect rect=[self.reader.attributedTextContentView convertRect:line.frame toView:self.reader];
-                [self.reader scrollRectToVisible:rect animated:NO];break;
+                [self scrollReaderRectToVisible:rect];break;
             }
         }
     }
@@ -1142,13 +1196,23 @@ static NSString *RBBookmarkExcerpt(NSString *text, NSUInteger anchor) {
     options[@"maximumImageHeight"]=@(MAX(160,narrow-248-inset.top-inset.bottom));
     return options;
 }
+- (void)scrollReaderRectToVisible:(CGRect)rect {
+    if(!self.reader.scrollEnabled){[self.reader scrollRectToVisible:rect animated:NO];return;}
+    UIEdgeInsets base=[self readingInsetsForWidth:self.view.bounds.size.width];
+    CGFloat y=self.reader.contentOffset.y,top=y+base.top,bottom=y+self.reader.bounds.size.height-base.bottom;
+    if(CGRectGetMinY(rect)<top)y=CGRectGetMinY(rect)-base.top;
+    else if(CGRectGetMaxY(rect)>bottom)y=CGRectGetMaxY(rect)-self.reader.bounds.size.height+base.bottom;
+    CGFloat minimum=-base.top,maximum=MAX(minimum,self.reader.contentSize.height-self.reader.bounds.size.height+base.bottom);
+    [self.reader setContentOffset:CGPointMake(-base.left,MAX(minimum,MIN(maximum,y))) animated:NO];
+}
 - (NSUInteger)visibleTextAnchor {
     if(!self.chapter)return 0;
     NSUInteger anchor=[[self.pageMap pageAtIndex:self.pageIndex][@"start"] unsignedIntegerValue];
     if(self.reader.scrollEnabled){
-        CGFloat top=self.reader.contentOffset.y+self.reader.contentInset.top-self.reader.attributedTextContentView.frame.origin.y;
-        for(DTCoreTextLayoutLine *line in self.reader.attributedTextContentView.layoutFrame.lines)
-            if(CGRectGetMaxY(line.frame)>=top){anchor=line.stringRange.location;break;}
+        CGFloat top=self.reader.contentOffset.y+[self readingInsetsForWidth:self.view.bounds.size.width].top-self.reader.attributedTextContentView.frame.origin.y;
+        NSArray *lines=self.reader.attributedTextContentView.layoutFrame.lines;
+        NSUInteger index=RBContinuousLineIndex(lines,top);
+        if(index!=NSNotFound)anchor=[(DTCoreTextLayoutLine *)lines[index] stringRange].location;
     }
     return MIN(anchor,[self.chapter[@"text"] length]);
 }
@@ -1159,6 +1223,9 @@ static NSString *RBBookmarkExcerpt(NSString *text, NSUInteger anchor) {
     for(UILabel *label in @[self.chapterLabel,self.pageLabel,self.emptyDescription])label.textColor=RBReaderSecondary(self.typographyOptions);
     UIColor *accent=RBReaderAccent(self.typographyOptions);
     self.view.tintColor=accent;[self.playbackControls applyReadingOptions:self.typographyOptions];
+    for(UIButton *button in @[self.libraryButton,self.contentsButton,self.typographyButton,self.moreButton,self.previousPageButton,self.nextPageButton]){
+        button.tintColor=accent;[button setTitleColor:accent forState:UIControlStateNormal];[button setTitleColor:RBReaderSecondary(self.typographyOptions) forState:UIControlStateDisabled];
+    }
     [self.captionsView applyReadingOptions:self.typographyOptions];
     self.topDivider.backgroundColor=RBReaderSeparator(self.typographyOptions);self.footerDivider.backgroundColor=self.topDivider.backgroundColor;
     UIColor *pageControlBackground=[background colorWithAlphaComponent:1];
@@ -1182,7 +1249,7 @@ static NSString *RBBookmarkExcerpt(NSString *text, NSUInteger anchor) {
     [self.brightnessSession applyOptions:self.typographyOptions active:self.readingKey.length&&[UIApplication sharedApplication].applicationState==UIApplicationStateActive];
 }
 - (void)applyDisplayOptions {
-    UIEdgeInsets margins=[self readingInsetsForWidth:self.view.bounds.size.width];
+    UIEdgeInsets margins=[self readingInsetsForWidth:self.view.bounds.size.width];margins.top+=self.continuousLeadingExtent;
     if(!UIEdgeInsetsEqualToEdgeInsets(self.reader.contentInset,margins))self.reader.contentInset=margins;
     BOOL locked=[self.typographyOptions[@"rotationLocked"] boolValue]&&self.readingKey.length;
     UIInterfaceOrientationMask prior=self.lockedOrientationMask;
@@ -1215,7 +1282,7 @@ static NSString *RBBookmarkExcerpt(NSString *text, NSUInteger anchor) {
     if(self.currentID)[self highlight:self.currentID scroll:NO];
     [self persistBookAppearance];
     self.status.text=[NSString stringWithFormat:@"%@ • Section %ld of %lu",self.playback.state==RBPlaybackPlaying?@"Reading aloud":@"Ready to read",(long)self.chapterIndex+1,(unsigned long)self.publication.chapterPaths.count];
-    [self controls];[self savePosition];[self prefetchIfNeeded];[self applyPendingAutomaticChapterDisplay];
+    [self controls];[self savePosition];[self prefetchIfNeeded];[self refreshContinuousWindow];[self applyPendingAutomaticChapterDisplay];
     UIAccessibilityPostNotification(UIAccessibilityLayoutChangedNotification,nil);
 }
 - (void)toggleFullscreen {
@@ -1229,6 +1296,7 @@ static NSString *RBBookmarkExcerpt(NSString *text, NSUInteger anchor) {
     if([previous isEqual:validated])return;
     NSUInteger anchor=self.preservesReflowAnchor?self.reflowAnchor:[self visibleTextAnchor];
     if(!RBReadingRenderOptionsDiffer(previous,validated)){
+        if([previous[@"continuousReading"] boolValue]!=[validated[@"continuousReading"] boolValue])[self discardContinuousWindow];
         BOOL changesViewport=[previous[@"fullscreen"] boolValue]!=[validated[@"fullscreen"] boolValue]||[previous[@"continuousReading"] boolValue]!=[validated[@"continuousReading"] boolValue];
         self.typographyOptions=validated;
         if(changesViewport)[self finishAppearanceChangeAtAnchor:anchor];
@@ -1240,6 +1308,7 @@ static NSString *RBBookmarkExcerpt(NSString *text, NSUInteger anchor) {
     // Render with the proposed preferences, but commit/persist only on success.
     self.typographyOptions=validated;NSDictionary *renderOptions=[self effectiveRenderOptions];self.typographyOptions=previous;
     self.preparedChapter=nil;self.preparedChapterPath=nil;self.prefetchRequestedFor=nil;
+    [self discardContinuousWindow];
     self.typographyRendering=YES;self.busy=YES;self.status.text=@"Updating reading appearance…";[self controls];
     dispatch_async(self.work,^{@autoreleasepool{
         publication.renderOptions=renderOptions;NSError *error=nil;
@@ -1496,6 +1565,193 @@ static NSString *RBBookmarkExcerpt(NSString *text, NSUInteger anchor) {
 - (BOOL)accessiblePreviousPage:(UIAccessibilityCustomAction *)action {[self.hardwareObserver recordAccessibilityAction:self.reader.scrollEnabled?@"Previous screen":@"Previous page" target:self.chapterPath];BOOL available=self.previousPageButton.enabled;[self previousPage];return available;}
 - (BOOL)accessibleSelectText:(UIAccessibilityCustomAction *)action {[self.hardwareObserver recordAccessibilityAction:@"Select text" target:self.chapterPath];if(self.busy)return NO;[self showSelectableText];return YES;}
 - (BOOL)accessibleResources:(UIAccessibilityCustomAction *)action {[self.hardwareObserver recordAccessibilityAction:@"Links and media" target:self.chapterPath];if(self.busy)return NO;[self showPageResources];return YES;}
+- (BOOL)continuousWindowEnabled {
+    return self.chapter&&self.reader.scrollEnabled&&[self.typographyOptions[@"continuousReading"] boolValue]&&!self.captionsMode&&!self.busy&&!self.auditRunning&&[UIApplication sharedApplication].applicationState==UIApplicationStateActive;
+}
+- (NSInteger)continuousAdjacentIndexForward:(BOOL)forward {
+    NSInteger index=self.chapterIndex+(forward?1:-1),count=(NSInteger)self.publication.chapterPaths.count;
+    while(index>=0&&index<count&&[self.publication.nonlinearChapters containsObject:self.publication.chapterPaths[index]])index+=(forward?1:-1);
+    return index>=0&&index<count?index:NSNotFound;
+}
+- (CGFloat)continuousNaturalEnd {
+    return CGRectGetMaxY(self.reader.attributedTextContentView.frame);
+}
+- (void)clearContinuousStrips {
+    if(!self.continuousPrevious&&!self.continuousNext&&!self.continuousLoadingLabel&&!self.continuousLeadingExtent&&!self.reader.continuationTrailingEnd&&!self.reader.minimumContinuousContentHeight)return;
+    BOOL wasUpdating=self.continuousUpdating;self.continuousUpdating=YES;
+    CGPoint offset=self.reader.contentOffset;
+    [self.continuousPrevious removeFromSuperview];[self.continuousNext removeFromSuperview];[self.continuousLoadingLabel removeFromSuperview];
+    self.continuousPrevious=nil;self.continuousNext=nil;self.continuousLoadingLabel=nil;
+    self.continuousLeadingExtent=0;self.reader.continuationTrailingEnd=0;self.reader.minimumContinuousContentHeight=0;
+    UIEdgeInsets margins=[self readingInsetsForWidth:self.view.bounds.size.width];
+    if(!UIEdgeInsetsEqualToEdgeInsets(margins,self.reader.contentInset))self.reader.contentInset=margins;
+    if(self.chapter){CGSize size=self.reader.contentSize;size.height=MAX(0,[self continuousNaturalEnd]);self.reader.contentSize=size;}
+    if(self.reader.scrollEnabled){
+        CGFloat min=-margins.top,max=MAX(min,self.reader.contentSize.height-self.reader.bounds.size.height+margins.bottom);
+        [self.reader setContentOffset:CGPointMake(-margins.left,MAX(min,MIN(max,offset.y))) animated:NO];
+    }
+    self.continuousUpdating=wasUpdating;
+}
+- (void)discardContinuousWindow {
+    self.continuousGeneration++;
+    [self.continuousPrepared removeAllObjects];[self.continuousRequests removeAllObjects];
+    [self clearContinuousStrips];
+}
+- (RBContinuousStrip *)makeContinuousStrip:(NSDictionary *)chapter index:(NSInteger)index previous:(BOOL)previous {
+    NSAttributedString *text=chapter[@"text"];CGFloat width=self.reader.attributedTextContentView.frame.size.width;
+    if(!text.length||width<80)return nil;
+    RBContinuousStrip *strip=[RBContinuousStrip new];strip.chapter=chapter;strip.chapterIndex=index;
+    strip.chapterPath=self.publication.chapterPaths[index];strip.userInteractionEnabled=NO;strip.accessibilityElementsHidden=YES;
+    strip.backgroundColor=RBReadingBackground(self.typographyOptions);
+    strip.text=[[RBContinuousTextContent alloc] initWithFrame:CGRectMake(0,0,width,1)];
+    strip.text.backgroundColor=strip.backgroundColor;strip.text.edgeInsets=UIEdgeInsetsZero;
+    strip.text.shouldDrawImages=YES;strip.text.shouldDrawLinks=YES;
+    strip.text.attributedString=text;
+    CGSize natural=[strip.text intrinsicContentSize];NSArray *lines=strip.text.layoutFrame.lines;
+    if(!lines.count||!isfinite(natural.height)||natural.height<=0)return nil;
+    CGFloat fullHeight=ceil(natural.height),limit=MAX(240,self.reader.bounds.size.height*2.5);
+    CGFloat start=0,end=fullHeight;
+    if(fullHeight>limit){
+        NSUInteger lineIndex=RBContinuousLineIndex(lines,previous?fullHeight-limit:limit);
+        DTCoreTextLayoutLine *line=lines[lineIndex];
+        if(previous)start=MAX(0,floor(MIN(CGRectGetMinY(line.frame),CGRectGetMinY(RBPageLineInkBounds(line)))));
+        else end=MIN(fullHeight,ceil(MAX(CGRectGetMaxY(line.frame),CGRectGetMaxY(RBPageLineInkBounds(line)))));
+    }
+    strip.sliceStart=start;strip.sliceEnd=end;
+    CGFloat height=end-start,divider=48,sectionStart=CGRectGetMinY(self.reader.attributedTextContentView.frame),sectionEnd=[self continuousNaturalEnd];
+    CGFloat y=previous?sectionStart-height-divider:sectionEnd;
+    strip.frame=CGRectMake(self.reader.attributedTextContentView.frame.origin.x,y,width,height+divider);
+    strip.clip=[[UIView alloc] initWithFrame:CGRectMake(0,previous?0:divider,width,height)];strip.clip.clipsToBounds=YES;
+    strip.text.frame=CGRectMake(0,-start,width,fullHeight);
+    strip.textOriginY=y+(previous?0:divider)-start;
+    [strip.clip addSubview:strip.text];[strip addSubview:strip.clip];
+    CGFloat headerY=previous?height:0;
+    strip.rule=[[UIView alloc] initWithFrame:CGRectMake(0,headerY+9,width,1/[UIScreen mainScreen].scale)];strip.rule.backgroundColor=RBReaderSeparator(self.typographyOptions);
+    [strip addSubview:strip.rule];
+    strip.title=[[UILabel alloc] initWithFrame:CGRectMake(0,headerY+16,width,24)];
+    NSString *titlePath=previous?self.chapterPath:strip.chapterPath;
+    strip.title.text=self.publication.chapterTitles[titlePath]?:[NSString stringWithFormat:@"Section %ld",(long)(previous?self.chapterIndex+1:index+1)];
+    strip.title.textColor=RBReaderSecondary(self.typographyOptions);strip.title.font=[UIFont systemFontOfSize:13];strip.title.textAlignment=NSTextAlignmentCenter;
+    strip.title.lineBreakMode=NSLineBreakByTruncatingTail;[strip addSubview:strip.title];
+    return strip;
+}
+- (void)attachContinuousStrip:(NSDictionary *)chapter index:(NSInteger)index previous:(BOOL)previous {
+    if(![self continuousWindowEnabled]||self.continuousUpdating)return;
+    if(previous?self.continuousPrevious!=nil:self.continuousNext!=nil)return;
+    RBContinuousStrip *strip=[self makeContinuousStrip:chapter index:index previous:previous];if(!strip)return;
+    self.continuousUpdating=YES;CGPoint offset=self.reader.contentOffset;
+    [self.reader insertSubview:strip belowSubview:self.pageTopMask];
+    if(previous){
+        self.continuousPrevious=strip;self.continuousLeadingExtent=MAX(0,-CGRectGetMinY(strip.frame));
+        UIEdgeInsets inset=[self readingInsetsForWidth:self.view.bounds.size.width];inset.top+=self.continuousLeadingExtent;
+        self.reader.contentInset=inset;
+    }else{
+        self.continuousNext=strip;
+        [self.continuousLoadingLabel removeFromSuperview];self.continuousLoadingLabel=nil;
+        UIEdgeInsets base=[self readingInsetsForWidth:self.view.bounds.size.width];
+        // A short final section must still be able to reach the reading
+        // origin, otherwise the viewport can never promote that section.
+        self.reader.continuationTrailingEnd=MAX(CGRectGetMaxY(strip.frame),strip.textOriginY+self.reader.bounds.size.height-base.top-base.bottom);
+        CGSize size=self.reader.contentSize;size.height=self.reader.continuationTrailingEnd;self.reader.contentSize=size;
+    }
+    // Changing a UIScrollView inset can shift the offset. Restore the exact
+    // position rather than moving the reading line when prefetch completes.
+    if(fabs(self.reader.contentOffset.y-offset.y)>.01||fabs(self.reader.contentOffset.x-offset.x)>.01)
+        [self.reader setContentOffset:offset animated:NO];
+    strip.attachmentOffsetDelta=fabs(self.reader.contentOffset.y-offset.y);
+    self.continuousUpdating=NO;
+}
+- (void)requestContinuousNeighbor:(NSInteger)index previous:(BOOL)previous {
+    if(![self continuousWindowEnabled]||index<0||index>=(NSInteger)self.publication.chapterPaths.count)return;
+    NSString *path=self.publication.chapterPaths[index];
+    if(!self.continuousPrepared)self.continuousPrepared=[NSMutableDictionary dictionary];
+    if(!self.continuousRequests)self.continuousRequests=[NSMutableSet set];
+    NSDictionary *prepared=self.continuousPrepared[path];
+    if(!prepared&&[self.preparedChapterPath isEqual:path])prepared=self.preparedChapter;
+    if(prepared){self.continuousPrepared[path]=prepared;[self attachContinuousStrip:prepared index:index previous:previous];return;}
+    if([self.continuousRequests containsObject:path])return;
+    [self.continuousRequests addObject:path];
+    if(!previous&&!self.continuousNext){
+        UILabel *label=[UILabel new];label.font=[UIFont systemFontOfSize:13];label.textColor=RBReaderSecondary(self.typographyOptions);
+        label.text=@"Preparing next section...";label.textAlignment=NSTextAlignmentCenter;label.accessibilityElementsHidden=YES;
+        label.frame=CGRectMake(0,[self continuousNaturalEnd]+8,self.reader.attributedTextContentView.frame.size.width,36);
+        self.continuousLoadingLabel=label;[self.reader addSubview:label];
+        self.reader.continuationTrailingEnd=CGRectGetMaxY(label.frame)+8;
+        CGSize size=self.reader.contentSize;size.height=MAX(size.height,self.reader.continuationTrailingEnd);self.reader.contentSize=size;
+    }
+    RBTextAudit *publication=self.publication;NSUInteger generation=self.continuousGeneration;
+    NSDictionary *options=[self effectiveRenderOptions];__weak RBReader *weakSelf=self;
+    dispatch_async(self.work,^{@autoreleasepool{
+        publication.renderOptions=options;NSDictionary *rendered=[publication renderChapter:path error:nil];
+        dispatch_async(dispatch_get_main_queue(),^{
+            RBReader *r=weakSelf;
+            if(!r||r.publication!=publication||r.continuousGeneration!=generation)return;
+            if(index!=[r continuousAdjacentIndexForward:!previous])return;
+            if(rendered){
+                [r.continuousRequests removeObject:path];
+                r.continuousPrepared[path]=rendered;
+                [r attachContinuousStrip:rendered index:index previous:previous];
+            }else{
+                // Retain a failed request until explicit navigation/reflow
+                // invalidates it. Scrolling must not spin on a damaged file.
+                if(!previous)r.continuousLoadingLabel.text=@"Next section unavailable. Use the down button to retry.";
+            }
+        });
+    }});
+}
+- (void)refreshContinuousWindow {
+    if(![self continuousWindowEnabled]||self.continuousUpdating)return;
+    CGFloat top=self.reader.contentOffset.y+[self readingInsetsForWidth:self.view.bounds.size.width].top;
+    CGFloat height=self.reader.bounds.size.height;
+    NSInteger previous=[self continuousAdjacentIndexForward:NO],next=[self continuousAdjacentIndexForward:YES];
+    if(previous!=NSNotFound&&(top<height*2||self.continuousPrepared[self.publication.chapterPaths[previous]]))
+        [self requestContinuousNeighbor:previous previous:YES];
+    if(next!=NSNotFound&&([self continuousNaturalEnd]-top<height*3.5||self.continuousPrepared[self.publication.chapterPaths[next]]))
+        [self requestContinuousNeighbor:next previous:NO];
+}
+- (BOOL)commitContinuousBoundaryIfNeeded {
+    if(![self continuousWindowEnabled]||self.continuousUpdating||self.continuousPromoting||self.positionCoordinator.followsPlayback)return NO;
+    CGFloat topMargin=[self readingInsetsForWidth:self.view.bounds.size.width].top;
+    CGFloat oldOffset=self.reader.contentOffset.y,top=oldOffset+topMargin;
+    RBContinuousStrip *strip=nil;
+    if(self.continuousNext&&top>=self.continuousNext.textOriginY-.5)strip=self.continuousNext;
+    else if(self.continuousPrevious&&top<CGRectGetMinY(self.reader.attributedTextContentView.frame)-48.5)strip=self.continuousPrevious;
+    if(!strip)return NO;
+    self.continuousPromoting=YES;
+    NSString *oldPath=self.chapterPath;NSDictionary *oldChapter=self.chapter;
+    CGFloat target=oldOffset-strip.textOriginY;
+    NSArray *lines=strip.text.layoutFrame.lines;
+    NSUInteger lineIndex=RBContinuousLineIndex(lines,target+topMargin);
+    NSUInteger anchor=lineIndex==NSNotFound?0:[(DTCoreTextLayoutLine *)lines[lineIndex] stringRange].location;
+    NSDictionary *chapter=strip.chapter;NSString *path=strip.chapterPath;NSInteger index=strip.chapterIndex;
+    [self clearReaderSelection];[self cancelAutomaticChapterDisplay];self.chapterRequestGeneration++;self.annotationRequestGeneration++;
+    [self discardContinuousWindow];
+    if(!self.continuousPrepared)self.continuousPrepared=[NSMutableDictionary dictionary];
+    self.continuousPrepared[oldPath]=oldChapter;
+    self.chapterIndex=index;self.chapterPath=path;self.chapter=chapter;self.currentID=nil;self.geometryCount=0;
+    for(CALayer *layer in self.highlightLayers)[layer removeFromSuperlayer];[self.highlightLayers removeAllObjects];
+    self.reader.attributedString=chapter[@"text"];[self.reader layoutIfNeeded];[self.reader.attributedTextContentView layoutIfNeeded];
+    [self rebuildPagesAtOffset:anchor];
+    // Attach the preceding or following original section immediately so the
+    // same text remains under the viewport after changing chapter coordinates.
+    [self refreshContinuousWindow];
+    CGFloat minimum=-self.reader.contentInset.top,maximum=MAX(minimum,self.reader.contentSize.height-self.reader.bounds.size.height+self.reader.contentInset.bottom);
+    self.continuousUpdating=YES;
+    [self.reader setContentOffset:CGPointMake(-self.reader.contentInset.left,MAX(minimum,MIN(maximum,target))) animated:NO];
+    self.continuousUpdating=NO;self.preservesReflowAnchor=NO;
+    if([path isEqual:self.listeningChapterPath]&&self.playback.cueIndex<self.listeningCues.count)[self highlight:self.listeningCues[self.playback.cueIndex][@"fragment"] scroll:NO];
+    [self updateContinuousNavigation];[self refreshPersonalHighlights];[self updatePageAccessibility];[self controls];
+    [self recordReadingPosition];[self savePosition];
+    self.continuousPromoting=NO;
+    UIAccessibilityPostNotification(UIAccessibilityPageScrolledNotification,self.pageLabel.accessibilityValue);
+    return YES;
+}
+- (void)finishContinuousMovement {
+    self.continuousManualMotion=NO;
+    if(self.reader.scrollEnabled){[self commitContinuousBoundaryIfNeeded];[self refreshContinuousWindow];}
+    [self recordReadingPosition];[self updatePageAccessibility];[self savePosition];[self controls];
+    [self.playbackControls noteInteraction];
+}
 - (void)updateContinuousNavigation {
     if(!self.reader.scrollEnabled||!self.chapter)return;
     NSUInteger anchor=[self visibleTextAnchor];
@@ -1507,23 +1763,25 @@ static NSString *RBBookmarkExcerpt(NSString *text, NSUInteger anchor) {
     CGFloat minimum=-self.reader.contentInset.top;
     CGFloat maximum=MAX(minimum,self.reader.contentSize.height-self.reader.bounds.size.height+self.reader.contentInset.bottom);
     CGFloat offset=self.reader.contentOffset.y;BOOL available=!self.busy&&!self.auditRunning;
-    self.previousPageButton.enabled=available&&(offset>minimum+1||self.chapterIndex>0);
-    self.nextPageButton.enabled=available&&(offset<maximum-1||self.chapterIndex+1<(NSInteger)self.publication.chapterPaths.count);
+    BOOL hasPrevious=continuous?[self continuousAdjacentIndexForward:NO]!=NSNotFound:self.chapterIndex>0;
+    BOOL hasNext=continuous?[self continuousAdjacentIndexForward:YES]!=NSNotFound:self.chapterIndex+1<(NSInteger)self.publication.chapterPaths.count;
+    self.previousPageButton.enabled=available&&(offset>minimum+1||hasPrevious);
+    self.nextPageButton.enabled=available&&(offset<maximum-1||hasNext);
     self.previousPageButton.accessibilityLabel=@"Previous screen";self.previousPageButton.accessibilityHint=@"Moves up approximately one screen of continuous text.";self.nextPageButton.accessibilityLabel=@"Next screen";self.nextPageButton.accessibilityHint=@"Moves down approximately one screen of continuous text.";
     self.reader.accessibilityValue=self.pageLabel.text;
 }
 - (void)scrollViewDidScroll:(UIScrollView *)scrollView {
-    if(scrollView!=self.reader||!self.reader.scrollEnabled)return;
-    [self updateContinuousNavigation];
+    if(scrollView!=self.reader||!self.reader.scrollEnabled||self.continuousUpdating)return;
+    [self updateContinuousNavigation];[self refreshContinuousWindow];
     if(self.annotationRefreshQueued)return;
     self.annotationRefreshQueued=YES;
     __weak RBReader *weakSelf=self;
     dispatch_async(dispatch_get_main_queue(),^{weakSelf.annotationRefreshQueued=NO;[weakSelf refreshPersonalHighlights];});
 }
-- (void)scrollViewDidEndDecelerating:(UIScrollView *)scrollView {if(scrollView==self.reader){[self recordReadingPosition];[self updatePageAccessibility];[self savePosition];}}
-- (void)scrollViewWillBeginDragging:(UIScrollView *)scrollView {if(scrollView==self.reader){self.preservesReflowAnchor=NO;[self beginManualReading];}}
-- (void)scrollViewDidEndDragging:(UIScrollView *)scrollView willDecelerate:(BOOL)decelerate {if(scrollView==self.reader&&!decelerate){[self recordReadingPosition];[self updatePageAccessibility];[self savePosition];[self controls];}}
-- (void)scrollViewDidEndScrollingAnimation:(UIScrollView *)scrollView {if(scrollView==self.reader){[self recordReadingPosition];[self updatePageAccessibility];[self savePosition];[self controls];}}
+- (void)scrollViewDidEndDecelerating:(UIScrollView *)scrollView {if(scrollView==self.reader)[self finishContinuousMovement];}
+- (void)scrollViewWillBeginDragging:(UIScrollView *)scrollView {if(scrollView==self.reader){self.preservesReflowAnchor=NO;self.continuousManualMotion=YES;[self.playbackControls noteInteraction];[self beginManualReading];}}
+- (void)scrollViewDidEndDragging:(UIScrollView *)scrollView willDecelerate:(BOOL)decelerate {if(scrollView==self.reader&&!decelerate)[self finishContinuousMovement];}
+- (void)scrollViewDidEndScrollingAnimation:(UIScrollView *)scrollView {if(scrollView==self.reader)[self finishContinuousMovement];}
 - (void)startReaderUIValidationIfNeeded {
     if(self.listeningTesting&&!self.listeningTestStarted&&!self.busy&&self.chapter&&self.playback.state==RBPlaybackPaused){
         self.listeningTestStarted=YES;dispatch_async(dispatch_get_main_queue(),^{RBRunListeningValidation(self,self.listeningBackgroundTesting);});
@@ -1564,9 +1822,10 @@ static NSString *RBBookmarkExcerpt(NSString *text, NSUInteger anchor) {
 }
 - (void)viewDidLayoutSubviews {
     [super viewDidLayoutSubviews];
+    if(self.continuousUpdating)return;
     NSUInteger anchor=self.rotating?self.rotationAnchor:self.preservesReflowAnchor?self.reflowAnchor:[self visibleTextAnchor];
     CGFloat w=self.view.bounds.size.width,h=self.view.bounds.size.height;
-    UIEdgeInsets margins=[self readingInsetsForWidth:w];
+    UIEdgeInsets margins=[self readingInsetsForWidth:w];margins.top+=self.continuousLeadingExtent;
     BOOL marginsChanged=!UIEdgeInsetsEqualToEdgeInsets(self.reader.contentInset,margins);
     if(marginsChanged)self.reader.contentInset=margins;
     CGFloat libraryWidth=w>=600?108:44;
@@ -1583,14 +1842,24 @@ static NSString *RBBookmarkExcerpt(NSString *text, NSUInteger anchor) {
     CGFloat transportHeight=self.playbackControls.hidden?0:[RBPlaybackControls heightForWidth:w expanded:self.playbackControls.expanded];
     CGFloat transportTop=h-transportHeight;
     self.playbackControls.frame=CGRectMake(0,transportTop,w,transportHeight);
-    CGFloat pageTop=transportTop-pageFooterHeight,readerTop=self.fullscreen?0:52;
+    // The four-point visual gutter is outside the scroll view, so moving
+    // text never appears under the playback controls.
+    CGFloat dockGap=transportHeight>0?4:0;
+    CGFloat pageTop=transportTop-pageFooterHeight-dockGap,readerTop=self.fullscreen?0:52;
     self.reader.frame=CGRectMake(0,readerTop,w,MAX(80,pageTop-readerTop));
     self.captionsView.frame=self.reader.frame;
     self.footerDivider.frame=CGRectMake(0,pageTop,w,1/[UIScreen mainScreen].scale);
     if(w>=600){
         CGFloat sideY=readerTop+MAX(0,(pageTop-readerTop-44)/2);
-        self.previousPageButton.frame=CGRectMake(4,sideY,44,44);
-        self.nextPageButton.frame=CGRectMake(w-48,sideY,44,44);
+        if([self.typographyOptions[@"continuousReading"] boolValue]&&!self.captionsMode){
+            CGFloat x=[self.typographyOptions[@"scrollControlsLeft"] boolValue]?4:w-48;
+            CGFloat y=MAX(readerTop+52,pageTop-124);
+            self.previousPageButton.frame=CGRectMake(x,y,44,44);
+            self.nextPageButton.frame=CGRectMake(x,y+50,44,44);
+        }else{
+            self.previousPageButton.frame=CGRectMake(4,sideY,44,44);
+            self.nextPageButton.frame=CGRectMake(w-48,sideY,44,44);
+        }
         CGFloat indicatorWidth=MIN(self.captionsMode?148:([self.typographyOptions[@"continuousReading"] boolValue]?200:104),MAX(0,titleWidth));
         CGFloat chapterWidth=MAX(0,titleWidth-indicatorWidth-8);
         self.chapterLabel.frame=CGRectMake(titleLeft,28,chapterWidth,18);
@@ -1635,17 +1904,26 @@ static NSString *RBBookmarkExcerpt(NSString *text, NSUInteger anchor) {
     }
 }
 - (void)rebuildPagesAtOffset:(NSUInteger)anchor {
+    BOOL wasUpdating=self.continuousUpdating;self.continuousUpdating=YES;
+    [self clearContinuousStrips];
     [self clearReaderSelection];self.reader.selectionText=RBAnnotationText(self.chapter);
     [self.reader layoutIfNeeded];[self.reader.attributedTextContentView layoutIfNeeded];
     self.pageViewport=self.reader.bounds.size;
-    CGFloat height=self.pageViewport.height-self.reader.contentInset.top-self.reader.contentInset.bottom;
+    UIEdgeInsets base=[self readingInsetsForWidth:self.view.bounds.size.width];
+    CGFloat height=self.pageViewport.height-base.top-base.bottom;
     self.pageMap=[[RBPageMap alloc] initWithLines:self.reader.attributedTextContentView.layoutFrame.lines usableHeight:height text:[self.chapter[@"text"] string]];
     BOOL continuous=[self.typographyOptions[@"continuousReading"] boolValue];
     self.reader.scrollEnabled=continuous||!self.pageMap||self.pageMap.oversizedLine||self.pageMap.unsafeBoundary;
+    // A previous-section inset is a physical scrolling extension, not
+    // reading padding. A short active section must still align at its own
+    // start even when the previous strip is attached.
+    self.reader.minimumContinuousContentHeight=self.reader.scrollEnabled?MAX(0,self.reader.bounds.size.height-base.top-base.bottom):0;
     self.reader.showsVerticalScrollIndicator=self.reader.scrollEnabled;
-    self.reader.accessibilityHint=continuous?@"Continuous reading. Scroll vertically or swipe left and right to move through the section. The reading position is saved as you move.":self.reader.scrollEnabled?@"This layout uses continuous scrolling because its content cannot be safely divided into pages. Scroll vertically to read.":@"Long press text to select it in place. Drag selection handles to extend. Swipe with three fingers to turn the page.";
+    self.reader.accessibilityHint=continuous?@"Continuous reading. Scroll vertically through sections, or use the up and down buttons near the bottom edge. Your reading position is saved when scrolling settles.":self.reader.scrollEnabled?@"This layout uses continuous scrolling because its content cannot be safely divided into pages. Scroll vertically to read.":@"Long press text to select it in place. Drag selection handles to extend. Swipe with three fingers to turn the page.";
     self.pageMask.hidden=self.pageTopMask.hidden=YES;
+    self.preservesReflowAnchor=YES;self.reflowAnchor=MIN(anchor,[self.chapter[@"text"] length]);
     [self showPage:[self.pageMap pageForTextOffset:anchor] persist:NO];
+    self.continuousUpdating=wasUpdating;[self refreshContinuousWindow];
 }
 - (void)showPage:(NSUInteger)index persist:(BOOL)persist {
     [self clearReaderSelection];
@@ -1656,19 +1934,25 @@ static NSString *RBBookmarkExcerpt(NSString *text, NSUInteger anchor) {
     NSUInteger selectionStart=MIN(self.reader.selectionText.length,[page[@"start"] unsignedIntegerValue]);
     NSUInteger selectionEnd=MIN(self.reader.selectionText.length,[page[@"end"] unsignedIntegerValue]);
     self.reader.selectionScope=self.reader.scrollEnabled?NSMakeRange(0,self.reader.selectionText.length):NSMakeRange(selectionStart,MAX(selectionStart,selectionEnd)-selectionStart);
-    NSUInteger targetAnchor=self.preservesReflowAnchor?self.reflowAnchor:selectionStart;
+    NSUInteger targetAnchor=self.preservesReflowAnchor?MIN(self.reflowAnchor,self.reader.selectionText.length):selectionStart;
     self.pageIndex=index;self.preservesReflowAnchor=NO;
     // Keep a full line-aligned viewport even on a short final page.
     DTAttributedTextContentView *view=self.reader.attributedTextContentView;
-    CGFloat y=view.frame.origin.y+[page[@"top"] doubleValue]-self.reader.contentInset.top;
+    CGFloat topMargin=[self readingInsetsForWidth:self.view.bounds.size.width].top;
+    CGFloat y=view.frame.origin.y+[page[@"top"] doubleValue]-topMargin;
     if(self.reader.scrollEnabled){
         for(DTCoreTextLayoutLine *line in view.layoutFrame.lines)if(NSMaxRange(line.stringRange)>targetAnchor){
-            y=view.frame.origin.y+CGRectGetMinY(line.frame)-self.reader.contentInset.top;break;
+            y=view.frame.origin.y+CGRectGetMinY(line.frame)-topMargin;break;
         }
     }
     CGFloat height=self.reader.bounds.size.height;
     CGSize size=self.reader.contentSize;
-    size.height=MAX(size.height,y+height-self.reader.contentInset.bottom);
+    if(!self.reader.scrollEnabled)size.height=MAX(size.height,y+height-self.reader.contentInset.bottom);
+    else{
+        size.height=MAX([self continuousNaturalEnd],MAX(self.reader.continuationTrailingEnd,self.reader.minimumContinuousContentHeight));
+        CGFloat minimum=-[self readingInsetsForWidth:self.view.bounds.size.width].top;
+        y=MAX(minimum,MIN(MAX(minimum,size.height-height+self.reader.contentInset.bottom),y));
+    }
     self.reader.contentSize=size;
     [self.reader setContentOffset:CGPointMake(-self.reader.contentInset.left,y) animated:NO];
     self.pageLabel.text=[self.typographyOptions[@"continuousReading"] boolValue]?[NSString stringWithFormat:@"Continuous • %ld of %lu",(long)self.chapterIndex+1,(unsigned long)self.publication.chapterPaths.count]:[NSString stringWithFormat:@"Page %lu / %lu",(unsigned long)index+1,(unsigned long)self.pageMap.pages.count];
@@ -1690,14 +1974,35 @@ static NSString *RBBookmarkExcerpt(NSString *text, NSUInteger anchor) {
     if(gesture.direction==UISwipeGestureRecognizerDirectionLeft)[self nextPage];
     else [self previousPage];
 }
+- (void)stepContinuousForward:(BOOL)forward {
+    self.preservesReflowAnchor=NO;[self beginManualReading];[self.playbackControls noteInteraction];
+    if([self commitContinuousBoundaryIfNeeded])return;
+    [self refreshContinuousWindow];
+    CGFloat minimum=-self.reader.contentInset.top,maximum=MAX(minimum,self.reader.contentSize.height-self.reader.bounds.size.height+self.reader.contentInset.bottom);
+    CGFloat offset=self.reader.contentOffset.y,margin=[self readingInsetsForWidth:self.view.bounds.size.width].top;
+    if((forward&&offset<maximum-1)||(!forward&&offset>minimum+1)){
+        CGFloat distance=MAX(80,self.reader.bounds.size.height-MAX(64,[self.typographyOptions[@"fontSize"] doubleValue]*3));
+        CGFloat target=MAX(minimum,MIN(maximum,offset+(forward?distance:-distance)));
+        DTAttributedTextContentView *view=self.reader.attributedTextContentView;
+        CGFloat local=target+margin-view.frame.origin.y;
+        if(local>=0&&local<view.frame.size.height){
+            NSArray *lines=view.layoutFrame.lines;NSUInteger index=RBContinuousLineIndex(lines,local);
+            if(index!=NSNotFound){
+                CGFloat aligned=view.frame.origin.y+CGRectGetMinY([(DTCoreTextLayoutLine *)lines[index] frame])-margin;
+                if((forward&&aligned>offset+1)||(!forward&&aligned<offset-1))target=MAX(minimum,MIN(maximum,aligned));
+            }
+        }
+        self.continuousManualMotion=YES;[self.reader setContentOffset:CGPointMake(-self.reader.contentInset.left,target) animated:YES];
+    }else{
+        NSInteger index=[self.typographyOptions[@"continuousReading"] boolValue]?[self continuousAdjacentIndexForward:forward]:self.chapterIndex+(forward?1:-1);
+        if(index==NSNotFound||index<0||index>=(NSInteger)self.publication.chapterPaths.count)return;
+        if(forward)[self navigateToChapter:index fragment:@""];
+        else [self displayChapter:index anchor:NSUIntegerMax completion:^{[self recordReadingPosition];[self savePosition];}];
+    }
+}
 - (void)previousPage {
     if(self.busy||self.auditRunning||!self.chapter)return;
-    if(self.reader.scrollEnabled){
-        [self beginManualReading];CGFloat minimum=-self.reader.contentInset.top,offset=self.reader.contentOffset.y;
-        if(offset>minimum+1){CGFloat target=MAX(minimum,offset-MAX(80,self.reader.bounds.size.height*.86));[self.reader setContentOffset:CGPointMake(-self.reader.contentInset.left,target) animated:YES];}
-        else if(self.chapterIndex>0)[self displayChapter:self.chapterIndex-1 anchor:NSUIntegerMax completion:^{[self recordReadingPosition];[self savePosition];}];
-        return;
-    }
+    if(self.reader.scrollEnabled){[self stepContinuousForward:NO];return;}
     if(self.pageIndex>0){
         [self beginManualReading];[self showPage:self.pageIndex-1 persist:YES];
     }else if(self.chapterIndex>0){
@@ -1707,12 +2012,7 @@ static NSString *RBBookmarkExcerpt(NSString *text, NSUInteger anchor) {
 }
 - (void)nextPage {
     if(self.busy||self.auditRunning||!self.chapter)return;
-    if(self.reader.scrollEnabled){
-        [self beginManualReading];CGFloat minimum=-self.reader.contentInset.top,maximum=MAX(minimum,self.reader.contentSize.height-self.reader.bounds.size.height+self.reader.contentInset.bottom),offset=self.reader.contentOffset.y;
-        if(offset<maximum-1){CGFloat target=MIN(maximum,offset+MAX(80,self.reader.bounds.size.height*.86));[self.reader setContentOffset:CGPointMake(-self.reader.contentInset.left,target) animated:YES];}
-        else if(self.chapterIndex+1<(NSInteger)self.publication.chapterPaths.count)[self navigateToChapter:self.chapterIndex+1 fragment:@""];
-        return;
-    }
+    if(self.reader.scrollEnabled){[self stepContinuousForward:YES];return;}
     if(self.pageIndex+1<self.pageMap.pages.count){
         [self beginManualReading];[self showPage:self.pageIndex+1 persist:YES];
     }else if(self.chapterIndex+1<(NSInteger)self.publication.chapterPaths.count)[self navigateToChapter:self.chapterIndex+1 fragment:@""];
@@ -1861,6 +2161,7 @@ static NSString *RBBookmarkExcerpt(NSString *text, NSUInteger anchor) {
     }});
 }
 - (void)saveBeforeBackground:(NSNotification *)note {
+    [self commitContinuousBoundaryIfNeeded];self.continuousManualMotion=NO;
     [self expireSleepAtSectionEnd:NO];
     [self recordReadingPosition];[self savePosition];
     if(self.busy)[self beginHandoffTask];
@@ -1882,7 +2183,7 @@ static NSString *RBBookmarkExcerpt(NSString *text, NSUInteger anchor) {
         self.pendingFollowChapterPath=self.listeningChapterPath;
     if(self.pendingFollowChapterPath||self.pendingStoppedReadingChapterPath)[self applyPendingAutomaticChapterDisplay];
     else if(self.currentID&&self.chapter)[self highlight:self.currentID scroll:self.positionCoordinator.followsPlayback&&self.playback.state==RBPlaybackPlaying];
-    [self publishMedia];[self applyBookBrightness];[self observeLibraryIfReady];
+    [self publishMedia];[self applyBookBrightness];[self observeLibraryIfReady];[self refreshContinuousWindow];
     [self startAudiobookValidationIfNeeded];
 }
 
@@ -1923,9 +2224,9 @@ static NSString *RBBookmarkExcerpt(NSString *text, NSUInteger anchor) {
         self.pageLabel.accessibilityValue=[NSString stringWithFormat:@"Section %ld of %lu",(long)self.chapterIndex+1,(unsigned long)self.publication.chapterPaths.count];
     }else{
         self.previousPageButton.enabled=available&&(self.chapterIndex>0||self.pageIndex>0);
-        self.previousPageButton.accessibilityLabel=self.pageIndex>0?@"Previous page":@"Previous section";
+        self.previousPageButton.accessibilityLabel=self.pageIndex>0?@"Previous page":@"Previous section";self.previousPageButton.accessibilityHint=nil;
         self.nextPageButton.enabled=available&&(self.chapterIndex+1<(NSInteger)self.publication.chapterPaths.count||self.pageIndex+1<self.pageMap.pages.count);
-        self.nextPageButton.accessibilityLabel=self.pageIndex+1<self.pageMap.pages.count?@"Next page":@"Next section";
+        self.nextPageButton.accessibilityLabel=self.pageIndex+1<self.pageMap.pages.count?@"Next page":@"Next section";self.nextPageButton.accessibilityHint=nil;
         self.pageLabel.accessibilityLabel=@"Page";self.pageLabel.accessibilityValue=self.pageLabel.text;
     }
     self.nextButton.enabled=available&&self.chapterIndex+1<(NSInteger)self.publication.chapterPaths.count;
@@ -2016,13 +2317,15 @@ static NSString *RBBookmarkExcerpt(NSString *text, NSUInteger anchor) {
 - (void)displayChapter:(NSInteger)index anchor:(NSUInteger)anchor intent:(RBChapterDisplayIntent)intent expectedExcerpt:(NSString *)excerpt findHit:(NSDictionary *)hit completion:(void(^)(void))completion {
     if(index<0||index>=(NSInteger)self.publication.chapterPaths.count)return;
     if(!hit)[self savePosition];
+    NSDictionary *scrollPrepared=self.continuousPrepared[self.publication.chapterPaths[index]];
+    [self discardContinuousWindow];
     NSUInteger request=++self.chapterRequestGeneration;self.typographyRendering=NO;
     self.displayLoading=YES;self.busy=YES;[self controls];
     self.status.text=@"Preparing native text…";
     NSString *path=self.publication.chapterPaths[index];
     NSDictionary *renderOptions=[self effectiveRenderOptions];double start=[NSProcessInfo processInfo].systemUptime;
-    NSDictionary *prepared=([self.preparedChapterPath isEqual:path]?self.preparedChapter:nil);
-    if(prepared){self.preparedChapter=nil;self.preparedChapterPath=nil;}
+    NSDictionary *prepared=scrollPrepared?:([self.preparedChapterPath isEqual:path]?self.preparedChapter:nil);
+    if(prepared&&[self.preparedChapterPath isEqual:path]){self.preparedChapter=nil;self.preparedChapterPath=nil;}
     RBTextAudit *publication=self.publication;
     void (^apply)(NSDictionary *,NSError *)=^(NSDictionary *r,NSError *error){
         if(self.publication!=publication||request!=self.chapterRequestGeneration)return;
@@ -2064,7 +2367,7 @@ static NSString *RBBookmarkExcerpt(NSString *text, NSUInteger anchor) {
             [self highlight:self.listeningCues[self.playback.cueIndex][@"fragment"] scroll:[self shouldFollowListeningPosition]];
         if(![self isTestLaunch]&&publication.bookPath)[[NSUserDefaults standardUserDefaults] setObject:publication.bookPath forKey:@"RBLastPublicationPath"];
         if(completion)completion();
-        [self controls];[self savePosition];
+        [self controls];[self savePosition];[self refreshContinuousWindow];
         if(intent==RBChapterDisplayFollow)[self recordLifecycleForegroundFollowIfNeeded];
         [self applyPendingAutomaticChapterDisplay];
     };
@@ -2280,7 +2583,7 @@ static NSString *RBBookmarkExcerpt(NSString *text, NSUInteger anchor) {
             [self showPage:[self.pageMap pageForTextOffset:range.location] persist:NO];
         }else{
             CGRect target=[view convertRect:CGRectInset(unionRect,-4,-38) toView:self.reader];
-            [self.reader scrollRectToVisible:target animated:NO];
+            [self scrollReaderRectToVisible:target];
         }
     }
 }
@@ -2936,6 +3239,7 @@ static NSString *RBBookmarkExcerpt(NSString *text, NSUInteger anchor) {
     // A routine touch must not unexpectedly seek or start narration.
     // Explicit Listen from here remains in the text selection menu and VoiceOver actions.
     if(self.reader.selectedRange.length)[self clearReaderSelection];
+    [self.playbackControls noteInteraction];
 }
 - (BOOL)gestureRecognizer:(UIGestureRecognizer *)gesture shouldReceiveTouch:(UITouch *)touch {
     for(UIView *view=touch.view;view&&view!=self.reader;view=view.superview)if([view isKindOfClass:[UIControl class]])return NO;

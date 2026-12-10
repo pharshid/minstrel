@@ -55,6 +55,11 @@ UIImage *RBReaderIcon(NSString *name,CGFloat side) {
         [path moveToPoint:CGPointMake(6,3)];[path addLineToPoint:CGPointMake(18,3)];[path addLineToPoint:CGPointMake(18,21)];[path addLineToPoint:CGPointMake(12,17)];[path addLineToPoint:CGPointMake(6,21)];[path closePath];
     }else if([name isEqual:@"search"]){
         [path appendPath:[UIBezierPath bezierPathWithOvalInRect:CGRectMake(3,3,13,13)]];RBIconLine(path,14.4,14.4,21,21);
+    }else if([name isEqual:@"scroll-up"]||[name isEqual:@"scroll-down"]){
+        BOOL up=[name isEqual:@"scroll-up"];
+        RBIconLine(path,6,up?15:9,12,up?9:15);RBIconLine(path,12,up?9:15,18,up?15:9);
+    }else if([name isEqual:@"check"]){
+        RBIconLine(path,5,12,10,17);RBIconLine(path,10,17,19,7);
     }else if([name isEqual:@"close"]){RBIconLine(path,6,6,18,18);RBIconLine(path,18,6,6,18);
     }else if([name isEqual:@"follow"]){
         [path appendPath:[UIBezierPath bezierPathWithOvalInRect:CGRectMake(6,6,12,12)]];
@@ -102,12 +107,22 @@ void RBStyleToggleButton(UIButton *button,BOOL selected,NSDictionary *options) {
     CGFloat scale=MAX(1,[UIScreen mainScreen].scale);
     UIColor *accent=RBReaderAccent(options),*rule=RBReaderSeparator(options);
     button.selected=selected;button.tintColor=selected?accent:RBReaderSecondary(options);
-    button.backgroundColor=selected?[accent colorWithAlphaComponent:0.14]:RBReadingBackground(options);
+    // System-type buttons on iOS 8 can synthesize a saturated selected
+    // background. Supply explicit transparent state backgrounds as well as
+    // using custom buttons in the reader, so the theme owns every pixel.
+    static UIImage *clearState;static dispatch_once_t once;
+    dispatch_once(&once,^{UIGraphicsBeginImageContextWithOptions(CGSizeMake(1,1),NO,1);clearState=[UIGraphicsGetImageFromCurrentImageContext() imageWithRenderingMode:UIImageRenderingModeAlwaysOriginal];UIGraphicsEndImageContext();});
+    for(NSNumber *state in @[@(UIControlStateNormal),@(UIControlStateSelected),@(UIControlStateHighlighted),@(UIControlStateSelected|UIControlStateHighlighted),@(UIControlStateDisabled),@(UIControlStateSelected|UIControlStateDisabled)])
+        if([button backgroundImageForState:state.unsignedIntegerValue]!=clearState)[button setBackgroundImage:clearState forState:state.unsignedIntegerValue];
+    button.adjustsImageWhenHighlighted=NO;button.adjustsImageWhenDisabled=NO;button.showsTouchWhenHighlighted=NO;
+    button.backgroundColor=selected?[accent colorWithAlphaComponent:0.12]:RBReadingBackground(options);
     button.layer.cornerRadius=10;button.layer.masksToBounds=YES;
     button.layer.borderWidth=(selected?1.5:1.0)/scale;
     button.layer.borderColor=(selected?accent:rule).CGColor;
     [button setTitleColor:selected?accent:RBReadingForeground(options) forState:UIControlStateNormal];
     [button setTitleColor:accent forState:UIControlStateSelected];
+    [button setTitleColor:RBReaderSecondary(options) forState:UIControlStateDisabled];
+    [button setTitleColor:RBReaderSecondary(options) forState:UIControlStateDisabled|UIControlStateSelected];
     button.accessibilityTraits=UIAccessibilityTraitButton|(selected?UIAccessibilityTraitSelected:0);
 }
 void RBStyleToggleSwitch(UISwitch *toggle,NSDictionary *options) {

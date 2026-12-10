@@ -25,7 +25,8 @@ NSDictionary *RBValidatedReadingOptions(NSDictionary *options) {
       @"rotationLocked":@(RBOptionNumber(options,@"rotationLocked",0,0,1)>=.5),
       @"fullscreen":@(RBOptionNumber(options,@"fullscreen",0,0,1)>=.5),
       @"captions":@(RBOptionNumber(options,@"captions",0,0,1)>=.5),
-      @"continuousReading":@(RBOptionNumber(options,@"continuousReading",0,0,1)>=.5)};
+      @"continuousReading":@(RBOptionNumber(options,@"continuousReading",0,0,1)>=.5),
+      @"scrollControlsLeft":@(RBOptionNumber(options,@"scrollControlsLeft",0,0,1)>=.5)};
 }
 UIColor *RBReadingBackground(NSDictionary *options) {
     NSString *theme=options[@"theme"];
@@ -44,6 +45,10 @@ UIColor *RBReadingForeground(NSDictionary *options) {
 @property(nonatomic) CGRect menuRect;
 @end
 @implementation RBAccessibleTextView
+- (void)setContentSize:(CGSize)size {
+    size.height=MAX(size.height,MAX(self.continuationTrailingEnd,self.minimumContinuousContentHeight));
+    [super setContentSize:size];
+}
 - (BOOL)canBecomeFirstResponder {return self.selectedRange.length>0;}
 - (void)setAttributedString:(NSAttributedString *)string {
     [self clearSelection];self.selectionText=nil;self.selectionScope=NSMakeRange(0,string.length);
@@ -258,8 +263,10 @@ UIColor *RBReadingForeground(NSDictionary *options) {
 - (id)accessibilityElementAtIndex:(NSInteger)index {return index>=0&&index<(NSInteger)self.readingAccessibilityElements.count?self.readingAccessibilityElements[index]:nil;}
 - (NSInteger)indexOfAccessibilityElement:(id)element {return [self.readingAccessibilityElements indexOfObjectIdenticalTo:element];}
 - (BOOL)accessibilityScroll:(UIAccessibilityScrollDirection)direction {
-    if(direction==UIAccessibilityScrollDirectionLeft||direction==UIAccessibilityScrollDirectionRight){
-        BOOL ok=self.pageTurn?self.pageTurn(direction==UIAccessibilityScrollDirectionLeft):NO;
+    if(direction==UIAccessibilityScrollDirectionLeft||direction==UIAccessibilityScrollDirectionRight||
+       (self.scrollEnabled&&(direction==UIAccessibilityScrollDirectionUp||direction==UIAccessibilityScrollDirectionDown))){
+        BOOL forward=direction==UIAccessibilityScrollDirectionLeft||direction==UIAccessibilityScrollDirectionDown;
+        BOOL ok=self.pageTurn?self.pageTurn(forward):NO;
         if(ok)UIAccessibilityPostNotification(UIAccessibilityPageScrolledNotification,self.accessibilityValue);
         return ok;
     }
@@ -333,7 +340,7 @@ NSUInteger RBNarrationCueAtTextIndex(NSUInteger index,NSArray *cues,NSDictionary
 }
 - (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section {
     if(section==0)return @"Appearance is saved for this book.";
-    if(section==2)return @"Book brightness is used only while this reader is active. Orientation lock holds the current orientation. Full screen hides the library and audio toolbars. Continuous reading scrolls through the section instead of turning fixed pages.";
+    if(section==2)return @"Book brightness is used only while this reader is active. Orientation lock holds the current orientation. Full screen hides the library and audio toolbars. Continuous reading scrolls through adjacent sections instead of turning fixed pages. Move both scroll buttons to either side in More.";
     if(section==3)return @"Reset restores the original reading defaults. Done saves; Cancel leaves the book unchanged.";
     return @"Your place stays saved when the text reflows.";
 }

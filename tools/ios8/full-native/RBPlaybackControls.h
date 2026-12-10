@@ -14,6 +14,9 @@
 @property(nonatomic,copy) void (^resumeListening)(void);
 @property(nonatomic,copy) void (^followChanged)(BOOL following);
 @property(nonatomic,copy) void (^expansionChanged)(BOOL expanded);
+@property(nonatomic,copy) BOOL (^canAutoCollapse)(void);
+- (void)noteInteraction;
+- (void)collapseIfIdle;
 @property(nonatomic) BOOL expanded;
 @property(nonatomic,readonly) UIButton *playButton;
 @property(nonatomic,readonly) UIButton *backButton;
