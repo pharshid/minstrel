@@ -12,6 +12,8 @@ UIColor *RBReaderSecondary(NSDictionary *options);
 UIColor *RBReaderSeparator(NSDictionary *options);
 // Hosts still own layout: every interactive frame must be at least 44 points.
 void RBStyleActionButton(UIButton *button, NSString *iconName, NSString *visibleTitle, NSString *accessibilityLabel);
+void RBStyleToggleButton(UIButton *button, BOOL selected, NSDictionary *options);
+void RBStyleToggleSwitch(UISwitch *toggle, NSDictionary *options);
 void RBStyleNavigationController(UINavigationController *navigation);
 void RBStyleTableView(UITableView *table);
 void RBStyleCell(UITableViewCell *cell);

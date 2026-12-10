@@ -1,6 +1,6 @@
 # Native playback controls
 
-The compact/expanded dock introduced in 0.28 is retained in the installed 0.31 reader. The 0.30 refinement adds consistent outlines, padding and corner radii without increasing dock height. Earlier milestone records retain the labels and interaction behavior of their tested builds.
+The compact/expanded dock introduced in 0.28 is retained in the installed 0.32 reader. The 0.30 refinement adds consistent outlines, padding and corner radii without increasing dock height. Earlier milestone records retain the labels and interaction behavior of their tested builds.
 
 ## 0.28 compact dock
 

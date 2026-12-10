@@ -27,10 +27,15 @@
 #import <math.h>
 #import <dispatch/dispatch.h>
 
+@interface RBReadingSettingsController (RBReaderValidationDisplayActions)
+- (void)displayChanged:(UISwitch *)toggle;
+@end
+
 @interface UIViewController (RBReaderValidationEntryPoints)
 - (NSUInteger)visibleTextAnchor;
 - (void)rebuildPagesAtOffset:(NSUInteger)offset;
 - (void)showPage:(NSUInteger)index persist:(BOOL)persist;
+- (void)scrollViewDidScroll:(UIScrollView *)scrollView;
 - (void)applyTypographyOptions:(NSDictionary *)options;
 - (void)showTypography;
 - (void)showContents;
@@ -230,7 +235,7 @@ static BOOL RBSelectStorytellerContentsEntry(UIViewController *reader) {
     for(NSValue *size in @[[NSValue valueWithCGSize:CGSizeMake(320,568)],[NSValue valueWithCGSize:CGSizeMake(768,1024)],[NSValue valueWithCGSize:CGSizeMake(1024,768)]]){
         CGSize viewport=size.CGSizeValue;r.view.frame=CGRectMake(0,0,viewport.width,viewport.height);[r viewDidLayoutSubviews];
         NSMutableArray *frames=[NSMutableArray array];
-        for(NSString *key in @[@"libraryButton",@"contentsButton",@"typographyButton",@"moreButton",@"captionsButton"]){
+        for(NSString *key in @[@"libraryButton",@"contentsButton",@"typographyButton",@"moreButton",@"captionsButton",@"fullscreenButton"]){
             UIButton *button=[r valueForKey:key];if(button.hidden)continue;
             CGRect frame=button.frame;ok=ok&&frame.size.width>=44&&frame.size.height>=44&&CGRectContainsRect(r.view.bounds,frame)&&button.accessibilityLabel.length>0;
             for(NSValue *prior in frames)ok=ok&&!CGRectIntersectsRect(prior.CGRectValue,frame);
@@ -261,6 +266,65 @@ static BOOL RBSelectStorytellerContentsEntry(UIViewController *reader) {
     r.view.frame=original;[r viewDidLayoutSubviews];
     self.report[[[r valueForKey:@"publication"] timedChapterCount]?@"timedReaderLayout":@"textReaderLayout"]=details;
     return [self check:ok name:([[r valueForKey:@"publication"] timedChapterCount]?@"timedReaderCompactChromeAnd44PointTargets":@"textReaderCompactChromeAnd44PointTargets")];
+}
+- (BOOL)verifyReadingModes {
+    UIViewController *r=self.reader;RBAccessibleTextView *reader=[r valueForKey:@"reader"];
+    UIButton *fullscreen=[r valueForKey:@"fullscreenButton"];
+    NSDictionary *original=[[r valueForKey:@"typographyOptions"] copy];
+    RBReadingPositionCoordinator *positions=[r valueForKey:@"positionCoordinator"];
+    NSDictionary *snapshot=[positions.snapshot copy];
+    NSUInteger anchor=[r visibleTextAnchor];
+    UIColor *fullscreenOffBackground=fullscreen.backgroundColor;CGFloat fullscreenOffBorder=fullscreen.layer.borderWidth;
+    NSMutableDictionary *full=[original mutableCopy];full[@"fullscreen"]=@YES;
+    [r applyTypographyOptions:full];[r.view layoutIfNeeded];
+    BOOL fullAccessible=!fullscreen.hidden&&!fullscreen.accessibilityElementsHidden&&fullscreen.isAccessibilityElement&&
+        fullscreen.accessibilityLabel.length>0&&[fullscreen.accessibilityLabel isEqual:@"Exit full screen"]&&
+        [fullscreen.accessibilityValue isEqual:@"On"]&&fullscreen.selected&&![fullscreen.backgroundColor isEqual:fullscreenOffBackground]&&fullscreen.layer.borderWidth>fullscreenOffBorder&&fullscreen.frame.size.width>=44&&fullscreen.frame.size.height>=44&&
+        CGRectContainsRect(r.view.bounds,fullscreen.frame);
+    if(![self check:fullAccessible name:@"fullscreenExitRemainsVisibleAndVoiceOverAccessible"])return NO;
+    [r applyTypographyOptions:original];[r.view layoutIfNeeded];
+    BOOL enterAccessible=!fullscreen.hidden&&!fullscreen.accessibilityElementsHidden&&
+        [fullscreen.accessibilityLabel isEqual:@"Enter full screen"]&&[fullscreen.accessibilityValue isEqual:@"Off"]&&
+        fullscreen.frame.size.width>=44&&fullscreen.frame.size.height>=44;
+    if(![self check:enterAccessible&&!fullscreen.selected name:@"fullscreenEntryHasPersistentAccessibleToolbarButton"])return NO;
+    RBReadingSettingsController *settings=[[RBReadingSettingsController alloc] initWithOptions:original changed:nil];(void)settings.view;
+    UITableView *settingsTable=settings.tableView;
+    UISwitch *fullSwitch=(UISwitch *)[settings tableView:settingsTable cellForRowAtIndexPath:[NSIndexPath indexPathForRow:3 inSection:2]].accessoryView;
+    UISwitch *continuousSwitch=(UISwitch *)[settings tableView:settingsTable cellForRowAtIndexPath:[NSIndexPath indexPathForRow:4 inSection:2]].accessoryView;
+    BOOL switchStyles=[fullSwitch.accessibilityLabel isEqual:@"Full screen"]&&[continuousSwitch.accessibilityLabel isEqual:@"Continuous reading"]&&
+        [fullSwitch.onTintColor isEqual:settings.view.tintColor]&&[continuousSwitch.onTintColor isEqual:settings.view.tintColor]&&
+        fullSwitch.tintColor!=nil&&continuousSwitch.tintColor!=nil&&fullSwitch.thumbTintColor!=nil&&continuousSwitch.thumbTintColor!=nil;
+    continuousSwitch.on=YES;[settings displayChanged:continuousSwitch];
+    BOOL continuousSetting=[[[settings valueForKey:@"options"] objectForKey:@"continuousReading"] boolValue];
+    continuousSwitch.on=NO;[settings displayChanged:continuousSwitch];
+    fullSwitch.on=YES;[settings displayChanged:fullSwitch];
+    BOOL fullscreenSetting=[[[settings valueForKey:@"options"] objectForKey:@"fullscreen"] boolValue];
+    fullSwitch.on=NO;[settings displayChanged:fullSwitch];
+    BOOL settingActions=continuousSetting&&fullscreenSetting&&![[[settings valueForKey:@"options"] objectForKey:@"continuousReading"] boolValue]&&![[[settings valueForKey:@"options"] objectForKey:@"fullscreen"] boolValue];
+    if(![self check:switchStyles name:@"displaySwitchesUseConsistentAccessibleToggleStyling"])return NO;
+    if(![self check:settingActions name:@"displaySwitchesCommitContinuousAndFullscreenOptions"])return NO;
+    NSMutableDictionary *continuous=[original mutableCopy];continuous[@"continuousReading"]=@YES;
+    [r applyTypographyOptions:continuous];[r.view layoutIfNeeded];
+    BOOL continuousReady=reader.scrollEnabled&&reader.showsVerticalScrollIndicator&&
+        NSEqualRanges(reader.selectionScope,NSMakeRange(0,reader.selectionText.length))&&
+        [[r valueForKey:@"pageMask"] isHidden]&&[[r valueForKey:@"pageTopMask"] isHidden]&&
+        [[r valueForKey:@"pageLabel"] accessibilityLabel]&&
+        [[[r valueForKey:@"pageLabel"] accessibilityLabel] isEqual:@"Continuous reading position"];
+    if(![self check:continuousReady name:@"continuousReadingEnablesWholeSectionScrolling"])return NO;
+    CGFloat before=reader.contentOffset.y;
+    CGFloat maximum=MAX(-reader.contentInset.top,reader.contentSize.height-reader.bounds.size.height+reader.contentInset.bottom);
+    CGFloat target=MIN(maximum,before+MAX(80,reader.bounds.size.height*.45));
+    [reader setContentOffset:CGPointMake(-reader.contentInset.left,target) animated:NO];
+    [r scrollViewDidScroll:reader];
+    NSUInteger after=[r visibleTextAnchor];
+    BOOL moved=target>before+1&&after>anchor;
+    if(![self check:moved name:@"continuousReadingScrollAdvancesSavedTextAnchor"])return NO;
+    [r setValue:@YES forKey:@"preservesReflowAnchor"];[r setValue:@(anchor) forKey:@"reflowAnchor"];
+    [r applyTypographyOptions:original];[r.view layoutIfNeeded];
+    BOOL restored=!reader.scrollEnabled&& !reader.showsVerticalScrollIndicator&&
+        !fullscreen.hidden&&[fullscreen.accessibilityLabel isEqual:@"Enter full screen"]&&
+        [positions.snapshot isEqual:snapshot]&&fabs((double)[r visibleTextAnchor]-(double)anchor)<1;
+    return [self check:restored name:@"continuousReadingToggleRestoresPagedModeAndBothPositions"];
 }
 - (BOOL)verifyPageEdges:(NSString *)name {
     UIViewController *r=self.reader;RBAccessibleTextView *reader=[r valueForKey:@"reader"];
@@ -418,6 +482,7 @@ static BOOL RBSelectStorytellerContentsEntry(UIViewController *reader) {
     case 0:{
         if([NSProcessInfo processInfo].systemUptime-self.began<0.8)return;
         if(![self verifyReaderChrome])return;
+        if(![self verifyReadingModes])return;
         if(![self verifyPageEdges:@"defaultPagesKeepWholeGlyphsAndBlankMargins"])return;
         NSArray *previewArgs=[NSProcessInfo processInfo].arguments;
         RBPageMap *previewMap=[r valueForKey:@"pageMap"];

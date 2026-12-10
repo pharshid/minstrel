@@ -92,6 +92,18 @@ NSDictionary *RBValidatePlaybackControls(void) {
         }
     }
     checks[@"disabledFollowKeepsVisibleTitle"]=@(followTitleVisible);
+    [view applyReadingOptions:@{@"theme":@"day"}];
+    [view updateState:RBPlaybackPlaying time:60 duration:240 rate:1.5 following:NO readingAvailable:YES listeningAvailable:YES];
+    UIColor *followOffBackground=view.followButton.backgroundColor;UIColor *followOffBorder=[UIColor colorWithCGColor:view.followButton.layer.borderColor];
+    BOOL followOff=!view.followButton.selected&&!(view.followButton.accessibilityTraits&UIAccessibilityTraitSelected);
+    [view updateState:RBPlaybackPlaying time:60 duration:240 rate:1.5 following:YES readingAvailable:YES listeningAvailable:YES];
+    BOOL followOn=view.followButton.selected&&(view.followButton.accessibilityTraits&UIAccessibilityTraitSelected)&&
+        ![view.followButton.backgroundColor isEqual:followOffBackground]&&![[UIColor colorWithCGColor:view.followButton.layer.borderColor] isEqual:followOffBorder];
+    checks[@"followToggleHasDistinctOnOffStylesAndSelectedTrait"]=@(followOff&&followOn);
+    view.expanded=NO;UIColor *moreOffBackground=view.moreButton.backgroundColor;CGFloat moreOffBorder=view.moreButton.layer.borderWidth;
+    view.expanded=YES;
+    checks[@"moreToggleHasDistinctExpandedAndCollapsedStyles"]=@(view.moreButton.selected&&
+        ![view.moreButton.backgroundColor isEqual:moreOffBackground]&&view.moreButton.layer.borderWidth>moreOffBorder);
     [view applyReadingOptions:@{}];update(RBPlaybackPlaying,60);
     __block NSUInteger playCount=0,rateCount=0,sleepCount=0,readCount=0,listenCount=0,followCount=0,expansionCount=0;
     __block BOOL followValue=NO,expansionValue=NO;

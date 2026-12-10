@@ -208,14 +208,10 @@ static NSString *RBSpokenPlaybackTime(double seconds) {
         button.layer.cornerRadius=10;button.layer.borderWidth=1/[UIScreen mainScreen].scale;button.layer.borderColor=rule.CGColor;
         button.backgroundColor=[accent colorWithAlphaComponent:.045];
     }
-    [self.followButton setTitleColor:RBReaderAccent(options) forState:UIControlStateNormal];
     [self.followButton setTitleColor:[RBReaderAccent(options) colorWithAlphaComponent:0.65] forState:UIControlStateHighlighted];
     [self.followButton setTitleColor:RBReaderSecondary(options) forState:UIControlStateDisabled];
-    self.followButton.backgroundColor=self.following?[RBReaderAccent(options) colorWithAlphaComponent:0.12]:[UIColor clearColor];
-    self.moreButton.tintColor=RBReaderAccent(options);
-    self.moreButton.backgroundColor=self.expanded?[RBReaderAccent(options) colorWithAlphaComponent:0.12]:[UIColor clearColor];
-    self.moreButton.layer.borderWidth=0.5/[UIScreen mainScreen].scale;
-    self.moreButton.layer.borderColor=RBReaderSeparator(options).CGColor;
+    RBStyleToggleButton(self.followButton,self.following,options);
+    RBStyleToggleButton(self.moreButton,self.expanded,options);
     self.sleepIndicator.backgroundColor=RBReaderAccent(options);self.sleepIndicator.layer.borderColor=RBReadingBackground(options).CGColor;
 }
 - (void)updateState:(RBPlaybackState)state time:(double)time duration:(double)duration rate:(double)rate following:(BOOL)following readingAvailable:(BOOL)readingAvailable listeningAvailable:(BOOL)listeningAvailable {
@@ -238,7 +234,7 @@ static NSString *RBSpokenPlaybackTime(double seconds) {
     [self updateFollowTitle];
     self.followButton.accessibilityValue=following?@"On":@"Off";
     self.followButton.accessibilityTraits=UIAccessibilityTraitButton|(following?UIAccessibilityTraitSelected:0);
-    self.followButton.backgroundColor=following?[RBReaderAccent(self.readingOptions) colorWithAlphaComponent:0.12]:[UIColor clearColor];
+    RBStyleToggleButton(self.followButton,following,self.readingOptions);
     BOOL canSeek=listeningAvailable&&usableTimeline;
     if(!canSeek&&self.scrubbing)self.scrubbing=NO;
     self.seekSlider.enabled=canSeek;
@@ -260,7 +256,7 @@ static NSString *RBSpokenPlaybackTime(double seconds) {
     self.moreButton.accessibilityLabel=expanded?@"Hide more playback controls":@"Show more playback controls";
     [self updateMoreAccessibility];
     self.moreButton.accessibilityHint=expanded?@"Hides the secondary controls to restore reading space.":@"Reveals sleep timer, reading position, listening position and page-follow controls.";
-    self.moreButton.backgroundColor=expanded?[RBReaderAccent(self.readingOptions) colorWithAlphaComponent:0.12]:[UIColor clearColor];
+    RBStyleToggleButton(self.moreButton,expanded,self.readingOptions);
     [self setNeedsLayout];
     if(self.expansionChanged)self.expansionChanged(expanded);
 }

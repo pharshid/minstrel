@@ -1,4 +1,5 @@
 #import "RBReaderStyle.h"
+#import "RBReadingUI.h"
 #import <dispatch/dispatch.h>
 #import <math.h>
 
@@ -95,6 +96,25 @@ void RBStyleActionButton(UIButton *button,NSString *iconName,NSString *visibleTi
     button.imageEdgeInsets=UIEdgeInsetsMake(0,paired?-2:0,0,paired?2:0);
     button.titleEdgeInsets=UIEdgeInsetsMake(0,paired?3:0,0,paired?-3:0);
     button.isAccessibilityElement=YES;button.accessibilityLabel=accessibilityLabel?:visibleTitle;button.accessibilityTraits=UIAccessibilityTraitButton;button.exclusiveTouch=YES;
+}
+void RBStyleToggleButton(UIButton *button,BOOL selected,NSDictionary *options) {
+    if(!button)return;
+    CGFloat scale=MAX(1,[UIScreen mainScreen].scale);
+    UIColor *accent=RBReaderAccent(options),*rule=RBReaderSeparator(options);
+    button.selected=selected;button.tintColor=selected?accent:RBReaderSecondary(options);
+    button.backgroundColor=selected?[accent colorWithAlphaComponent:0.14]:RBReadingBackground(options);
+    button.layer.cornerRadius=10;button.layer.masksToBounds=YES;
+    button.layer.borderWidth=(selected?1.5:1.0)/scale;
+    button.layer.borderColor=(selected?accent:rule).CGColor;
+    [button setTitleColor:selected?accent:RBReadingForeground(options) forState:UIControlStateNormal];
+    [button setTitleColor:accent forState:UIControlStateSelected];
+    button.accessibilityTraits=UIAccessibilityTraitButton|(selected?UIAccessibilityTraitSelected:0);
+}
+void RBStyleToggleSwitch(UISwitch *toggle,NSDictionary *options) {
+    if(!toggle)return;
+    toggle.onTintColor=RBReaderAccent(options);
+    toggle.tintColor=RBReaderSeparator(options);
+    toggle.thumbTintColor=[UIColor whiteColor];
 }
 void RBStyleNavigationController(UINavigationController *navigation) {
     navigation.navigationBar.tintColor=RBReaderAccent(nil);navigation.navigationBar.barTintColor=[UIColor colorWithWhite:0.98 alpha:1];navigation.navigationBar.translucent=NO;

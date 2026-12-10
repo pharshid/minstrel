@@ -24,7 +24,8 @@ NSDictionary *RBValidatedReadingOptions(NSDictionary *options) {
       @"brightnessMode":brightnessMode,@"brightness":@(RBOptionNumber(options,@"brightness",.5,.1,1)),
       @"rotationLocked":@(RBOptionNumber(options,@"rotationLocked",0,0,1)>=.5),
       @"fullscreen":@(RBOptionNumber(options,@"fullscreen",0,0,1)>=.5),
-      @"captions":@(RBOptionNumber(options,@"captions",0,0,1)>=.5)};
+      @"captions":@(RBOptionNumber(options,@"captions",0,0,1)>=.5),
+      @"continuousReading":@(RBOptionNumber(options,@"continuousReading",0,0,1)>=.5)};
 }
 UIColor *RBReadingBackground(NSDictionary *options) {
     NSString *theme=options[@"theme"];
@@ -325,14 +326,14 @@ NSUInteger RBNarrationCueAtTextIndex(NSUInteger index,NSArray *cues,NSDictionary
 }
 - (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView {return 4;}
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
-    return section==0?4:section==1?2:section==2?4:2;
+    return section==0?4:section==1?2:section==2?5:2;
 }
 - (NSString *)tableView:(UITableView *)tableView titleForHeaderInSection:(NSInteger)section {
     return @[@"Typography",@"Margins",@"Display",@"Preview"][section];
 }
 - (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section {
     if(section==0)return @"Appearance is saved for this book.";
-    if(section==2)return @"Book brightness is used only while this reader is active. Orientation lock holds the current orientation. Full screen hides the library and audio toolbars.";
+    if(section==2)return @"Book brightness is used only while this reader is active. Orientation lock holds the current orientation. Full screen hides the library and audio toolbars. Continuous reading scrolls through the section instead of turning fixed pages.";
     if(section==3)return @"Reset restores the original reading defaults. Done saves; Cancel leaves the book unchanged.";
     return @"Your place stays saved when the text reflows.";
 }
@@ -379,11 +380,11 @@ NSUInteger RBNarrationCueAtTextIndex(NSUInteger index,NSArray *cues,NSDictionary
             [slider addTarget:self action:@selector(brightnessChanged:) forControlEvents:UIControlEventValueChanged];cell.accessoryView=slider;
             return cell;
         }
-        NSArray *names=@[@"Book brightness",@"Brightness",@"Lock current orientation",@"Full screen"];
+        NSArray *names=@[@"Book brightness",@"Brightness",@"Lock current orientation",@"Full screen",@"Continuous reading"];
         cell.textLabel.text=names[row];
         UISwitch *toggle=[UISwitch new];toggle.tag=row;
-        toggle.on=row==0?[self.options[@"brightnessMode"] isEqual:@"manual"]:[self.options[row==2?@"rotationLocked":@"fullscreen"] boolValue];
-        toggle.accessibilityLabel=names[row];[toggle addTarget:self action:@selector(displayChanged:) forControlEvents:UIControlEventValueChanged];cell.accessoryView=toggle;cell.selectionStyle=UITableViewCellSelectionStyleDefault;
+        toggle.on=row==0?[self.options[@"brightnessMode"] isEqual:@"manual"]:row==2?[self.options[@"rotationLocked"] boolValue]:row==3?[self.options[@"fullscreen"] boolValue]:[self.options[@"continuousReading"] boolValue];
+        toggle.accessibilityLabel=names[row];RBStyleToggleSwitch(toggle,self.options);[toggle addTarget:self action:@selector(displayChanged:) forControlEvents:UIControlEventValueChanged];cell.accessoryView=toggle;cell.selectionStyle=UITableViewCellSelectionStyleDefault;
         return cell;
     }
     NSInteger tag=section==1?10+row:row;
@@ -424,7 +425,9 @@ NSUInteger RBNarrationCueAtTextIndex(NSUInteger index,NSArray *cues,NSDictionary
     if(toggle.tag==0){
         if(toggle.on&&![self.options[@"brightnessMode"] isEqual:@"manual"])self.options[@"brightness"]=@([UIScreen mainScreen].brightness);
         self.options[@"brightnessMode"]=toggle.on?@"manual":@"system";
-    }else self.options[toggle.tag==2?@"rotationLocked":@"fullscreen"]=@(toggle.on);
+    }else if(toggle.tag==2)self.options[@"rotationLocked"]=@(toggle.on);
+    else if(toggle.tag==3)self.options[@"fullscreen"]=@(toggle.on);
+    else self.options[@"continuousReading"]=@(toggle.on);
     [self.tableView reloadData];
 }
 - (void)brightnessChanged:(UISlider *)slider {self.options[@"brightness"]=@(slider.value);[self.tableView reloadData];}

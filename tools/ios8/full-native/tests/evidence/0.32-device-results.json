@@ -1,0 +1,114 @@
+{
+  "release": {
+    "version": "0.32",
+    "build": 32,
+    "baseCommit": "b1dc0707057cba6c89aa8e8e5f2f0d2d4faa9113",
+    "device": "iPad2,6",
+    "ios": "8.4.1",
+    "scope": "Installed development build; toggle styling, full-screen access and continuous reading; final settings-switch assertion and normal launch remain pending"
+  },
+  "build": {
+    "nativeSourceCount": 159,
+    "hostRegression": {
+      "ok": true,
+      "nativeCSuites": 12,
+      "offlineOPDSPythonTests": 2,
+      "totalSuites": 14
+    },
+    "reproducibility": {
+      "ok": true,
+      "objectsCompared": 159,
+      "signedAndUnsignedOrdinaryIPAsMatched": true
+    },
+    "artifacts": {
+      "reader-signed": {
+        "bytes": 1320659,
+        "sha256": "8129d3245a85ecbc22b33cd5081bcc5112323588bdfe5e75f91e8166eabe49e0",
+        "executableSha256": "40f16955930adf541565298256ac03296e3d4c920f1835ddf3850bd044c544a8",
+        "bundle": "local.dev.minstreltext"
+      },
+      "validation-signed": {
+        "bytes": 1320673,
+        "sha256": "692b68e1065fac97298348fd4200269610827082515b0aa41b21e2e5b239bae6",
+        "executableSha256": "40f16955930adf541565298256ac03296e3d4c920f1835ddf3850bd044c544a8",
+        "bundle": "local.dev.minstreltext.validation"
+      }
+    }
+  },
+  "toggleStyling": {
+    "implementation": "Shared selected/unselected styling for follow, expanded More, captions and full-screen controls; selected accessibility traits and values; themed UISwitch on/off tracks and thumb.",
+    "deviceChecks": {
+      "followToggleHasDistinctOnOffStylesAndSelectedTrait": true,
+      "moreToggleHasDistinctExpandedAndCollapsedStyles": true,
+      "displaySwitchesUseConsistentAccessibleToggleStyling": true,
+      "displaySwitchesCommitContinuousAndFullscreenOptions": "pending fresh validation rerun"
+    }
+  },
+  "fullscreen": {
+    "implemented": "A persistent 44-point toolbar button enters full screen; the same accessible button remains visible as the exit control. The appearance switch and More menu remain alternate entry points.",
+    "deviceChecks": {
+      "fullscreenExitRemainsVisibleAndVoiceOverAccessible": true,
+      "fullscreenEntryHasPersistentAccessibleToolbarButton": true
+    }
+  },
+  "continuousReading": {
+    "implemented": "Per-book continuousReading preference available from More and Appearance > Display. Uses vertical UIScrollView scrolling, a visible scroll indicator, screen-sized previous/next actions, chapter navigation at ends, visible reading-position updates and save on scroll completion. Page-by-page remains the default.",
+    "deviceChecks": {
+      "continuousReadingEnablesWholeSectionScrolling": true,
+      "continuousReadingScrollAdvancesSavedTextAnchor": true,
+      "continuousReadingToggleRestoresPagedModeAndBothPositions": true
+    },
+    "persistence": "Stored with validated per-book appearance options."
+  },
+  "readerAcceptance": {
+    "runID": "0CE789C2-B7CE-412C-88B0-86E5FD791B14",
+    "ok": true,
+    "topLevelChecks": 108,
+    "passed": 108,
+    "failed": [],
+    "fullscreen": {
+      "fullscreenExitRemainsVisibleAndVoiceOverAccessible": true,
+      "fullscreenEntryHasPersistentAccessibleToolbarButton": true
+    },
+    "continuousReading": {
+      "continuousReadingEnablesWholeSectionScrolling": true,
+      "continuousReadingScrollAdvancesSavedTextAnchor": true,
+      "continuousReadingToggleRestoresPagedModeAndBothPositions": true
+    },
+    "toggleButtons": {
+      "followToggleHasDistinctOnOffStylesAndSelectedTrait": true,
+      "moreToggleHasDistinctExpandedAndCollapsedStyles": true
+    },
+    "settingsSwitchStyling": true,
+    "finalSettingsSwitchActions": "pending fresh validation run"
+  },
+  "ordinaryDeployment": {
+    "attempted": true,
+    "ok": true,
+    "previousVersion": "0.31",
+    "installedVersion": "0.32",
+    "installedBuild": 32,
+    "databaseIntegrity": "ok",
+    "databaseBytes": 40960,
+    "databaseBytesUnchangedImmediatelyAfterInstall": true,
+    "allStoredRowsExceptUpdateTimePreserved": true,
+    "readingPositionRows": 3,
+    "tableCounts": {
+      "reading_position": 3,
+      "bookmark": 0,
+      "annotation": 0,
+      "sqlite_sequence": 0
+    },
+    "firstNormalLaunch": "not verified; DVT launch returned SBLaunchFailure and the startup report remained stale",
+    "secondNormalLaunch": "pending",
+    "validationBundleInstalled": true,
+    "validationCleanup": "pending"
+  },
+  "limits": [
+    "The 108/108 physical reader UI run was completed on the first 0.32 validation build. The final validation IPA adds one more settings-switch action assertion; that fresh assertion remains pending. The ordinary reader executable is identical between those validation bundles.",
+    "The ordinary 0.32 app is installed and its database is byte-identical across installation. Normal launch verification is pending because DVT launch returns SBLaunchFailure/DTXProtocolError; the latest startup report remained stale.",
+    "The final Minstrel Checks bundle is installed. Force-close the prior validation process and tap Minstrel Checks again to run the added settings-switch assertion.",
+    "The focused P0/listening EPUB matrix was not repeated for 0.32. The prior 0.31 playback results are historical, not fresh 0.32 acceptance.",
+    "Physical finger ergonomics, spoken VoiceOver, accessories, prolonged locked playback and reboot restoration remain pending."
+  ]
+}
