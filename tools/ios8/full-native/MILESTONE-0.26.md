@@ -7,10 +7,10 @@
 | Application | Version 0.26, build 26 |
 | Branch | `ios8-modernization` |
 | Starting revision | `9e94551` — installed 0.25 release |
-| Candidate status | Installed development build; standalone playback, persistence and UI checks passed; remaining EPUB and ordinary-launch checks in progress |
+| Candidate status | <escape>0.26/build 26</escape> installed in the ordinary app; automated release gates passed; source package prepared |
 | Recorded ordinary installation | 0.26/build 26, upgraded in place from 0.25 |
 
-**Acceptance is in progress on the final executable.** Fresh host, standalone codec/background, separate-process persistence and reader/UI results are recorded below. The ordinary app is installed at 0.26/build 26; its schema-5 database remained byte-identical through the upgrade. Normal-launch checks and the remaining EPUB regression runs are still pending. The previous [0.25 results](MILESTONE-0.25.md) remain historical evidence and are not counted as fresh 0.26 acceptance.
+**Automated acceptance is complete for the recorded scope.** The ordinary app is installed at 0.26/build 26. All ten EPUB regression gates, both observation-only previews, ordinary launch checks, and validation cleanup passed on the frozen executable. The schema-5 reading database remained byte-identical immediately after installation, and all stored rows remained preserved across subsequent launches. See the [sanitized device evidence](tests/evidence/0.26-device-results.json). The previous [0.25 results](MILESTONE-0.25.md) remain historical and are not counted as fresh 0.26 acceptance.
 
 ## Why this change is needed
 
@@ -105,21 +105,21 @@ See [AUDIOBOOKS.md](AUDIOBOOKS.md) for fixture generation, exact launch sequence
 | Reproducibility | Passed | All 159 objects and signed/unsigned ordinary IPAs matched across two fresh staging roots |
 | Ordinary/validation executable correspondence | Passed | Both executable SHA-256 values are `4d8d1c44b28dc87f16e54193acb578c61625797c14a67644f978fe5ea1f0a94a` |
 | Native reader and nested UI groups | Passed | Reader 97/97; captions 26/26; controls 26/26; secondary UI 11/11; appearance 29/29; catalog 40/40 |
-| Library and player visual review | Passed | Actual iPad screenshots show stable covers, denser rows and clear MP3/M4B controls; captions/selection previews pending |
+| Library, player, selection and captions previews | Passed | Actual iPad system screenshots captured in two observation-only runs; hashes and run IDs are in the evidence record |
 | MP3 standalone playback and lifecycle | Passed | 75/75 checks, including explicit EPUB handoffs, countdown expiry and natural track-end sleep |
 | M4B playback, chapter markers and lifecycle | Passed | 49/49 checks; all three embedded chapters loaded using the available `und` locale fallback |
 | ABZ selected-track playback/lease cleanup | Passed | 50/50 checks; extracted source retained through playback and released after Close audio; archive preserved |
 | Real background/foreground continuity | Passed | MP3 64.309 s, M4B 65.448 s, ABZ 63.936 s, with source advance and return to each original process |
 | Separate-process audiobook persistence | Passed | MP3 seed/restore 21/21 and 23/23; M4B 22/22 and 24/24; ABZ 22/22 and 24/24; each restored 8 s at 1.25×, paused |
 | EPUB ↔ standalone ownership | Passed | MP3 handoff gate preserved the independent reading anchor and required correct app metadata plus bounded system acknowledgement |
-| Existing EPUB playback regressions | In progress | P0 engine 35/35; remaining cases await recovery of legacy debugger launch observation |
+| Existing EPUB playback regressions | Passed | All ten gates passed across AVAudioEngine and AVAudioPlayer: P0, listening policy, transitions, prepared resources and lifecycle; both lifecycle runs returned to the same process after a 60+ second background interval |
 | Ordinary-app pre-upgrade data backup | Passed | Fresh schema-5 database export, integrity OK, 40,960 bytes and three reading-position rows |
 | Ordinary-app upgrade | Passed | Installed 0.26/build 26 from the 1,271,177-byte signed IPA; SHA-256 `9c8aeb33dde81c2ba42b3eba9235035cd71fcd7b3a6966808475d5bbacf0c1bd`; database byte identity and all stored rows preserved immediately after installation |
-| Ordinary post-upgrade launch/data comparison | Pending | Fresh launch receipts and field-level comparison |
-| Temporary validation-app/fixture cleanup | Pending | Final installed state and bounded cleanup receipt |
-| Source package delivery | Pending | Final commit, source manifest, archive/IPA hashes and build guide |
+| Ordinary post-upgrade launch/data comparison | Passed | Two distinct normal launches, 3.574 s and 2.978 s to ready; started paused; schema-5 row content preserved except normal update timestamps |
+| Temporary validation-app/fixture cleanup | Passed | Isolated validation bundle removed; ordinary 0.26 remained installed; 4/4 cleanup assertions passed |
+| Source package delivery | Passed | Deterministic source archive and complete handoff bundle exported from the committed revision; hashes in release manifest |
 
-No pending row may be converted to Passed solely because the corresponding code compiled or an earlier release passed. Store final sanitized results separately from historical evidence and record any failed attempt before its corrected retry where it explains a material issue.
+The acceptance record is limited to the exact executable digest and the automated scopes stated above. Earlier failed harness attempts are documented in the sanitized investigation record; they are not counted as passing runs.
 
 ## Remaining limits
 

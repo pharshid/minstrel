@@ -1,0 +1,2573 @@
+{
+  "schemaVersion": 2,
+  "release": {
+    "version": "0.26",
+    "build": 26,
+    "baseCommit": "9e94551bec68304c9306116cbc85f49eebf43d4a",
+    "sourceCommit": null,
+    "sourceCommitStatus": "See SOURCE-COMMIT.txt and release-manifest.json for the integrated revision; the in-tree record omits a self-referential commit hash."
+  },
+  "device": {
+    "model": "iPad2,6",
+    "modelName": "iPad mini 1",
+    "operatingSystem": "iOS",
+    "operatingSystemVersion": "8.4.1"
+  },
+  "scope": "Sanitized accepted automated native receipts, ordinary-app deployment and screenshot hash receipts. Manual physical-input and acoustic acceptance remain separate.",
+  "timestampBasis": "UTC. Native NSDate exports without an explicit offset are interpreted as UTC.",
+  "build": {
+    "nativeSourceCount": 159,
+    "hostRegression": {
+      "ok": true,
+      "nativeCSuites": {
+        "passed": 12,
+        "total": 12
+      },
+      "offlineOPDSPythonTests": {
+        "passed": 2,
+        "total": 2
+      },
+      "logSha256": "89f83cb446c57232290a07da1651650e5336c0d429018e64fa9c78d4dd041802"
+    },
+    "reproducibility": {
+      "ok": true,
+      "bundle": "local.dev.minstreltext",
+      "objectsCompared": 159,
+      "objectsByteIdentical": true,
+      "signedIPAByteIdentical": true,
+      "unsignedIPAByteIdentical": true,
+      "independentStagingPaths": 2,
+      "logSha256": "89f83cb446c57232290a07da1651650e5336c0d429018e64fa9c78d4dd041802"
+    },
+    "ordinaryValidationExecutableIdentical": true,
+    "artifactManifestSha256": "a2d6da9da28dbd7988d8823b109ae3458d9d64f58656bcff299e39b490744346",
+    "artifacts": {
+      "reader-signed": {
+        "bytes": 1271177,
+        "sha256": "9c8aeb33dde81c2ba42b3eba9235035cd71fcd7b3a6966808475d5bbacf0c1bd",
+        "executableSha256": "4d8d1c44b28dc87f16e54193acb578c61625797c14a67644f978fe5ea1f0a94a",
+        "bundle": "local.dev.minstreltext",
+        "version": "0.26",
+        "build": "26",
+        "objectCount": 159
+      },
+      "validation-signed": {
+        "bytes": 1271191,
+        "sha256": "3fd15d03fa359bf796b77682ed2069e01ba9aea055680c3904d0c8933ccc3c64",
+        "executableSha256": "4d8d1c44b28dc87f16e54193acb578c61625797c14a67644f978fe5ea1f0a94a",
+        "bundle": "local.dev.minstreltext.validation",
+        "version": "0.26",
+        "build": "26",
+        "objectCount": 159
+      }
+    }
+  },
+  "finalDeviceStages": {
+    "passed": 9,
+    "total": 9,
+    "allPassed": true,
+    "summaryReceiptSha256": "4186c9fe1097d882c3536ba952b0487da9cf1bc5fc998eac2fd63fdff963cc82",
+    "stages": [
+      {
+        "id": "persistence",
+        "ok": true,
+        "seconds": 45.15,
+        "validationExecutableSha256": "4d8d1c44b28dc87f16e54193acb578c61625797c14a67644f978fe5ea1f0a94a",
+        "logSha256": "751ed8f7cf59e1ac1f92b97cd294341894c5e60477de1304cad79b79997d13d5"
+      },
+      {
+        "id": "audiobook-mp3",
+        "ok": true,
+        "seconds": 91.96,
+        "validationExecutableSha256": "4d8d1c44b28dc87f16e54193acb578c61625797c14a67644f978fe5ea1f0a94a",
+        "logSha256": "9c28808be3b3b98cadc6fc112f1b206425659047adb92ae77ea3c770772d8f3a"
+      },
+      {
+        "id": "audiobook-m4b",
+        "ok": true,
+        "seconds": 84.11,
+        "validationExecutableSha256": "4d8d1c44b28dc87f16e54193acb578c61625797c14a67644f978fe5ea1f0a94a",
+        "logSha256": "2d38217433cb28f4218a1099af8f9a4d798295c820079aba8fc24f3498a5b720"
+      },
+      {
+        "id": "audiobook-abz",
+        "ok": true,
+        "seconds": 82.56,
+        "validationExecutableSha256": "4d8d1c44b28dc87f16e54193acb578c61625797c14a67644f978fe5ea1f0a94a",
+        "logSha256": "76d06e9da4cd009cb1c00191de7a0bea87de94deabadd70129ccbb5f80e0c994"
+      },
+      {
+        "id": "reader",
+        "ok": true,
+        "seconds": 50.76,
+        "validationExecutableSha256": "4d8d1c44b28dc87f16e54193acb578c61625797c14a67644f978fe5ea1f0a94a",
+        "logSha256": "e1c6d6ed4ccaf44009e0022f1c865bf1042029f640831fca8c9a1fafeb61fb73"
+      },
+      {
+        "id": "appearance",
+        "ok": true,
+        "seconds": 29.0,
+        "validationExecutableSha256": "4d8d1c44b28dc87f16e54193acb578c61625797c14a67644f978fe5ea1f0a94a",
+        "logSha256": "98488375938a21c8cc49ec4792a851d12c01d544b319fbf6949f45109eb69982"
+      },
+      {
+        "id": "catalog",
+        "ok": true,
+        "seconds": 6.3,
+        "validationExecutableSha256": "4d8d1c44b28dc87f16e54193acb578c61625797c14a67644f978fe5ea1f0a94a",
+        "logSha256": "44760b16965aa28a07a5bc0fd38922db0b118f65f25d30ba24dc5dc74cd9ea74"
+      },
+      {
+        "id": "epub-regressions",
+        "ok": true,
+        "seconds": 523.72,
+        "validationExecutableSha256": "4d8d1c44b28dc87f16e54193acb578c61625797c14a67644f978fe5ea1f0a94a",
+        "logSha256": "d1ab906c7656d9a6575a828bd2c0b4a9fe29022f84e6e468e6defb14014b2487"
+      },
+      {
+        "id": "previews",
+        "ok": true,
+        "seconds": 54.92,
+        "validationExecutableSha256": "4d8d1c44b28dc87f16e54193acb578c61625797c14a67644f978fe5ea1f0a94a",
+        "logSha256": "914c70f244fcb3151ddda14361744be30fec2b60d607cbce63debabedd8b5d97"
+      }
+    ]
+  },
+  "standaloneAudiobooks": {
+    "formatsPassed": 3,
+    "formatsTotal": 3,
+    "minimumActualBackgroundSeconds": 60,
+    "backgroundRuns": [
+      {
+        "runID": "04C25917-A801-4C1C-8A43-B08D772D88DE",
+        "sourceReceiptSha256": "b388f967c4bc01e3f93cbf615463ce3b978704075e7e95be4bb1411e93d5dc3c",
+        "startedAt": "2026-12-10T06:01:07Z",
+        "finishedAt": "2026-12-10T06:02:35Z",
+        "readyAt": "2026-12-10T06:01:22Z",
+        "backgroundEnteredAt": "2026-12-10T06:01:26Z",
+        "foregroundReturnedAt": "2026-12-10T06:02:30Z",
+        "hostReadyAcceptedAt": "2026-12-10T06:01:10Z",
+        "updatedAt": "2026-12-10T06:02:35Z",
+        "ok": true,
+        "physicalEventsTested": {
+          "physicalAccessoryInputTested": false,
+          "physicalInterruptionTested": false,
+          "manualTouchDeliveryTested": false
+        },
+        "format": "mp3",
+        "checks": {
+          "actualBackgroundAndReturnUseSameProcess": true,
+          "actualBackgroundAudioAdvancedWithWallTime": true,
+          "actualBackgroundClockMonotonic": true,
+          "actualBackgroundEntryWhilePlaying": true,
+          "actualBackgroundMeetsRequestedDuration": true,
+          "actualBackgroundPlaybackRemainsPlaying": true,
+          "actualBackgroundRetainsSourceLease": true,
+          "actualPlayerScreenVisibleAfterReturn": true,
+          "allAudioHandoffsPreserveReadingAnchor": true,
+          "boundedBackgroundInterval": true,
+          "currentPlayerCanBeReopened": true,
+          "epubHandoffPreservesReadingAnchor": true,
+          "epubOwnsAudioAfterStandaloneInterruption": true,
+          "explicitEPUBPlayPausesStandalone": true,
+          "explicitPlayAfterInterruptionVeto": true,
+          "explicitPlayAfterMediaReset": true,
+          "explicitPlayBeforeSyntheticMediaReset": true,
+          "explicitPlayRecoversAfterRouteLoss": true,
+          "explicitPlayStartsStandaloneDecoder": true,
+          "explicitReaderHandoffHooksAvailable": true,
+          "explicitStandalonePlayAfterCanceledInterruption": true,
+          "explicitStandalonePlayPausesEPUB": true,
+          "finalDecoderClosed": true,
+          "finalExplicitPauseDoesNotAutoplay": true,
+          "firstDecoderClosedBeforeReopen": true,
+          "freshSourceRestoresOffsetAndRateWithoutAutoplay": true,
+          "handoffFixturePresent/Minstrel-audiobook-handoff.epub": true,
+          "handoffFixturePresent/Minstrel-reader-fixture.epub": true,
+          "handoffStartsWithRealReadingAnchor": true,
+          "initialOpenDoesNotAutoplay": true,
+          "isolatedValidationBundleRequired": true,
+          "knownSyntheticFormatRequired": true,
+          "matchingHostReadyReceiptConsumed": true,
+          "normalRemoteAdapterAndPresentationAvailable": true,
+          "openingPlainEPUBPreservesPausedAudiobookAndMetadata": true,
+          "openingPlainEPUBPreservesPlayingAudiobookAndMetadata": true,
+          "openingTimedEPUBKeepsAppPublishedMetadata": true,
+          "openingTimedEPUBPreservesStandalonePlayback": true,
+          "openingTimedEPUBSystemMetadataSettles": true,
+          "originalSyntheticSourcePreserved": true,
+          "pausedSeekAndRateDoNotAutoplay": true,
+          "playbackContinuesAfterActualForegroundReturn": true,
+          "playbackOutlivesDeallocatedPlayerScreen": true,
+          "realDecoderAcceptsBoundedFixture": true,
+          "realEndOfTrackSleepArmed": true,
+          "realEndOfTrackSleepSavesFinishedPosition": true,
+          "realSleepExpiryStaysPaused": true,
+          "realStandaloneSleepCountdownArmed": true,
+          "realStandaloneSleepCountdownPausesDecoder": true,
+          "reopeningPlayerScreenPreservesLiveSession": true,
+          "sourceLeaseSurvivesMediaReset": true,
+          "sourceLeaseSurvivesNavigationAway": true,
+          "staleHostReadyReceiptRemoved": true,
+          "staleStandaloneInterruptionIntentCannotStealEPUBPlayback": true,
+          "standaloneHandoffPreservesReadingAnchor": true,
+          "standaloneOwnsPlaybackAndPublishesMetadata": true,
+          "standalonePlayAfterEPUBHandoff": true,
+          "standaloneResumeImmediatelyPublishesActiveMetadata": true,
+          "standaloneResumesBeforeTimedEPUBOpen": true,
+          "syntheticEligibleInterruptionResumes": true,
+          "syntheticFixturePresent": true,
+          "syntheticHandoffInterruptionHasPendingResumeIntent": true,
+          "syntheticInterruptionBeganPauses": true,
+          "syntheticInterruptionWithoutResumeOptionStaysPaused": true,
+          "syntheticMediaResetRestoresPausedPositionAndRate": true,
+          "syntheticNewRouteKeepsPlaying": true,
+          "syntheticRemoteBackMovesFifteenSeconds": true,
+          "syntheticRemoteForwardMovesThirtySeconds": true,
+          "syntheticRemotePauseDispatchAccepted": true,
+          "syntheticRemotePauseStopsTimeWithoutAutoplay": true,
+          "syntheticRemotePlayDispatchAccepted": true,
+          "syntheticRouteLossPauses": true,
+          "systemMetadataAcknowledgedWithinBound": true,
+          "userPauseDuringSyntheticInterruptionPreventsAutoplay": true,
+          "validationPresenterStillAvailable": true
+        },
+        "checkCounts": {
+          "passed": 75,
+          "total": 75
+        },
+        "hostForegroundHandshake": {
+          "requested": true,
+          "acknowledged": true,
+          "runAndProcessMatched": true,
+          "waitSeconds": 2.5009898333300953,
+          "limitSeconds": 30,
+          "startupBackgroundNotifications": 0
+        },
+        "background": {
+          "minimumSeconds": 60.0,
+          "observedSeconds": 64.30858791666833,
+          "sourceAdvanceSeconds": 64.33442176870749,
+          "sameProcessBeforeBackgroundAndAfterReturn": true,
+          "clockMonotonic": true,
+          "backgroundObserved": true,
+          "foregroundReturnObserved": true,
+          "usesBackgroundTask": false
+        },
+        "sameProcessSourceReopen": {
+          "position": 8.0,
+          "rate": 1.25,
+          "paused": true,
+          "scope": "Fresh decoder and source lease within the same process; fresh-process acceptance is recorded separately."
+        },
+        "hostSummarySha256": "f0522e11f729313cefd1197264a15e49f75e06dfc8ce4bcf4547c7fc39603904",
+        "durationSeconds": 180.06199999999998,
+        "sharedEPUBHandoff": {
+          "tested": true,
+          "sleepTimerChecksRun": true,
+          "metadataAcknowledgement": {
+            "firstAcknowledgedAfterSeconds": 0.5434453333364218,
+            "limitSeconds": 3,
+            "samples": [
+              {
+                "phaseElapsedSeconds": 0.22230341666727327,
+                "actualPlaying": true,
+                "ownsPlayback": true,
+                "appMetadataMatches": true,
+                "titleMatches": true,
+                "durationMatches": true,
+                "rateMatches": false
+              },
+              {
+                "phaseElapsedSeconds": 0.36419608333380893,
+                "actualPlaying": true,
+                "ownsPlayback": true,
+                "appMetadataMatches": true,
+                "titleMatches": true,
+                "durationMatches": true,
+                "rateMatches": false
+              },
+              {
+                "phaseElapsedSeconds": 0.44477287500194507,
+                "actualPlaying": true,
+                "ownsPlayback": true,
+                "appMetadataMatches": true,
+                "titleMatches": true,
+                "durationMatches": true,
+                "rateMatches": false
+              },
+              {
+                "phaseElapsedSeconds": 0.5443779166671447,
+                "actualPlaying": true,
+                "ownsPlayback": true,
+                "appMetadataMatches": true,
+                "titleMatches": true,
+                "durationMatches": true,
+                "rateMatches": true
+              }
+            ],
+            "continuousPlaybackAndAppPublication": true
+          }
+        }
+      },
+      {
+        "runID": "00593E4D-E2E9-4E47-8BFF-9DE48A72AC29",
+        "sourceReceiptSha256": "968142ad61b585fe516b71916ed4ace64f862471191f47463522962795aa3a45",
+        "startedAt": "2026-12-10T06:02:40Z",
+        "finishedAt": "2026-12-10T06:03:59Z",
+        "readyAt": "2026-12-10T06:02:49Z",
+        "backgroundEnteredAt": "2026-12-10T06:02:53Z",
+        "foregroundReturnedAt": "2026-12-10T06:03:58Z",
+        "hostReadyAcceptedAt": "2026-12-10T06:02:42Z",
+        "updatedAt": "2026-12-10T06:03:59Z",
+        "ok": true,
+        "physicalEventsTested": {
+          "physicalAccessoryInputTested": false,
+          "physicalInterruptionTested": false,
+          "manualTouchDeliveryTested": false
+        },
+        "format": "m4b",
+        "checks": {
+          "actualBackgroundAndReturnUseSameProcess": true,
+          "actualBackgroundAudioAdvancedWithWallTime": true,
+          "actualBackgroundClockMonotonic": true,
+          "actualBackgroundEntryWhilePlaying": true,
+          "actualBackgroundMeetsRequestedDuration": true,
+          "actualBackgroundPlaybackRemainsPlaying": true,
+          "actualBackgroundRetainsSourceLease": true,
+          "actualPlayerScreenVisibleAfterReturn": true,
+          "boundedBackgroundInterval": true,
+          "currentPlayerCanBeReopened": true,
+          "explicitPlayAfterInterruptionVeto": true,
+          "explicitPlayAfterMediaReset": true,
+          "explicitPlayBeforeSyntheticMediaReset": true,
+          "explicitPlayRecoversAfterRouteLoss": true,
+          "explicitPlayStartsStandaloneDecoder": true,
+          "finalDecoderClosed": true,
+          "finalExplicitPauseDoesNotAutoplay": true,
+          "firstDecoderClosedBeforeReopen": true,
+          "freshSourceRestoresOffsetAndRateWithoutAutoplay": true,
+          "initialOpenDoesNotAutoplay": true,
+          "isolatedValidationBundleRequired": true,
+          "knownSyntheticFormatRequired": true,
+          "m4bChapterMetadataLoaded": true,
+          "matchingHostReadyReceiptConsumed": true,
+          "normalRemoteAdapterAndPresentationAvailable": true,
+          "originalSyntheticSourcePreserved": true,
+          "pausedSeekAndRateDoNotAutoplay": true,
+          "playbackContinuesAfterActualForegroundReturn": true,
+          "playbackOutlivesDeallocatedPlayerScreen": true,
+          "realDecoderAcceptsBoundedFixture": true,
+          "reopeningPlayerScreenPreservesLiveSession": true,
+          "sourceLeaseSurvivesMediaReset": true,
+          "sourceLeaseSurvivesNavigationAway": true,
+          "staleHostReadyReceiptRemoved": true,
+          "standaloneOwnsPlaybackAndPublishesMetadata": true,
+          "syntheticEligibleInterruptionResumes": true,
+          "syntheticFixturePresent": true,
+          "syntheticInterruptionBeganPauses": true,
+          "syntheticInterruptionWithoutResumeOptionStaysPaused": true,
+          "syntheticMediaResetRestoresPausedPositionAndRate": true,
+          "syntheticNewRouteKeepsPlaying": true,
+          "syntheticRemoteBackMovesFifteenSeconds": true,
+          "syntheticRemoteForwardMovesThirtySeconds": true,
+          "syntheticRemotePauseDispatchAccepted": true,
+          "syntheticRemotePauseStopsTimeWithoutAutoplay": true,
+          "syntheticRemotePlayDispatchAccepted": true,
+          "syntheticRouteLossPauses": true,
+          "userPauseDuringSyntheticInterruptionPreventsAutoplay": true,
+          "validationPresenterStillAvailable": true
+        },
+        "checkCounts": {
+          "passed": 49,
+          "total": 49
+        },
+        "hostForegroundHandshake": {
+          "requested": true,
+          "acknowledged": true,
+          "runAndProcessMatched": true,
+          "waitSeconds": 2.500997125003778,
+          "limitSeconds": 30,
+          "startupBackgroundNotifications": 0
+        },
+        "background": {
+          "minimumSeconds": 60.0,
+          "observedSeconds": 65.44796062499518,
+          "sourceAdvanceSeconds": 65.47374149659865,
+          "sameProcessBeforeBackgroundAndAfterReturn": true,
+          "clockMonotonic": true,
+          "backgroundObserved": true,
+          "foregroundReturnObserved": true,
+          "usesBackgroundTask": false
+        },
+        "sameProcessSourceReopen": {
+          "position": 8.0,
+          "rate": 1.25,
+          "paused": true,
+          "scope": "Fresh decoder and source lease within the same process; fresh-process acceptance is recorded separately."
+        },
+        "hostSummarySha256": "87a6a6ba63452af70caa73f302e7a3985ea39f485a8ede11d82227074d0746a5",
+        "durationSeconds": 180.0,
+        "chapterMetadata": {
+          "availableLocaleCount": 1,
+          "preferredGroupCount": 0,
+          "fallbackAttempts": 1,
+          "groupCount": 3,
+          "availableLocales": [
+            "und"
+          ],
+          "selectedLocale": "und",
+          "selection": "availableLocale",
+          "chapterCount": 3
+        }
+      },
+      {
+        "runID": "27FA6531-1C01-4368-8300-724AFCFCCEB1",
+        "sourceReceiptSha256": "627ade662fd89a32f696c91d9baeecd704da3b32e2cf89731acdbaa51a1a957a",
+        "startedAt": "2026-12-10T06:04:03Z",
+        "finishedAt": "2026-12-10T06:05:22Z",
+        "readyAt": "2026-12-10T06:04:13Z",
+        "backgroundEnteredAt": "2026-12-10T06:04:17Z",
+        "foregroundReturnedAt": "2026-12-10T06:05:21Z",
+        "hostReadyAcceptedAt": "2026-12-10T06:04:06Z",
+        "updatedAt": "2026-12-10T06:05:22Z",
+        "ok": true,
+        "physicalEventsTested": {
+          "physicalAccessoryInputTested": false,
+          "physicalInterruptionTested": false,
+          "manualTouchDeliveryTested": false
+        },
+        "format": "abz",
+        "checks": {
+          "abzFirstLeaseReleasedBeforeReopen": true,
+          "abzLeaseReleasedOnlyAfterPlaybackEnds": true,
+          "actualBackgroundAndReturnUseSameProcess": true,
+          "actualBackgroundAudioAdvancedWithWallTime": true,
+          "actualBackgroundClockMonotonic": true,
+          "actualBackgroundEntryWhilePlaying": true,
+          "actualBackgroundMeetsRequestedDuration": true,
+          "actualBackgroundPlaybackRemainsPlaying": true,
+          "actualBackgroundRetainsSourceLease": true,
+          "actualPlayerScreenVisibleAfterReturn": true,
+          "boundedBackgroundInterval": true,
+          "currentPlayerCanBeReopened": true,
+          "explicitPlayAfterInterruptionVeto": true,
+          "explicitPlayAfterMediaReset": true,
+          "explicitPlayBeforeSyntheticMediaReset": true,
+          "explicitPlayRecoversAfterRouteLoss": true,
+          "explicitPlayStartsStandaloneDecoder": true,
+          "finalDecoderClosed": true,
+          "finalExplicitPauseDoesNotAutoplay": true,
+          "firstDecoderClosedBeforeReopen": true,
+          "freshSourceRestoresOffsetAndRateWithoutAutoplay": true,
+          "initialOpenDoesNotAutoplay": true,
+          "isolatedValidationBundleRequired": true,
+          "knownSyntheticFormatRequired": true,
+          "matchingHostReadyReceiptConsumed": true,
+          "normalRemoteAdapterAndPresentationAvailable": true,
+          "originalSyntheticSourcePreserved": true,
+          "pausedSeekAndRateDoNotAutoplay": true,
+          "playbackContinuesAfterActualForegroundReturn": true,
+          "playbackOutlivesDeallocatedPlayerScreen": true,
+          "realDecoderAcceptsBoundedFixture": true,
+          "reopeningPlayerScreenPreservesLiveSession": true,
+          "sourceLeaseSurvivesMediaReset": true,
+          "sourceLeaseSurvivesNavigationAway": true,
+          "staleHostReadyReceiptRemoved": true,
+          "standaloneOwnsPlaybackAndPublishesMetadata": true,
+          "syntheticEligibleInterruptionResumes": true,
+          "syntheticFixturePresent": true,
+          "syntheticInterruptionBeganPauses": true,
+          "syntheticInterruptionWithoutResumeOptionStaysPaused": true,
+          "syntheticMediaResetRestoresPausedPositionAndRate": true,
+          "syntheticNewRouteKeepsPlaying": true,
+          "syntheticRemoteBackMovesFifteenSeconds": true,
+          "syntheticRemoteForwardMovesThirtySeconds": true,
+          "syntheticRemotePauseDispatchAccepted": true,
+          "syntheticRemotePauseStopsTimeWithoutAutoplay": true,
+          "syntheticRemotePlayDispatchAccepted": true,
+          "syntheticRouteLossPauses": true,
+          "userPauseDuringSyntheticInterruptionPreventsAutoplay": true,
+          "validationPresenterStillAvailable": true
+        },
+        "checkCounts": {
+          "passed": 50,
+          "total": 50
+        },
+        "hostForegroundHandshake": {
+          "requested": true,
+          "acknowledged": true,
+          "runAndProcessMatched": true,
+          "waitSeconds": 2.6009964583354304,
+          "limitSeconds": 30,
+          "startupBackgroundNotifications": 1
+        },
+        "background": {
+          "minimumSeconds": 60.0,
+          "observedSeconds": 63.93563150000409,
+          "sourceAdvanceSeconds": 63.90117913832199,
+          "sameProcessBeforeBackgroundAndAfterReturn": true,
+          "clockMonotonic": true,
+          "backgroundObserved": true,
+          "foregroundReturnObserved": true,
+          "usesBackgroundTask": false
+        },
+        "sameProcessSourceReopen": {
+          "position": 8.0,
+          "rate": 1.25,
+          "paused": true,
+          "scope": "Fresh decoder and source lease within the same process; fresh-process acceptance is recorded separately."
+        },
+        "hostSummarySha256": "d3ee16fad11934f77a161458d66f4c494b1a1928a8c994e18b2f639c7e94f129",
+        "durationSeconds": 180.06199999999998
+      }
+    ],
+    "freshProcessPersistence": {
+      "formatPairsPassed": 3,
+      "formatPairsTotal": 3,
+      "nativeRuns": 6,
+      "countScope": "Seed and restore assertion maps are recorded separately; repeated assertions are not summed as independent capabilities.",
+      "hostSummarySha256": "650afa946ff711d35e065ace7fbb00750856fa6642341b26db56e69f82bc16b3",
+      "formats": [
+        {
+          "format": "mp3",
+          "seed": {
+            "runID": "B4BDE9EA-0C65-42F1-BAE5-18FBD4AF1276",
+            "sourceReceiptSha256": "d5a92f27817f1be1234bfc61d58686fc0879ab0e56ecac9c4fc7d0fcb2e9a2a1",
+            "startedAt": "2026-12-10T06:00:22Z",
+            "finishedAt": "2026-12-10T06:00:25Z",
+            "hostReadyAcceptedAt": "2026-12-10T06:00:24Z",
+            "updatedAt": "2026-12-10T06:00:25Z",
+            "ok": true,
+            "physicalEventsTested": {
+              "physicalAccessoryInputTested": false,
+              "physicalInterruptionTested": false,
+              "manualTouchDeliveryTested": false
+            },
+            "checks": {
+              "boundedBackgroundInterval": true,
+              "finalDecoderClosed": true,
+              "initialOpenDoesNotAutoplay": true,
+              "isolatedValidationBundleRequired": true,
+              "knownPersistenceModeRequired": true,
+              "knownSyntheticFormatRequired": true,
+              "matchingHostReadyReceiptConsumed": true,
+              "normalRemoteAdapterAndPresentationAvailable": true,
+              "oldPersistenceSeedReceiptRemoved": true,
+              "originalSyntheticSourcePreserved": true,
+              "persistenceFixtureHasStableFileAttributes": true,
+              "persistenceRunIsSeparateFromBackgroundAndHandoffGates": true,
+              "persistenceSeedHasExpectedPausedPositionAndRate": true,
+              "persistenceSeedReceiptWritten": true,
+              "persistenceUsesOnlySelectedSyntheticKey": true,
+              "productionPersistenceHandlerSavedPositionAndRate": true,
+              "realDecoderAcceptsBoundedFixture": true,
+              "seedPreferencesClearedBeforeMutation": true,
+              "staleHostReadyReceiptRemoved": true,
+              "syntheticFixturePresent": true,
+              "validationPresenterStillAvailable": true
+            },
+            "checkCounts": {
+              "passed": 21,
+              "total": 21
+            },
+            "hostForegroundHandshake": {
+              "requested": true,
+              "acknowledged": true,
+              "runAndProcessMatched": true,
+              "waitSeconds": 2.400174166665238,
+              "limitSeconds": 30,
+              "startupBackgroundNotifications": 0
+            },
+            "observedPosition": 8.0,
+            "observedRate": 1.25,
+            "paused": true,
+            "processRelaunchTested": false
+          },
+          "restore": {
+            "runID": "42E76D35-4E64-46BA-9857-963EB664C7F1",
+            "sourceReceiptSha256": "869bb2bc94360dd385bcf5af23b579d6e869cfca9670a05c557534025ccc6952",
+            "startedAt": "2026-12-10T06:00:29Z",
+            "finishedAt": "2026-12-10T06:00:33Z",
+            "hostReadyAcceptedAt": "2026-12-10T06:00:32Z",
+            "updatedAt": "2026-12-10T06:00:33Z",
+            "ok": true,
+            "physicalEventsTested": {
+              "physicalAccessoryInputTested": false,
+              "physicalInterruptionTested": false,
+              "manualTouchDeliveryTested": false
+            },
+            "checks": {
+              "boundedBackgroundInterval": true,
+              "diskPreferencesPresentBeforePlayerLoad": true,
+              "finalDecoderClosed": true,
+              "freshProcessRestoresPositionAndRateWithoutAutoplay": true,
+              "initialOpenDoesNotAutoplay": true,
+              "isolatedValidationBundleRequired": true,
+              "knownPersistenceModeRequired": true,
+              "knownSyntheticFormatRequired": true,
+              "matchingHostReadyReceiptConsumed": true,
+              "matchingPersistenceSeedReceiptRequired": true,
+              "normalRemoteAdapterAndPresentationAvailable": true,
+              "originalSyntheticSourcePreserved": true,
+              "persistenceFixtureHasStableFileAttributes": true,
+              "persistencePreferenceCleanupSynchronized": true,
+              "persistenceRunIsSeparateFromBackgroundAndHandoffGates": true,
+              "persistenceUsesOnlySelectedSyntheticKey": true,
+              "productionResumeKeyMatchesSeedReceipt": true,
+              "realDecoderAcceptsBoundedFixture": true,
+              "restoreUsesDifferentProcessAndAudioSession": true,
+              "seedReceiptContainsBoundedPositionAndRate": true,
+              "staleHostReadyReceiptRemoved": true,
+              "syntheticFixturePresent": true,
+              "validationPresenterStillAvailable": true
+            },
+            "checkCounts": {
+              "passed": 23,
+              "total": 23
+            },
+            "hostForegroundHandshake": {
+              "requested": true,
+              "acknowledged": true,
+              "runAndProcessMatched": true,
+              "waitSeconds": 2.5009961249961634,
+              "limitSeconds": 30,
+              "startupBackgroundNotifications": 0
+            },
+            "observedPosition": 8.0,
+            "observedRate": 1.25,
+            "paused": true,
+            "processRelaunchTested": true
+          },
+          "freshProcess": true,
+          "freshAudioSession": true,
+          "diskPreferencesPresentBeforeLoad": true,
+          "restoredPosition": 8.0,
+          "restoredRate": 1.25,
+          "restoreDidNotAutoplay": true,
+          "syntheticTerminationHandlerFlush": true,
+          "seedCheckpointSha256": "9ee38bd55e8866e0473decfdc19079b12e420a9484e793fb451843b0c99718fa"
+        },
+        {
+          "format": "m4b",
+          "seed": {
+            "runID": "499FD2CB-11A6-4600-BBB9-F336E4ACFE9D",
+            "sourceReceiptSha256": "76043a33dc5bc1160eccdea12098f48cf789a5620971213d87169628d6d9674d",
+            "startedAt": "2026-12-10T06:00:37Z",
+            "finishedAt": "2026-12-10T06:00:40Z",
+            "hostReadyAcceptedAt": "2026-12-10T06:00:39Z",
+            "updatedAt": "2026-12-10T06:00:40Z",
+            "ok": true,
+            "physicalEventsTested": {
+              "physicalAccessoryInputTested": false,
+              "physicalInterruptionTested": false,
+              "manualTouchDeliveryTested": false
+            },
+            "checks": {
+              "boundedBackgroundInterval": true,
+              "finalDecoderClosed": true,
+              "initialOpenDoesNotAutoplay": true,
+              "isolatedValidationBundleRequired": true,
+              "knownPersistenceModeRequired": true,
+              "knownSyntheticFormatRequired": true,
+              "m4bChapterMetadataLoaded": true,
+              "matchingHostReadyReceiptConsumed": true,
+              "normalRemoteAdapterAndPresentationAvailable": true,
+              "oldPersistenceSeedReceiptRemoved": true,
+              "originalSyntheticSourcePreserved": true,
+              "persistenceFixtureHasStableFileAttributes": true,
+              "persistenceRunIsSeparateFromBackgroundAndHandoffGates": true,
+              "persistenceSeedHasExpectedPausedPositionAndRate": true,
+              "persistenceSeedReceiptWritten": true,
+              "persistenceUsesOnlySelectedSyntheticKey": true,
+              "productionPersistenceHandlerSavedPositionAndRate": true,
+              "realDecoderAcceptsBoundedFixture": true,
+              "seedPreferencesClearedBeforeMutation": true,
+              "staleHostReadyReceiptRemoved": true,
+              "syntheticFixturePresent": true,
+              "validationPresenterStillAvailable": true
+            },
+            "checkCounts": {
+              "passed": 22,
+              "total": 22
+            },
+            "hostForegroundHandshake": {
+              "requested": true,
+              "acknowledged": true,
+              "runAndProcessMatched": true,
+              "waitSeconds": 2.600787500006845,
+              "limitSeconds": 30,
+              "startupBackgroundNotifications": 0
+            },
+            "observedPosition": 8.0,
+            "observedRate": 1.25,
+            "paused": true,
+            "processRelaunchTested": false,
+            "chapterMetadata": {
+              "availableLocaleCount": 1,
+              "preferredGroupCount": 0,
+              "fallbackAttempts": 1,
+              "groupCount": 3,
+              "availableLocales": [
+                "und"
+              ],
+              "selectedLocale": "und",
+              "selection": "availableLocale",
+              "chapterCount": 3
+            }
+          },
+          "restore": {
+            "runID": "CDF51BC9-D6B5-4C01-A45B-3D2E2B23EF62",
+            "sourceReceiptSha256": "87f116872eeeef0057f8325f438d6fffb41197fdafecf9b2a1436d57780fd051",
+            "startedAt": "2026-12-10T06:00:44Z",
+            "finishedAt": "2026-12-10T06:00:48Z",
+            "hostReadyAcceptedAt": "2026-12-10T06:00:47Z",
+            "updatedAt": "2026-12-10T06:00:48Z",
+            "ok": true,
+            "physicalEventsTested": {
+              "physicalAccessoryInputTested": false,
+              "physicalInterruptionTested": false,
+              "manualTouchDeliveryTested": false
+            },
+            "checks": {
+              "boundedBackgroundInterval": true,
+              "diskPreferencesPresentBeforePlayerLoad": true,
+              "finalDecoderClosed": true,
+              "freshProcessRestoresPositionAndRateWithoutAutoplay": true,
+              "initialOpenDoesNotAutoplay": true,
+              "isolatedValidationBundleRequired": true,
+              "knownPersistenceModeRequired": true,
+              "knownSyntheticFormatRequired": true,
+              "m4bChapterMetadataLoaded": true,
+              "matchingHostReadyReceiptConsumed": true,
+              "matchingPersistenceSeedReceiptRequired": true,
+              "normalRemoteAdapterAndPresentationAvailable": true,
+              "originalSyntheticSourcePreserved": true,
+              "persistenceFixtureHasStableFileAttributes": true,
+              "persistencePreferenceCleanupSynchronized": true,
+              "persistenceRunIsSeparateFromBackgroundAndHandoffGates": true,
+              "persistenceUsesOnlySelectedSyntheticKey": true,
+              "productionResumeKeyMatchesSeedReceipt": true,
+              "realDecoderAcceptsBoundedFixture": true,
+              "restoreUsesDifferentProcessAndAudioSession": true,
+              "seedReceiptContainsBoundedPositionAndRate": true,
+              "staleHostReadyReceiptRemoved": true,
+              "syntheticFixturePresent": true,
+              "validationPresenterStillAvailable": true
+            },
+            "checkCounts": {
+              "passed": 24,
+              "total": 24
+            },
+            "hostForegroundHandshake": {
+              "requested": true,
+              "acknowledged": true,
+              "runAndProcessMatched": true,
+              "waitSeconds": 2.7007312916684896,
+              "limitSeconds": 30,
+              "startupBackgroundNotifications": 0
+            },
+            "observedPosition": 8.0,
+            "observedRate": 1.25,
+            "paused": true,
+            "processRelaunchTested": true,
+            "chapterMetadata": {
+              "availableLocaleCount": 1,
+              "preferredGroupCount": 0,
+              "fallbackAttempts": 1,
+              "groupCount": 3,
+              "availableLocales": [
+                "und"
+              ],
+              "selectedLocale": "und",
+              "selection": "availableLocale",
+              "chapterCount": 3
+            }
+          },
+          "freshProcess": true,
+          "freshAudioSession": true,
+          "diskPreferencesPresentBeforeLoad": true,
+          "restoredPosition": 8.0,
+          "restoredRate": 1.25,
+          "restoreDidNotAutoplay": true,
+          "syntheticTerminationHandlerFlush": true,
+          "seedCheckpointSha256": "d2fd5a44ad86ff34a1013232371d087b3507a81fdfda1367ca6d1ebec6996ecb"
+        },
+        {
+          "format": "abz",
+          "seed": {
+            "runID": "77C3FAA2-1EFB-452F-9B76-377DD0D88A15",
+            "sourceReceiptSha256": "eeb87380dc060b340f11401ce99b16d96ed7e88b71026fa387d56e3238e256f8",
+            "startedAt": "2026-12-10T06:00:52Z",
+            "finishedAt": "2026-12-10T06:00:56Z",
+            "hostReadyAcceptedAt": "2026-12-10T06:00:54Z",
+            "updatedAt": "2026-12-10T06:00:56Z",
+            "ok": true,
+            "physicalEventsTested": {
+              "physicalAccessoryInputTested": false,
+              "physicalInterruptionTested": false,
+              "manualTouchDeliveryTested": false
+            },
+            "checks": {
+              "abzLeaseReleasedOnlyAfterPlaybackEnds": true,
+              "boundedBackgroundInterval": true,
+              "finalDecoderClosed": true,
+              "initialOpenDoesNotAutoplay": true,
+              "isolatedValidationBundleRequired": true,
+              "knownPersistenceModeRequired": true,
+              "knownSyntheticFormatRequired": true,
+              "matchingHostReadyReceiptConsumed": true,
+              "normalRemoteAdapterAndPresentationAvailable": true,
+              "oldPersistenceSeedReceiptRemoved": true,
+              "originalSyntheticSourcePreserved": true,
+              "persistenceFixtureHasStableFileAttributes": true,
+              "persistenceRunIsSeparateFromBackgroundAndHandoffGates": true,
+              "persistenceSeedHasExpectedPausedPositionAndRate": true,
+              "persistenceSeedReceiptWritten": true,
+              "persistenceUsesOnlySelectedSyntheticKey": true,
+              "productionPersistenceHandlerSavedPositionAndRate": true,
+              "realDecoderAcceptsBoundedFixture": true,
+              "seedPreferencesClearedBeforeMutation": true,
+              "staleHostReadyReceiptRemoved": true,
+              "syntheticFixturePresent": true,
+              "validationPresenterStillAvailable": true
+            },
+            "checkCounts": {
+              "passed": 22,
+              "total": 22
+            },
+            "hostForegroundHandshake": {
+              "requested": true,
+              "acknowledged": true,
+              "runAndProcessMatched": true,
+              "waitSeconds": 2.6009730416699313,
+              "limitSeconds": 30,
+              "startupBackgroundNotifications": 0
+            },
+            "observedPosition": 8.0,
+            "observedRate": 1.25,
+            "paused": true,
+            "processRelaunchTested": false
+          },
+          "restore": {
+            "runID": "5ADC00D0-561E-4678-8831-E6C81EFF50C9",
+            "sourceReceiptSha256": "3d54fccac230a8308935efb600a7526f0250bee78eda53a4fd069116c30f30aa",
+            "startedAt": "2026-12-10T06:01:00Z",
+            "finishedAt": "2026-12-10T06:01:04Z",
+            "hostReadyAcceptedAt": "2026-12-10T06:01:02Z",
+            "updatedAt": "2026-12-10T06:01:04Z",
+            "ok": true,
+            "physicalEventsTested": {
+              "physicalAccessoryInputTested": false,
+              "physicalInterruptionTested": false,
+              "manualTouchDeliveryTested": false
+            },
+            "checks": {
+              "abzLeaseReleasedOnlyAfterPlaybackEnds": true,
+              "boundedBackgroundInterval": true,
+              "diskPreferencesPresentBeforePlayerLoad": true,
+              "finalDecoderClosed": true,
+              "freshProcessRestoresPositionAndRateWithoutAutoplay": true,
+              "initialOpenDoesNotAutoplay": true,
+              "isolatedValidationBundleRequired": true,
+              "knownPersistenceModeRequired": true,
+              "knownSyntheticFormatRequired": true,
+              "matchingHostReadyReceiptConsumed": true,
+              "matchingPersistenceSeedReceiptRequired": true,
+              "normalRemoteAdapterAndPresentationAvailable": true,
+              "originalSyntheticSourcePreserved": true,
+              "persistenceFixtureHasStableFileAttributes": true,
+              "persistencePreferenceCleanupSynchronized": true,
+              "persistenceRunIsSeparateFromBackgroundAndHandoffGates": true,
+              "persistenceUsesOnlySelectedSyntheticKey": true,
+              "productionResumeKeyMatchesSeedReceipt": true,
+              "realDecoderAcceptsBoundedFixture": true,
+              "restoreUsesDifferentProcessAndAudioSession": true,
+              "seedReceiptContainsBoundedPositionAndRate": true,
+              "staleHostReadyReceiptRemoved": true,
+              "syntheticFixturePresent": true,
+              "validationPresenterStillAvailable": true
+            },
+            "checkCounts": {
+              "passed": 24,
+              "total": 24
+            },
+            "hostForegroundHandshake": {
+              "requested": true,
+              "acknowledged": true,
+              "runAndProcessMatched": true,
+              "waitSeconds": 2.501030166669807,
+              "limitSeconds": 30,
+              "startupBackgroundNotifications": 0
+            },
+            "observedPosition": 8.0,
+            "observedRate": 1.25,
+            "paused": true,
+            "processRelaunchTested": true
+          },
+          "freshProcess": true,
+          "freshAudioSession": true,
+          "diskPreferencesPresentBeforeLoad": true,
+          "restoredPosition": 8.0,
+          "restoredRate": 1.25,
+          "restoreDidNotAutoplay": true,
+          "syntheticTerminationHandlerFlush": true,
+          "seedCheckpointSha256": "2981d671e3cf832ff07a7028aabd614afdcaefa5054ce4e2ca9f69fd86a475ef"
+        }
+      ]
+    }
+  },
+  "readerUI": {
+    "runID": "D3976355-6952-4491-AD5A-44F0EF669CBA",
+    "sourceReceiptSha256": "a127b0cdab606a61541d002ef028da700999d1dc4184352f4334bbe9cc0b7011",
+    "startedAt": "2026-12-10T06:05:27Z",
+    "finishedAt": "2026-12-10T06:06:11Z",
+    "ok": true,
+    "checks": {
+      "SVGGeometryAndColorPixels": true,
+      "annotationAddKeepsReadingListeningAndNarration": true,
+      "annotationDeleteRefreshesWithoutMovingPositions": true,
+      "annotationIntentFixtureAvailable": true,
+      "bookmarkTimedFixtureRange": true,
+      "captionsExitRestoresUnchangedBookPage": true,
+      "captionsRenderListeningChapterWithoutReplacingReadingChapter": true,
+      "captionsShowVerifiedNarrationWithoutPageHighlight": true,
+      "captionsToggleDoesNotSeekPlayOrWritePositions": true,
+      "crossChapterBookmarkPreservesListening": true,
+      "crossChapterBookmarkRetainsExactAnchor": true,
+      "crossChapterFragmentNavigation": true,
+      "currentAnnotationOpenPreservesMainPositionsAndOptions": true,
+      "exactReflowAnchorRetained": true,
+      "explicitListenHasVerifiedSelectedWord": true,
+      "explicitListenMenuDispatchesSelectedVerifiedPassage": true,
+      "fontFamilyAndSizeApplied": true,
+      "footnoteAndLocalLinks": true,
+      "footnoteKeepsReadingPosition": true,
+      "inlineCopyExactText": true,
+      "inlineDefineDispatchesSelectedTerm": true,
+      "inlineDragExtendsSelection": true,
+      "inlineHighlightPersistsWithoutPopup": true,
+      "inlineLongPressSelectsOnRenderedPage": true,
+      "inlineRealPublicationGlyphHit": true,
+      "inlineSelectionClearsOnReflow": true,
+      "inlineSelectionHandlesAndEditingMenu": true,
+      "listeningPositionRecordingKeepsAnnotationIntent": true,
+      "longTextAndFragmentIndex": true,
+      "nativeCaptionsViewFixtures": true,
+      "nativeFootnoteText": true,
+      "nativeSVGImageDetail": true,
+      "nativeSecondaryUIFixtures": true,
+      "nativeSelectableText": true,
+      "nativeTableContent": true,
+      "nativeTextSelectionRange": true,
+      "naturalTimedToUntimedTransition": true,
+      "offlineOPDSFixtures": true,
+      "offlineStorytellerAcquisitionFixtures": true,
+      "offlineStorytellerKeychainFixtures": true,
+      "offlineStorytellerPositionFixtures": true,
+      "offlineStorytellerSyncFixtures": true,
+      "ordinaryFootnoteTailRetained": true,
+      "ordinaryTableRowRetained": true,
+      "ordinaryTapDoesNotSeekPlayOrOpenPopup": true,
+      "oversizedTableCaptionMarked": true,
+      "oversizedTableCellMarked": true,
+      "pageArrowsNavigateAcrossSectionBoundaries": true,
+      "persistentHighlightAppearsOnReadingSurface": true,
+      "persistentHighlightSurvivesAppearanceAndRotation": true,
+      "rasterAndSVGMetadata": true,
+      "readableLimitPublicationUnchanged": true,
+      "readableLimitWorkerAvailable": true,
+      "rejectedBookmarkPreservesListening": true,
+      "rejectedBookmarkPreservesReadingAndFollow": true,
+      "renderedFindCancellation": true,
+      "renderedFindExactRepeatedRange": true,
+      "renderedFindRowLimit": true,
+      "safeGlyphHitTestingRegression": true,
+      "sameChapterBookmarkPersistsExactAnchor": true,
+      "sameChapterBookmarkPreservesListening": true,
+      "staleAnnotationOpenRejectedAfter_followChoice": true,
+      "staleAnnotationOpenRejectedAfter_manualReading": true,
+      "staleAnnotationOpenRejectedAfter_resumeListening": true,
+      "staleAnnotationOpenRejectedAfter_resumeReading": true,
+      "storytellerActualRenderedSentenceLocator": true,
+      "syncReaderAppliesAndPersistsOnlyListeningAnchorWithoutAutoplay": true,
+      "syncReaderAppliesAndPersistsOnlyReadingAnchor": true,
+      "syncReaderAuthenticatedActionsAvailable": true,
+      "syncReaderAuthenticatedMoreSelection": true,
+      "syncReaderExplicitPlayUsesAppliedListeningCueWithoutFollowing": true,
+      "syncReaderListeningPublishRequiresExplicitConfirmation": true,
+      "syncReaderMoreExposesBoundEdition": true,
+      "syncReaderMoreSelectionOpensController": true,
+      "syncReaderPreviewDoesNotMoveLocalAnchors": true,
+      "syncReaderPublishRequiresExplicitConfirmation": true,
+      "syncReaderPullGatePersistsAfterReopen": true,
+      "syncReaderPullGateSurvivesReopening": true,
+      "syncReaderRequiresVerifiedAccount": true,
+      "syncReaderSignOutClearsSharedSession": true,
+      "syncReaderStalePreviewCannotCommit": true,
+      "syncReaderSyntheticAccountFixture": true,
+      "syncReaderSyntheticEditionBinding": true,
+      "syncReaderUncertainPublishRequiresPull": true,
+      "syncReaderUnknownWritePersistsPullGate": true,
+      "syncReaderVerifiedSyntheticRemoteSentence": true,
+      "tableRowsAndHeaders": true,
+      "textReaderCompactChromeAnd44PointTargets": true,
+      "timedReaderCompactChromeAnd44PointTargets": true,
+      "timedToTextFixtureReady": true,
+      "timedToUntimedRetainsListeningResume": true,
+      "typographyControlsAvailable": true,
+      "typographyPreservesReadingAnchor": true,
+      "typographyPreservesText": true,
+      "viewportReflowPreservesAnchor": true,
+      "visibleParagraphAccessibility": true,
+      "whitespaceHeavyFootnoteRejected": true
+    },
+    "checkCounts": {
+      "passed": 97,
+      "total": 97
+    },
+    "countScope": "Top-level JSON boolean assertions, excluding aggregate ok; component assertions retain separate counts.",
+    "components": {
+      "captionsView": {
+        "ok": true,
+        "parentRunID": "D3976355-6952-4491-AD5A-44F0EF669CBA",
+        "sourceField": "captionsView",
+        "checks": {
+          "allThemeStylesApplied": true,
+          "captionRestoresNativeSelection": true,
+          "changedTextUpdatesWithinCue": true,
+          "clearRemovesStalePublicationText": true,
+          "contextChangePreservesSelection": true,
+          "cueAndChapterIdentity": true,
+          "dynamicTypeRefreshRetainsText": true,
+          "emptyTextUsesUnavailableState": true,
+          "exactUnicodeCaption": true,
+          "fontReductionKeepsScrollableContentVisible": true,
+          "hiddenViewClearsNativeSelection": true,
+          "loadingMessageDistinctFromCaption": true,
+          "longFragmentRetainedAndScrollable": true,
+          "nativeSelectionWithoutEditing": true,
+          "naturalDirection": true,
+          "newCueClearsSelection": true,
+          "noWordHighlight": true,
+          "readableBounds1024": true,
+          "readableBounds320": true,
+          "readableBounds768": true,
+          "sameCuePreservesScrolledText": true,
+          "sameCuePreservesSelection": true,
+          "sameMessageIdempotent": true,
+          "themePreservesCaption_day": true,
+          "themePreservesCaption_night": true,
+          "themePreservesCaption_sepia": true
+        },
+        "checkCounts": {
+          "passed": 26,
+          "total": 26
+        }
+      },
+      "playbackControls": {
+        "ok": true,
+        "parentRunID": "D3976355-6952-4491-AD5A-44F0EF669CBA",
+        "sourceField": "nativeTapGeometry",
+        "checks": {
+          "accessibilitySeekAdjustsAndClamps": true,
+          "allActionsHaveAccessibilityLabels": true,
+          "disabledFollowKeepsVisibleTitle": true,
+          "failedWithoutListeningPositionDisablesPlay": true,
+          "loadingAllowsPauseButNotSeekOrSkip": true,
+          "portraitLandscapeCompactTargets": true,
+          "savedListeningAnchorRestoresBeforeTimelineTransport": true,
+          "scrubCancelRestoresLatestClock": true,
+          "scrubCommitsOnceInSourceSeconds": true,
+          "scrubDoesNotSeekOrFollowClock": true,
+          "shortSectionKeepsExactSeekRange": true,
+          "sleepCountdownAndRewindLabel": true,
+          "sleepSectionModeLabel": true,
+          "sourceSecondsUnaffectedByRate": true,
+          "speedAdjustmentsAndBounds": true,
+          "speedAdjustmentsUse44PointTargets": true,
+          "tapHitsNativeVisibleGlyph": true,
+          "tapMapsNarrowestTimedRange": true,
+          "tapRejectsMarginAndOffscreen": true,
+          "tapRejectsNativeLink": true,
+          "tapRejectsUntimedAndMissingText": true,
+          "tapRejectsWhitespace": true,
+          "tapTrailingGlyphStaysInCue": true,
+          "transportAndPositionCallbacks": true,
+          "transportSymbolsAndSeparatePositionActions": true,
+          "voiceOverFollowsVisualControlOrder": true
+        },
+        "checkCounts": {
+          "passed": 26,
+          "total": 26
+        }
+      },
+      "secondaryUI": {
+        "ok": true,
+        "parentRunID": "D3976355-6952-4491-AD5A-44F0EF669CBA",
+        "sourceField": "secondaryUI",
+        "checks": {
+          "libraryCompactAndTabletControlsRemainReachable": true,
+          "libraryRowsFitAndKeepTwoAccessiblePositions": true,
+          "libraryScopedSearchAndEmptyRecoveryDoNotOpenABook": true,
+          "librarySearchTextFieldAndScopesNeverOverlap": true,
+          "librarySortActionsChangeOrderAndNotifyOnce": true,
+          "librarySourcesUsesVisibleAnchorWithoutSelectingABook": true,
+          "noteCancelProtectsChangedDraftWithoutSaving": true,
+          "noteFailedSaveKeepsEditableDraftAndFeedback": true,
+          "noteLargeTypeLayoutKeepsEditorAndStatusAboveKeyboard": true,
+          "noteLimitRejectsOverflowWithoutTruncatingCharacters": true,
+          "noteSuccessfulSaveClosesOnceAndRejectsDuplicateAction": true
+        },
+        "checkCounts": {
+          "passed": 11,
+          "total": 11
+        }
+      }
+    },
+    "metrics": {
+      "peakResidentBytes": 36409344,
+      "portraitPageCount": 23,
+      "landscapePageCount": 42
+    }
+  },
+  "uiSuites": [
+    {
+      "runID": "D6682BE8-7494-4CA6-A238-65B1A0321D8B",
+      "sourceReceiptSha256": "98723296684088a6294432c2b76ee0719c744fa41bb980798cd32d0b2948a0c2",
+      "startedAt": "2026-12-10T06:06:18Z",
+      "finishedAt": "2026-12-10T06:06:41Z",
+      "ok": true,
+      "id": "appearance",
+      "checks": {
+        "appearanceDoesNotChangeStoredPositions": true,
+        "appearanceWhileNarrationContinues": true,
+        "appliedBookAppearanceAndMargins": true,
+        "boundedOptions": true,
+        "brightnessOwnershipAndExternalChange": true,
+        "cancelLeavesSavedBookAppearance": true,
+        "fixtureBooksAvailable": true,
+        "foregroundBrightnessReapplied": true,
+        "fullscreenExitAndAnchor": true,
+        "fullscreenExitRestoresLayout": true,
+        "fullscreenHidesChromeAndExpandsPage": true,
+        "longTextFixture": true,
+        "marginReflowPreservesTextAnchor": true,
+        "nativeContentWidthChanged": true,
+        "nativeDisplayControlsAvailable": true,
+        "nativeSettingsSections": true,
+        "perBookIsolation": true,
+        "persistentAppearanceRepository": true,
+        "physicalScreenBrightnessApplied": true,
+        "physicalScreenBrightnessRestored": true,
+        "publicOrientationMaskPolicy": true,
+        "readerUsesLockedOrientationMask": true,
+        "readingAppearance44PointAdjusters": true,
+        "reopenedBookAppearanceAndAnchor": true,
+        "resetDefaultsPreservesAnchor": true,
+        "secondBookOwnAppearance": true,
+        "secondBookUsesLegacyDefaults": true,
+        "settingsDraftChanged": true,
+        "unlockAndSystemBrightness": true
+      },
+      "checkCounts": {
+        "passed": 29,
+        "total": 29
+      },
+      "metrics": {
+        "peakResidentBytes": 29925376,
+        "normalHeight": 924.0,
+        "fullscreenHeight": 980.0,
+        "originalTextWidth": 696.0,
+        "newTextWidth": 608.0
+      }
+    },
+    {
+      "runID": "C66645C9-7A7A-44E5-85A7-7C56E3CBA74C",
+      "sourceReceiptSha256": "530629ef11609d9a3882a02f294458e7be6e2d49bbbbc26166026b63f9a36638",
+      "startedAt": "2026-12-10T06:06:45Z",
+      "finishedAt": "2026-12-10T06:06:46Z",
+      "ok": true,
+      "id": "catalog",
+      "checks": {
+        "accessibleCell": true,
+        "actualMobyCover": true,
+        "actualMobyMetadata": true,
+        "authorSort": true,
+        "badCoverCRCRejected": true,
+        "boundedArchiveReadRejectsOversize": true,
+        "boundedReads": true,
+        "coldMetadataScans": true,
+        "declaredOrganization": true,
+        "epub2CoverAndAuthor": true,
+        "epub3CoverAndTitle": true,
+        "fixturesAvailable": true,
+        "incrementalAddedChangedRemoved": true,
+        "independentPositionsSaved": true,
+        "independentProgress": true,
+        "invalidArchiveIsolated": true,
+        "isolatedDatabases": true,
+        "missingMemberRejected": true,
+        "nativeAuthorSort": true,
+        "nativeCellCoverAndProgress": true,
+        "nativeTitleSort": true,
+        "noCoverPlaceholder": true,
+        "noExtractedDirectories": true,
+        "oldPositionNotAppliedToReplacement": true,
+        "organizationKeepsProgressAndSelection": true,
+        "persistentMetadataAndCovers": true,
+        "recentSort": true,
+        "replacementInvalidation": true,
+        "scopedOrganization": true,
+        "searchAuthor": true,
+        "secondWarmNoReads": true,
+        "seriesSort": true,
+        "sourceTimeSummary": true,
+        "staleSummaryNotClaimed": true,
+        "summaryPersisted": true,
+        "temporaryCopiesRemoved": true,
+        "textOnlyProgress": true,
+        "titleSort": true,
+        "unchangedNoArchiveReads": true,
+        "unsafeMemberRejected": true
+      },
+      "checkCounts": {
+        "passed": 40,
+        "total": 40
+      },
+      "metrics": {
+        "coverBytes": 18248
+      }
+    }
+  ],
+  "epubRegression": {
+    "passed": 10,
+    "total": 10,
+    "allPassed": true,
+    "summaryReceiptSha256": "c6bdac6b105f8a256887cce9b4be118e48e5b45c38ab4f5a953a73de15311654",
+    "suites": [
+      {
+        "runID": "67A60E54-BD3F-4553-B00F-D7F71DB03541",
+        "sourceReceiptSha256": "bd028f10ca7ca0939ee79458041ceb6fa3c71781aabe70501b8d5ff47ebae33f",
+        "startedAt": "2026-12-10T06:07:02Z",
+        "finishedAt": "2026-12-10T06:07:50Z",
+        "ok": true,
+        "physicalEventsTested": {
+          "physicalRotationTested": false,
+          "headphoneButtonsTested": false,
+          "voiceOverGesturesTested": false,
+          "touchDeliveryTested": false
+        },
+        "id": "p0-engine",
+        "metrics": {
+          "peakResidentBytes": 34648064,
+          "playbackRate": 1
+        },
+        "backend": "AVAudioEngine",
+        "reportedBooleanFields": {
+          "headphoneButtonsTested": false,
+          "legacyForegroundActionProgrammatic": true,
+          "physicalRotationTested": false,
+          "touchDeliveryTested": false,
+          "voiceOverGesturesTested": false
+        },
+        "checks": {
+          "audioHandoffPreservesIndependentReading": true,
+          "databaseContainsDifferentReadingAndListeningChapters": true,
+          "explicitFollowAfterLegacyReadingReveal": true,
+          "followDoesNotRestartPausedAudio": true,
+          "followLayoutKeepsNarrationAndReadingAnchor": true,
+          "followRevealsCueAndKeepsReadingAnchor": true,
+          "foregroundFollowSuccessorAvailable": true,
+          "independentChapterAnchorsSaved": true,
+          "legacyPausedReadingAnchorRestored": true,
+          "legacyPausedReadingSnapshotSaved": true,
+          "legacyPausedReadingSurvivesForegroundAndCue": true,
+          "manualReadingAnchorVisible": true,
+          "manualReadingPositionSaved": true,
+          "nextLinearAudioChapterAvailable": true,
+          "playbackControlsAndHitTesting": true,
+          "positionStorageAndMigration": true,
+          "readingModeBeforeAudioHandoff": true,
+          "readingResumePreservesPausedAudio": true,
+          "readyAudioThenAutomaticForegroundFollow": true,
+          "reopenRestoresIndependentPausedAudio": true,
+          "reopenRestoresIndependentReading": true,
+          "reopenRetainsFollowAndResumeMode": true,
+          "reopenedListeningResumesAndFollows": true,
+          "resumeListeningRestoresAudioAndFollow": true,
+          "resumeReadingDoesNotPauseOrSeekAudio": true,
+          "resumeReadingRestoresManualAnchor": true,
+          "seekPreservesIndependentReading": true,
+          "seekUsesLogicalChapterTime": true,
+          "tapEnablesFollowWithoutOverwritingReading": true,
+          "tapStartsSelectedCue": true,
+          "tapTargetHasNarration": true,
+          "timedReaderAndPositionModelReady": true,
+          "untimedNavigationKeepsListeningSession": true,
+          "untimedReadingAnchorIsIndependent": true,
+          "untimedSectionAvailable": true
+        },
+        "checkCounts": {
+          "passed": 35,
+          "total": 35
+        },
+        "countScope": "All entries in the native checks dictionary; components are counted separately.",
+        "components": {
+          "playbackControlsValidation": {
+            "ok": true,
+            "checks": {
+              "accessibilitySeekAdjustsAndClamps": true,
+              "allActionsHaveAccessibilityLabels": true,
+              "disabledFollowKeepsVisibleTitle": true,
+              "failedWithoutListeningPositionDisablesPlay": true,
+              "loadingAllowsPauseButNotSeekOrSkip": true,
+              "portraitLandscapeCompactTargets": true,
+              "savedListeningAnchorRestoresBeforeTimelineTransport": true,
+              "scrubCancelRestoresLatestClock": true,
+              "scrubCommitsOnceInSourceSeconds": true,
+              "scrubDoesNotSeekOrFollowClock": true,
+              "shortSectionKeepsExactSeekRange": true,
+              "sleepCountdownAndRewindLabel": true,
+              "sleepSectionModeLabel": true,
+              "sourceSecondsUnaffectedByRate": true,
+              "speedAdjustmentsAndBounds": true,
+              "speedAdjustmentsUse44PointTargets": true,
+              "tapHitsNativeVisibleGlyph": true,
+              "tapMapsNarrowestTimedRange": true,
+              "tapRejectsMarginAndOffscreen": true,
+              "tapRejectsNativeLink": true,
+              "tapRejectsUntimedAndMissingText": true,
+              "tapRejectsWhitespace": true,
+              "tapTrailingGlyphStaysInCue": true,
+              "transportAndPositionCallbacks": true,
+              "transportSymbolsAndSeparatePositionActions": true,
+              "voiceOverFollowsVisualControlOrder": true
+            },
+            "checkCounts": {
+              "passed": 26,
+              "total": 26
+            }
+          },
+          "positionStorageValidation": {
+            "ok": true,
+            "checks": {
+              "annotationExportPreservesUnicodeAndLocalLocation": true,
+              "annotationFingerprintRejectsChangedContext": true,
+              "annotationOverlayBoundsLayerWork": true,
+              "annotationOverlayClipsToViewport": true,
+              "annotationOverlayProvesSmallCapsMapping": true,
+              "annotationOverlayVerifiesAndMerges": true,
+              "annotationRejectsInvalidWrites": true,
+              "annotationRejectsSplitAndStaleRanges": true,
+              "annotationScopedEditAndDelete": true,
+              "annotationStoredRangeRejectsInvalidValues": true,
+              "bookmarkDeleteIsIdempotent": true,
+              "bookmarkDeletePreservesOtherBook": true,
+              "bookmarkPersistsBeforePositionSave": true,
+              "catalogSeesMigratedPositionAndOriginalTimestamp": true,
+              "dictionarySelectionBounds": true,
+              "duplicateBookmarkPreservesRecord": true,
+              "durableMigrationUsesRecentLegacySnapshot": true,
+              "durableRecordNotOverwrittenOnReopen": true,
+              "exactAnnotationPersists": true,
+              "followDoesNotSeekOrRewriteAnchors": true,
+              "freshBookHasReadingAnchorWithoutAudio": true,
+              "identitySurvivesMountNumberChange": true,
+              "independentAnchorsPersistAcrossReopen": true,
+              "invalidRecordIsAtomic": true,
+              "invalidSaveDoesNotOverwrite": true,
+              "legacyAppearanceMigratesAcrossMountChange": true,
+              "legacyPlainMigration": true,
+              "legacyRowsRemainAvailable": true,
+              "legacyTimedMigration": true,
+              "listeningDoesNotMoveReading": true,
+              "malformedOffsetRejected": true,
+              "negativeAnchorRejected": true,
+              "negativeBookmarkRejected": true,
+              "offsetClampedToCue": true,
+              "readingDoesNotMoveListening": true,
+              "replacementDoesNotReuseIdentity": true,
+              "resumeListeningPreservesReading": true,
+              "resumeModePersists": true,
+              "resumeReadingPreservesAudio": true,
+              "snapshotIsImmutable": true
+            },
+            "checkCounts": {
+              "passed": 40,
+              "total": 40
+            }
+          }
+        },
+        "diagnosticCounters": {
+          "fallbackCount": 0,
+          "underrunCount": 0
+        }
+      },
+      {
+        "runID": "0EC3212A-B4C6-41FA-8863-6791E5F37F93",
+        "sourceReceiptSha256": "c627e936fd5437c15ceead7b6d74e3bb2b7d1d4a0970eef8e878ae1366c9d63c",
+        "startedAt": "2026-12-10T06:48:10Z",
+        "finishedAt": "2026-12-10T06:48:47Z",
+        "ok": true,
+        "id": "listening-engine",
+        "metrics": {
+          "backgroundSeconds": 10.57847809791565,
+          "backgroundSourceAdvance": 3.181133786848072,
+          "countdownWallSeconds": 2.1003659166666466,
+          "countdownSourceSeconds": 4.086712018140588,
+          "observedRewindSourceSeconds": 10.0
+        },
+        "backend": "AVAudioEngine",
+        "reportedBooleanFields": {
+          "backgroundObserved": true,
+          "backgroundRequested": true,
+          "readyForBackground": false
+        },
+        "checks": {
+          "automaticRewindResumesCorrectly": true,
+          "backgroundTimerArmed": true,
+          "canceledTimerDoesNotPause": true,
+          "controlsLayoutAndAccessibility": true,
+          "countdownArmed": true,
+          "manualSeekAfterPause": true,
+          "manualSeekCancelsRewind": true,
+          "pausedSourceSeek": true,
+          "preparedEndOfSection": true,
+          "realBackgroundTimerPausedBeforeReturn": true,
+          "resumeAfterSectionEndAdvances": true,
+          "sectionTimerArmed": true,
+          "sectionTimerPreventsHandoff": true,
+          "sleepPauseRemainsPaused": true,
+          "timedChapterReady": true,
+          "timedPauseAtDoubleSpeed": true,
+          "timerCancellationAccepted": true
+        },
+        "checkCounts": {
+          "passed": 17,
+          "total": 17
+        },
+        "countScope": "All entries in the native checks dictionary; components are counted separately.",
+        "sameProcessAfterForegroundReturn": true,
+        "diagnosticCounters": {
+          "fallbackCount": 0,
+          "underrunCount": 0
+        }
+      },
+      {
+        "runID": "5800E8DD-9B0B-4D18-ACC6-E62DD54634E5",
+        "sourceReceiptSha256": "daca92e7ffba58c633df6a1c7ef5aac3c18e069c3e562336d3ee65f6b6869500",
+        "startedAt": "2026-12-10T06:48:52Z",
+        "finishedAt": "2026-12-10T06:49:40Z",
+        "ok": true,
+        "id": "transitions-engine",
+        "metrics": {
+          "chapterHandoffSeconds": 0.09578787500004182
+        },
+        "backend": "AVAudioEngine",
+        "reportedBooleanFields": {
+          "chapterHandoff": true,
+          "chapterPrefetchHit": true,
+          "chapterPreparedDecoder": true,
+          "initialPlayback": true,
+          "pauseStable": true,
+          "preparedBoundaryMode": false,
+          "resourceHandoff": true,
+          "resumeAdvanced": true
+        },
+        "checks": {
+          "initialPlayback": true,
+          "chapterHandoff": true,
+          "resourceHandoff": true,
+          "pauseStable": true,
+          "resumeAdvanced": true
+        },
+        "checkCounts": {
+          "passed": 5,
+          "total": 5
+        },
+        "countScope": "Named transition outcomes and resource cases; the native report supplies no canonical total assertion count.",
+        "preparedBoundaryMode": false,
+        "resourceBoundaries": {
+          "passed": 5,
+          "total": 5,
+          "cases": [
+            {
+              "reportedBooleanFields": {
+                "clockAdvanced": true,
+                "prefetched": false,
+                "preparedDecoder": true
+              },
+              "metrics": {
+                "boundaryToPlaySeconds": 0.0,
+                "seekToHandoffSeconds": 2.765437625000004,
+                "glyphRects": 1
+              }
+            },
+            {
+              "reportedBooleanFields": {
+                "clockAdvanced": true,
+                "prefetched": false,
+                "preparedDecoder": true
+              },
+              "metrics": {
+                "boundaryToPlaySeconds": 0.0,
+                "seekToHandoffSeconds": 1.5253660833333242,
+                "glyphRects": 4
+              }
+            },
+            {
+              "reportedBooleanFields": {
+                "clockAdvanced": true,
+                "prefetched": false,
+                "preparedDecoder": true
+              },
+              "metrics": {
+                "boundaryToPlaySeconds": 0.0,
+                "seekToHandoffSeconds": 2.0723076666666884,
+                "glyphRects": 2
+              }
+            },
+            {
+              "reportedBooleanFields": {
+                "clockAdvanced": true,
+                "prefetched": false,
+                "preparedDecoder": true
+              },
+              "metrics": {
+                "boundaryToPlaySeconds": 0.0,
+                "seekToHandoffSeconds": 1.3804903333333414,
+                "glyphRects": 1
+              }
+            },
+            {
+              "reportedBooleanFields": {
+                "clockAdvanced": true,
+                "prefetched": false,
+                "preparedDecoder": true
+              },
+              "metrics": {
+                "boundaryToPlaySeconds": 0.0,
+                "seekToHandoffSeconds": 1.1178526250000687,
+                "glyphRects": 3
+              }
+            }
+          ]
+        },
+        "diagnosticCounters": {
+          "fallbackCount": 0,
+          "underrunCount": 0
+        }
+      },
+      {
+        "runID": "970204CD-1EC6-4283-B5F0-67DB480BC254",
+        "sourceReceiptSha256": "bbd594b6c9bfe7ee3ef4bf216186721920137bc7a09a78bb296a4ab05c26d1c2",
+        "startedAt": "2026-12-10T06:49:43Z",
+        "finishedAt": "2026-12-10T06:50:31Z",
+        "ok": true,
+        "id": "prepared-engine",
+        "metrics": {
+          "chapterHandoffSeconds": 0.0938866249999819
+        },
+        "backend": "AVAudioEngine",
+        "reportedBooleanFields": {
+          "chapterHandoff": true,
+          "chapterPrefetchHit": true,
+          "chapterPreparedDecoder": true,
+          "initialPlayback": true,
+          "pauseStable": true,
+          "preparedBoundaryMode": true,
+          "resourceHandoff": true,
+          "resumeAdvanced": true
+        },
+        "checks": {
+          "initialPlayback": true,
+          "chapterHandoff": true,
+          "resourceHandoff": true,
+          "pauseStable": true,
+          "resumeAdvanced": true,
+          "chapterPreparedDecoder": true,
+          "chapterPreparedText": true
+        },
+        "checkCounts": {
+          "passed": 7,
+          "total": 7
+        },
+        "countScope": "Named transition outcomes and resource cases; the native report supplies no canonical total assertion count.",
+        "preparedBoundaryMode": true,
+        "resourceBoundaries": {
+          "passed": 5,
+          "total": 5,
+          "cases": [
+            {
+              "reportedBooleanFields": {
+                "clockAdvanced": true,
+                "prefetched": true,
+                "preparedDecoder": true
+              },
+              "metrics": {
+                "boundaryToPlaySeconds": 0.0,
+                "seekToHandoffSeconds": 0.9786858333333157,
+                "glyphRects": 1
+              }
+            },
+            {
+              "reportedBooleanFields": {
+                "clockAdvanced": true,
+                "prefetched": true,
+                "preparedDecoder": true
+              },
+              "metrics": {
+                "boundaryToPlaySeconds": 0.0,
+                "seekToHandoffSeconds": 0.9685309166666229,
+                "glyphRects": 4
+              }
+            },
+            {
+              "reportedBooleanFields": {
+                "clockAdvanced": true,
+                "prefetched": false,
+                "preparedDecoder": true
+              },
+              "metrics": {
+                "boundaryToPlaySeconds": 0.0,
+                "seekToHandoffSeconds": 1.5000378333334083,
+                "glyphRects": 2
+              }
+            },
+            {
+              "reportedBooleanFields": {
+                "clockAdvanced": true,
+                "prefetched": true,
+                "preparedDecoder": true
+              },
+              "metrics": {
+                "boundaryToPlaySeconds": 0.0,
+                "seekToHandoffSeconds": 1.0003430833332914,
+                "glyphRects": 1
+              }
+            },
+            {
+              "reportedBooleanFields": {
+                "clockAdvanced": true,
+                "prefetched": true,
+                "preparedDecoder": true
+              },
+              "metrics": {
+                "boundaryToPlaySeconds": 0.0,
+                "seekToHandoffSeconds": 0.9000752083334191,
+                "glyphRects": 3
+              }
+            }
+          ]
+        },
+        "diagnosticCounters": {
+          "fallbackCount": 0,
+          "underrunCount": 0
+        }
+      },
+      {
+        "runID": "A8291C03-F792-4ABF-9137-D6AD2EC174F8",
+        "sourceReceiptSha256": "6d298808786efbdf1b088e749a98542524e76fab04b30707d1c36fd280e5cc80",
+        "startedAt": "2026-12-10T06:50:40Z",
+        "finishedAt": "2026-12-10T06:51:49Z",
+        "ok": true,
+        "id": "lifecycle-engine",
+        "metrics": {
+          "playbackRate": 1.0,
+          "requiredBackgroundSeconds": 60.0,
+          "backgroundSeconds": 60.087213541666756,
+          "audioAdvanceSeconds": 59.905215419500564,
+          "expectedAudioAdvanceSeconds": 60.087213541666756,
+          "clockErrorSeconds": -0.18199812216619193,
+          "handoffSeconds": 0.10911520833326449
+        },
+        "backend": "AVAudioEngine",
+        "reportedBooleanFields": {
+          "backgroundObserved": true,
+          "chapterHandoff": true,
+          "directPause": true,
+          "directPlay": true,
+          "directResume": true,
+          "displayLoading": false,
+          "followPlayback": true,
+          "lastHandoffPrepared": true,
+          "manualPauseSuppressesInterruptionResume": true,
+          "nowPlayingMetadata": true,
+          "pauseClockStable": true,
+          "preparedDecoder": true,
+          "readyForBackground": true,
+          "remoteHandlersRegistered": true,
+          "skipBackward": true,
+          "skipForward": true,
+          "syntheticInterruptionPauses": true,
+          "syntheticInterruptionResumes": true,
+          "syntheticRouteChangePauses": true
+        },
+        "sameProcessAfterForegroundReturn": true,
+        "checks": {
+          "backgroundObserved": true,
+          "chapterHandoff": true,
+          "directPlay": true,
+          "directPause": true,
+          "directResume": true,
+          "nowPlayingMetadata": true,
+          "pauseClockStable": true,
+          "remoteHandlersRegistered": true,
+          "skipBackward": true,
+          "skipForward": true,
+          "syntheticInterruptionPauses": true,
+          "syntheticInterruptionResumes": true,
+          "manualPauseSuppressesInterruptionResume": true,
+          "syntheticRouteChangePauses": true,
+          "preparedDecoder": true
+        },
+        "checkCounts": {
+          "passed": 15,
+          "total": 15
+        },
+        "countScope": "Named lifecycle outcomes; the native report supplies no canonical total assertion count.",
+        "foregroundFollow": {
+          "ok": true,
+          "pageContainsCue": true,
+          "originalAudioOK": true,
+          "runIDMatchesLifecycle": true,
+          "applicationState": 0,
+          "observedAt": "2026-12-10T06:51:54Z"
+        },
+        "diagnosticCounters": {
+          "fallbackCount": 0,
+          "underrunCount": 0
+        }
+      },
+      {
+        "runID": "D4FDA681-3BDA-4365-8805-AA00FA6CCB8F",
+        "sourceReceiptSha256": "f2bad2908388e18e8e890d68173fad5afd608250a6f19fca35e23de21eb481de",
+        "startedAt": "2026-12-10T06:52:03Z",
+        "finishedAt": "2026-12-10T06:52:58Z",
+        "ok": true,
+        "physicalEventsTested": {
+          "physicalRotationTested": false,
+          "headphoneButtonsTested": false,
+          "voiceOverGesturesTested": false,
+          "touchDeliveryTested": false
+        },
+        "id": "p0-player",
+        "metrics": {
+          "peakResidentBytes": 32391168,
+          "playbackRate": 1
+        },
+        "backend": "AVAudioPlayer",
+        "reportedBooleanFields": {
+          "headphoneButtonsTested": false,
+          "legacyForegroundActionProgrammatic": true,
+          "physicalRotationTested": false,
+          "touchDeliveryTested": false,
+          "voiceOverGesturesTested": false
+        },
+        "checks": {
+          "audioHandoffPreservesIndependentReading": true,
+          "databaseContainsDifferentReadingAndListeningChapters": true,
+          "explicitFollowAfterLegacyReadingReveal": true,
+          "followDoesNotRestartPausedAudio": true,
+          "followLayoutKeepsNarrationAndReadingAnchor": true,
+          "followRevealsCueAndKeepsReadingAnchor": true,
+          "foregroundFollowSuccessorAvailable": true,
+          "independentChapterAnchorsSaved": true,
+          "legacyPausedReadingAnchorRestored": true,
+          "legacyPausedReadingSnapshotSaved": true,
+          "legacyPausedReadingSurvivesForegroundAndCue": true,
+          "manualReadingAnchorVisible": true,
+          "manualReadingPositionSaved": true,
+          "nextLinearAudioChapterAvailable": true,
+          "playbackControlsAndHitTesting": true,
+          "positionStorageAndMigration": true,
+          "readingModeBeforeAudioHandoff": true,
+          "readingResumePreservesPausedAudio": true,
+          "readyAudioThenAutomaticForegroundFollow": true,
+          "reopenRestoresIndependentPausedAudio": true,
+          "reopenRestoresIndependentReading": true,
+          "reopenRetainsFollowAndResumeMode": true,
+          "reopenedListeningResumesAndFollows": true,
+          "resumeListeningRestoresAudioAndFollow": true,
+          "resumeReadingDoesNotPauseOrSeekAudio": true,
+          "resumeReadingRestoresManualAnchor": true,
+          "seekPreservesIndependentReading": true,
+          "seekUsesLogicalChapterTime": true,
+          "tapEnablesFollowWithoutOverwritingReading": true,
+          "tapStartsSelectedCue": true,
+          "tapTargetHasNarration": true,
+          "timedReaderAndPositionModelReady": true,
+          "untimedNavigationKeepsListeningSession": true,
+          "untimedReadingAnchorIsIndependent": true,
+          "untimedSectionAvailable": true
+        },
+        "checkCounts": {
+          "passed": 35,
+          "total": 35
+        },
+        "countScope": "All entries in the native checks dictionary; components are counted separately.",
+        "components": {
+          "playbackControlsValidation": {
+            "ok": true,
+            "checks": {
+              "accessibilitySeekAdjustsAndClamps": true,
+              "allActionsHaveAccessibilityLabels": true,
+              "disabledFollowKeepsVisibleTitle": true,
+              "failedWithoutListeningPositionDisablesPlay": true,
+              "loadingAllowsPauseButNotSeekOrSkip": true,
+              "portraitLandscapeCompactTargets": true,
+              "savedListeningAnchorRestoresBeforeTimelineTransport": true,
+              "scrubCancelRestoresLatestClock": true,
+              "scrubCommitsOnceInSourceSeconds": true,
+              "scrubDoesNotSeekOrFollowClock": true,
+              "shortSectionKeepsExactSeekRange": true,
+              "sleepCountdownAndRewindLabel": true,
+              "sleepSectionModeLabel": true,
+              "sourceSecondsUnaffectedByRate": true,
+              "speedAdjustmentsAndBounds": true,
+              "speedAdjustmentsUse44PointTargets": true,
+              "tapHitsNativeVisibleGlyph": true,
+              "tapMapsNarrowestTimedRange": true,
+              "tapRejectsMarginAndOffscreen": true,
+              "tapRejectsNativeLink": true,
+              "tapRejectsUntimedAndMissingText": true,
+              "tapRejectsWhitespace": true,
+              "tapTrailingGlyphStaysInCue": true,
+              "transportAndPositionCallbacks": true,
+              "transportSymbolsAndSeparatePositionActions": true,
+              "voiceOverFollowsVisualControlOrder": true
+            },
+            "checkCounts": {
+              "passed": 26,
+              "total": 26
+            }
+          },
+          "positionStorageValidation": {
+            "ok": true,
+            "checks": {
+              "annotationExportPreservesUnicodeAndLocalLocation": true,
+              "annotationFingerprintRejectsChangedContext": true,
+              "annotationOverlayBoundsLayerWork": true,
+              "annotationOverlayClipsToViewport": true,
+              "annotationOverlayProvesSmallCapsMapping": true,
+              "annotationOverlayVerifiesAndMerges": true,
+              "annotationRejectsInvalidWrites": true,
+              "annotationRejectsSplitAndStaleRanges": true,
+              "annotationScopedEditAndDelete": true,
+              "annotationStoredRangeRejectsInvalidValues": true,
+              "bookmarkDeleteIsIdempotent": true,
+              "bookmarkDeletePreservesOtherBook": true,
+              "bookmarkPersistsBeforePositionSave": true,
+              "catalogSeesMigratedPositionAndOriginalTimestamp": true,
+              "dictionarySelectionBounds": true,
+              "duplicateBookmarkPreservesRecord": true,
+              "durableMigrationUsesRecentLegacySnapshot": true,
+              "durableRecordNotOverwrittenOnReopen": true,
+              "exactAnnotationPersists": true,
+              "followDoesNotSeekOrRewriteAnchors": true,
+              "freshBookHasReadingAnchorWithoutAudio": true,
+              "identitySurvivesMountNumberChange": true,
+              "independentAnchorsPersistAcrossReopen": true,
+              "invalidRecordIsAtomic": true,
+              "invalidSaveDoesNotOverwrite": true,
+              "legacyAppearanceMigratesAcrossMountChange": true,
+              "legacyPlainMigration": true,
+              "legacyRowsRemainAvailable": true,
+              "legacyTimedMigration": true,
+              "listeningDoesNotMoveReading": true,
+              "malformedOffsetRejected": true,
+              "negativeAnchorRejected": true,
+              "negativeBookmarkRejected": true,
+              "offsetClampedToCue": true,
+              "readingDoesNotMoveListening": true,
+              "replacementDoesNotReuseIdentity": true,
+              "resumeListeningPreservesReading": true,
+              "resumeModePersists": true,
+              "resumeReadingPreservesAudio": true,
+              "snapshotIsImmutable": true
+            },
+            "checkCounts": {
+              "passed": 40,
+              "total": 40
+            }
+          }
+        },
+        "diagnosticCounters": {
+          "fallbackCount": 0,
+          "underrunCount": 0
+        }
+      },
+      {
+        "runID": "332DA2A3-481C-49CC-84A7-1CED8E4AE014",
+        "sourceReceiptSha256": "58c5635f27741f6b54088f853b0366e4032320fc75b1d51372d70651f76a2c3c",
+        "startedAt": "2026-12-10T06:53:06Z",
+        "finishedAt": "2026-12-10T06:53:42Z",
+        "ok": true,
+        "id": "listening-player",
+        "metrics": {
+          "backgroundSeconds": 13.231211066246033,
+          "backgroundSourceAdvance": 3.1154648526077096,
+          "countdownWallSeconds": 2.200504083333385,
+          "countdownSourceSeconds": 4.25462585034014,
+          "observedRewindSourceSeconds": 9.63102040816327
+        },
+        "backend": "AVAudioPlayer",
+        "reportedBooleanFields": {
+          "backgroundObserved": true,
+          "backgroundRequested": true,
+          "readyForBackground": false
+        },
+        "checks": {
+          "automaticRewindResumesCorrectly": true,
+          "backgroundTimerArmed": true,
+          "canceledTimerDoesNotPause": true,
+          "controlsLayoutAndAccessibility": true,
+          "countdownArmed": true,
+          "manualSeekAfterPause": true,
+          "manualSeekCancelsRewind": true,
+          "pausedSourceSeek": true,
+          "preparedEndOfSection": true,
+          "realBackgroundTimerPausedBeforeReturn": true,
+          "resumeAfterSectionEndAdvances": true,
+          "sectionTimerArmed": true,
+          "sectionTimerPreventsHandoff": true,
+          "sleepPauseRemainsPaused": true,
+          "timedChapterReady": true,
+          "timedPauseAtDoubleSpeed": true,
+          "timerCancellationAccepted": true
+        },
+        "checkCounts": {
+          "passed": 17,
+          "total": 17
+        },
+        "countScope": "All entries in the native checks dictionary; components are counted separately.",
+        "sameProcessAfterForegroundReturn": true,
+        "diagnosticCounters": {
+          "fallbackCount": 0,
+          "underrunCount": 0
+        }
+      },
+      {
+        "runID": "3222EC45-3690-451F-8B1A-0282F13F941D",
+        "sourceReceiptSha256": "7a73a5801b883844d612e7231e18e435711f13b07c79487fb22214e056307cfb",
+        "startedAt": "2026-12-10T06:53:47Z",
+        "finishedAt": "2026-12-10T06:54:31Z",
+        "ok": true,
+        "id": "transitions-player",
+        "metrics": {
+          "chapterHandoffSeconds": 0.06581083333333027
+        },
+        "backend": "AVAudioPlayer",
+        "reportedBooleanFields": {
+          "chapterHandoff": true,
+          "chapterPrefetchHit": true,
+          "chapterPreparedDecoder": true,
+          "initialPlayback": true,
+          "pauseStable": true,
+          "preparedBoundaryMode": false,
+          "resourceHandoff": true,
+          "resumeAdvanced": true
+        },
+        "checks": {
+          "initialPlayback": true,
+          "chapterHandoff": true,
+          "resourceHandoff": true,
+          "pauseStable": true,
+          "resumeAdvanced": true
+        },
+        "checkCounts": {
+          "passed": 5,
+          "total": 5
+        },
+        "countScope": "Named transition outcomes and resource cases; the native report supplies no canonical total assertion count.",
+        "preparedBoundaryMode": false,
+        "resourceBoundaries": {
+          "passed": 5,
+          "total": 5,
+          "cases": [
+            {
+              "reportedBooleanFields": {
+                "clockAdvanced": true,
+                "prefetched": true,
+                "preparedDecoder": false
+              },
+              "metrics": {
+                "boundaryToPlaySeconds": 1.296448625000039,
+                "seekToHandoffSeconds": 2.285897499999919,
+                "glyphRects": 1
+              }
+            },
+            {
+              "reportedBooleanFields": {
+                "clockAdvanced": true,
+                "prefetched": true,
+                "preparedDecoder": false
+              },
+              "metrics": {
+                "boundaryToPlaySeconds": 0.5320248333333666,
+                "seekToHandoffSeconds": 1.2436407499999405,
+                "glyphRects": 4
+              }
+            },
+            {
+              "reportedBooleanFields": {
+                "clockAdvanced": true,
+                "prefetched": true,
+                "preparedDecoder": false
+              },
+              "metrics": {
+                "boundaryToPlaySeconds": 0.392325666666693,
+                "seekToHandoffSeconds": 1.1350448333332679,
+                "glyphRects": 2
+              }
+            },
+            {
+              "reportedBooleanFields": {
+                "clockAdvanced": true,
+                "prefetched": true,
+                "preparedDecoder": false
+              },
+              "metrics": {
+                "boundaryToPlaySeconds": 0.20815995833334,
+                "seekToHandoffSeconds": 0.9056503750000502,
+                "glyphRects": 1
+              }
+            },
+            {
+              "reportedBooleanFields": {
+                "clockAdvanced": true,
+                "prefetched": true,
+                "preparedDecoder": true
+              },
+              "metrics": {
+                "boundaryToPlaySeconds": 0.09071204166673397,
+                "seekToHandoffSeconds": 0.8279960833333462,
+                "glyphRects": 3
+              }
+            }
+          ]
+        },
+        "diagnosticCounters": {
+          "fallbackCount": 0,
+          "underrunCount": 0
+        }
+      },
+      {
+        "runID": "DBD66382-CF4A-4409-81C0-580203A76011",
+        "sourceReceiptSha256": "38a8dcf398d342109e5412a1b21abc0a0dd84576563cd28ec678e720708a9830",
+        "startedAt": "2026-12-10T06:54:35Z",
+        "finishedAt": "2026-12-10T06:55:22Z",
+        "ok": true,
+        "id": "prepared-player",
+        "metrics": {
+          "chapterHandoffSeconds": 0.06468220833335181
+        },
+        "backend": "AVAudioPlayer",
+        "reportedBooleanFields": {
+          "chapterHandoff": true,
+          "chapterPrefetchHit": true,
+          "chapterPreparedDecoder": true,
+          "initialPlayback": true,
+          "pauseStable": true,
+          "preparedBoundaryMode": true,
+          "resourceHandoff": true,
+          "resumeAdvanced": true
+        },
+        "checks": {
+          "initialPlayback": true,
+          "chapterHandoff": true,
+          "resourceHandoff": true,
+          "pauseStable": true,
+          "resumeAdvanced": true,
+          "chapterPreparedDecoder": true,
+          "chapterPreparedText": true
+        },
+        "checkCounts": {
+          "passed": 7,
+          "total": 7
+        },
+        "countScope": "Named transition outcomes and resource cases; the native report supplies no canonical total assertion count.",
+        "preparedBoundaryMode": true,
+        "resourceBoundaries": {
+          "passed": 5,
+          "total": 5,
+          "cases": [
+            {
+              "reportedBooleanFields": {
+                "clockAdvanced": true,
+                "prefetched": true,
+                "preparedDecoder": true
+              },
+              "metrics": {
+                "boundaryToPlaySeconds": 0.13723941666671635,
+                "seekToHandoffSeconds": 0.9059893749999901,
+                "glyphRects": 1
+              }
+            },
+            {
+              "reportedBooleanFields": {
+                "clockAdvanced": true,
+                "prefetched": true,
+                "preparedDecoder": true
+              },
+              "metrics": {
+                "boundaryToPlaySeconds": 0.08830720833339001,
+                "seekToHandoffSeconds": 0.8996208333334152,
+                "glyphRects": 4
+              }
+            },
+            {
+              "reportedBooleanFields": {
+                "clockAdvanced": true,
+                "prefetched": true,
+                "preparedDecoder": true
+              },
+              "metrics": {
+                "boundaryToPlaySeconds": 0.09030808333329787,
+                "seekToHandoffSeconds": 0.8581298749999178,
+                "glyphRects": 2
+              }
+            },
+            {
+              "reportedBooleanFields": {
+                "clockAdvanced": true,
+                "prefetched": true,
+                "preparedDecoder": true
+              },
+              "metrics": {
+                "boundaryToPlaySeconds": 0.11641216666669152,
+                "seekToHandoffSeconds": 0.9867437916666404,
+                "glyphRects": 1
+              }
+            },
+            {
+              "reportedBooleanFields": {
+                "clockAdvanced": true,
+                "prefetched": true,
+                "preparedDecoder": true
+              },
+              "metrics": {
+                "boundaryToPlaySeconds": 0.08954774999995152,
+                "seekToHandoffSeconds": 0.9114698749999661,
+                "glyphRects": 3
+              }
+            }
+          ]
+        },
+        "diagnosticCounters": {
+          "fallbackCount": 0,
+          "underrunCount": 0
+        }
+      },
+      {
+        "runID": "0E7E776C-E0A7-4ABF-9ECF-837CE95F2C4A",
+        "sourceReceiptSha256": "8447f7313cf6bc91ffcccad6477d8e6d8b759b6b90f3977e2c0d372d70a746f6",
+        "startedAt": "2026-12-10T06:55:31Z",
+        "finishedAt": "2026-12-10T06:56:39Z",
+        "ok": true,
+        "id": "lifecycle-player",
+        "metrics": {
+          "playbackRate": 1.0,
+          "requiredBackgroundSeconds": 60.0,
+          "backgroundSeconds": 60.08336304166676,
+          "audioAdvanceSeconds": 59.960476190475674,
+          "expectedAudioAdvanceSeconds": 60.08336304166676,
+          "clockErrorSeconds": -0.12288685119108322,
+          "handoffSeconds": 0.06327729166662266
+        },
+        "backend": "AVAudioPlayer",
+        "reportedBooleanFields": {
+          "backgroundObserved": true,
+          "chapterHandoff": true,
+          "directPause": true,
+          "directPlay": true,
+          "directResume": true,
+          "displayLoading": false,
+          "followPlayback": true,
+          "lastHandoffPrepared": true,
+          "manualPauseSuppressesInterruptionResume": true,
+          "nowPlayingMetadata": true,
+          "pauseClockStable": true,
+          "preparedDecoder": true,
+          "readyForBackground": true,
+          "remoteHandlersRegistered": true,
+          "skipBackward": true,
+          "skipForward": true,
+          "syntheticInterruptionPauses": true,
+          "syntheticInterruptionResumes": true,
+          "syntheticRouteChangePauses": true
+        },
+        "sameProcessAfterForegroundReturn": true,
+        "checks": {
+          "backgroundObserved": true,
+          "chapterHandoff": true,
+          "directPlay": true,
+          "directPause": true,
+          "directResume": true,
+          "nowPlayingMetadata": true,
+          "pauseClockStable": true,
+          "remoteHandlersRegistered": true,
+          "skipBackward": true,
+          "skipForward": true,
+          "syntheticInterruptionPauses": true,
+          "syntheticInterruptionResumes": true,
+          "manualPauseSuppressesInterruptionResume": true,
+          "syntheticRouteChangePauses": true,
+          "preparedDecoder": true
+        },
+        "checkCounts": {
+          "passed": 15,
+          "total": 15
+        },
+        "countScope": "Named lifecycle outcomes; the native report supplies no canonical total assertion count.",
+        "foregroundFollow": {
+          "ok": true,
+          "pageContainsCue": true,
+          "originalAudioOK": true,
+          "runIDMatchesLifecycle": true,
+          "applicationState": 0,
+          "observedAt": "2026-12-10T06:56:44Z"
+        },
+        "diagnosticCounters": {
+          "fallbackCount": 0,
+          "underrunCount": 0
+        }
+      }
+    ]
+  },
+  "deployment": {
+    "status": "installed-and-two-distinct-ordinary-startups-verified",
+    "ordinaryInstalled": true,
+    "bundle": "local.dev.minstreltext",
+    "version": "0.26",
+    "build": 26,
+    "releaseArtifact": "reader-signed",
+    "databasePreservation": {
+      "preupgrade": {
+        "integrity": "ok",
+        "schema": 5,
+        "bytes": 40960,
+        "installedVersion": "0.25",
+        "installedBuild": "25",
+        "tableRowCounts": {
+          "reading_position": 3,
+          "bookmark": 0,
+          "annotation": 0,
+          "sqlite_sequence": 0
+        },
+        "sourceReceiptSha256": "d5b673999f651b0ee031441757cc2e53043540ed9e0999a34899ef59c3c45a51"
+      },
+      "postinstall": {
+        "integrity": "ok",
+        "schema": 5,
+        "bytes": 40960,
+        "installedVersion": "0.26",
+        "installedBuild": "26",
+        "tableRowCounts": {
+          "reading_position": 3,
+          "bookmark": 0,
+          "annotation": 0,
+          "sqlite_sequence": 0
+        },
+        "sourceReceiptSha256": "02bcb6a28b6960d08fbe1fcc12642cba3b7b9ba8b29b11fc5bee132b8d943ab1",
+        "databaseBytesUnchanged": true,
+        "allStoredRowsExceptUpdateTimePreserved": true,
+        "tableRowsPreserved": {
+          "reading_position": true,
+          "bookmark": true,
+          "annotation": true,
+          "sqlite_sequence": true
+        }
+      },
+      "first-launch": {
+        "integrity": "ok",
+        "schema": 5,
+        "bytes": 40960,
+        "installedVersion": "0.26",
+        "installedBuild": "26",
+        "tableRowCounts": {
+          "reading_position": 3,
+          "bookmark": 0,
+          "annotation": 0,
+          "sqlite_sequence": 0
+        },
+        "sourceReceiptSha256": "97297267da66049f9ab00bd68d6dd155689540c50631f10e6c415f6d65582750",
+        "databaseBytesUnchanged": false,
+        "allStoredRowsExceptUpdateTimePreserved": true,
+        "tableRowsPreserved": {
+          "reading_position": true,
+          "bookmark": true,
+          "annotation": true,
+          "sqlite_sequence": true
+        }
+      },
+      "second-launch": {
+        "integrity": "ok",
+        "schema": 5,
+        "bytes": 40960,
+        "installedVersion": "0.26",
+        "installedBuild": "26",
+        "tableRowCounts": {
+          "reading_position": 3,
+          "bookmark": 0,
+          "annotation": 0,
+          "sqlite_sequence": 0
+        },
+        "sourceReceiptSha256": "64441793cc757e8968ba32c12fe77e0ac6a3e773029037d92cad8490c934e701",
+        "databaseBytesUnchanged": false,
+        "allStoredRowsExceptUpdateTimePreserved": true,
+        "tableRowsPreserved": {
+          "reading_position": true,
+          "bookmark": true,
+          "annotation": true,
+          "sqlite_sequence": true
+        }
+      },
+      "final": {
+        "integrity": "ok",
+        "schema": 5,
+        "bytes": 40960,
+        "installedVersion": "0.26",
+        "installedBuild": "26",
+        "tableRowCounts": {
+          "reading_position": 3,
+          "bookmark": 0,
+          "annotation": 0,
+          "sqlite_sequence": 0
+        },
+        "sourceReceiptSha256": "20e4dc1558ca11e0975ae534f5932f993a628ff6be1f948f49ca2b82251762d3",
+        "databaseBytesUnchanged": false,
+        "allStoredRowsExceptUpdateTimePreserved": true,
+        "tableRowsPreserved": {
+          "reading_position": true,
+          "bookmark": true,
+          "annotation": true,
+          "sqlite_sequence": true
+        }
+      }
+    },
+    "ordinaryStartups": [
+      {
+        "runID": "C860B076-FCB2-49E3-8BB4-F021329568BD",
+        "sourceReceiptSha256": "a0f730c790f6bdedf8b7f141314d169627f4a9a4d0a9d08b1d999cd248f3f3c2",
+        "startedAt": "2026-12-10T06:47:26Z",
+        "phase": "first-launch",
+        "readySeconds": 3.5737782083332945,
+        "metrics": {
+          "pageCount": 6
+        },
+        "flags": {
+          "audioCacheHit": true
+        },
+        "backend": "AVAudioEngine",
+        "memory": {
+          "peakResidentBytes": 20537344,
+          "residentBytes": 18038784
+        }
+      },
+      {
+        "runID": "C98A2D27-5651-406D-AB2A-732B70F1BAB3",
+        "sourceReceiptSha256": "bd9e6a661a738e3da2d5418807d14facc3c835b9e2f806c337539ae551b7f639",
+        "startedAt": "2026-12-10T06:47:34Z",
+        "phase": "second-launch",
+        "readySeconds": 2.977899291666688,
+        "metrics": {
+          "pageCount": 6
+        },
+        "flags": {
+          "audioCacheHit": true
+        },
+        "backend": "AVAudioEngine",
+        "memory": {
+          "peakResidentBytes": 20393984,
+          "residentBytes": 18067456
+        }
+      }
+    ],
+    "cleanup": {
+      "ok": true,
+      "checks": {
+        "ordinaryVersion26InstalledBeforeCleanup": true,
+        "onlyIsolatedValidationBundleRequestedForUninstall": true,
+        "validationAppAbsentAfterCleanup": true,
+        "ordinaryVersion26InstalledAfterCleanup": true
+      },
+      "checkCounts": {
+        "passed": 4,
+        "total": 4
+      },
+      "sourceReceiptSha256": "2016406fb542094c0a165c6f0ad1e223628dda30abab8bcd7b758fa5e2cab158",
+      "finishedAt": "2026-12-10T06:58:00.785895Z",
+      "counts": {
+        "validationBundlesRemoved": 1,
+        "validationBundlesRemaining": 0
+      }
+    },
+    "sourceCompatibility": {
+      "offsetAndRateKeysUnchanged": true,
+      "preferencesBackupPerformed": false,
+      "scope": "Source comparison; actual NSUserDefaults across the upgrade were not exported."
+    },
+    "preservationScope": "The four recorded database tables and stored fields except update timestamps. Content rows, table-content hashes and database bytes are not included."
+  },
+  "visualEvidence": {
+    "status": "system-screenshot-hash-receipts-recorded",
+    "previewSummarySha256": "f0445cf2157aaa168a4366c6401ff8533e92d323a6a6c03196ab09832c35c8a6",
+    "previewObservations": [
+      {
+        "runID": "F539412A-9BDC-426B-9435-6EBE9D2AEE2A",
+        "sourceReceiptSha256": "b37b9a7df300d8dd1d7bd7c6a86b166002a768140a61f61aa785139a84e2e66b",
+        "startedAt": "2026-12-10T06:56:51Z",
+        "mode": "selection",
+        "observationOnly": true,
+        "file": "preview-selection.png",
+        "bytes": 184239,
+        "sha256": "4aa22a080c1a97dd60671c80c5ecf40caff6982313e18a98b555232d22d1b26a"
+      },
+      {
+        "runID": "329A1118-7DC2-467E-9539-D7AD929282B2",
+        "sourceReceiptSha256": "10312723bfbe1d0b2f24d1b70cb7a02bbcfe2c5974c42c5f8351cc99702c65a7",
+        "startedAt": "2026-12-10T06:57:09Z",
+        "mode": "captions",
+        "observationOnly": true,
+        "file": "preview-captions.png",
+        "bytes": 40912,
+        "sha256": "a358cca7481092de5393488511fd10bf7f31f10d2cc85f9cd15b46254be85387"
+      }
+    ],
+    "nativeScreens": [
+      {
+        "file": "reader-screen.png",
+        "bytes": 42412,
+        "sha256": "1a4bcdd665431827f23c56a06d78c7c3b1f8cff3949b5194ee5fd2b0affd91da"
+      },
+      {
+        "file": "appearance-screen.png",
+        "bytes": 267527,
+        "sha256": "0d8cb958841dde75cd940383e11e22db7b7c5a906ac5037f519d5447b3da233c"
+      },
+      {
+        "file": "catalog-screen.png",
+        "bytes": 61997,
+        "sha256": "348de66099eedc45ca517cf6f8467991fd5451a83021fe88c9e3ea42e82d4960"
+      },
+      {
+        "file": "audiobook-mp3-player.png",
+        "bytes": 86345,
+        "sha256": "0dea1b05e3d8f76f1062939a887ea998c9b90fba8ecbf994846ed72abae327ec"
+      },
+      {
+        "file": "audiobook-m4b-player.png",
+        "bytes": 50919,
+        "sha256": "0fe5a8d30fdd8ffad73b294e43b5cb6af36cd8ad9e7f3c53920a1525c2391d7c"
+      },
+      {
+        "file": "audiobook-abz-player.png",
+        "bytes": 43349,
+        "sha256": "8fcac6c1bf2cf4ab1be19640c724e85c07f1adfd7e33b5b38d287cf042acb776"
+      }
+    ],
+    "ordinaryLaunchScreenshots": [
+      {
+        "phase": "first-launch",
+        "file": "ordinary-first-launch.png",
+        "bytes": 192570,
+        "sha256": "527eac10ff08d13b83609c6a549f2f1057b6a0a8005202a4e13ee08fb40e898a"
+      },
+      {
+        "phase": "second-launch",
+        "file": "ordinary-second-launch.png",
+        "bytes": 192570,
+        "sha256": "527eac10ff08d13b83609c6a549f2f1057b6a0a8005202a4e13ee08fb40e898a"
+      },
+      {
+        "phase": "final",
+        "file": "ordinary-final.png",
+        "bytes": 192570,
+        "sha256": "527eac10ff08d13b83609c6a549f2f1057b6a0a8005202a4e13ee08fb40e898a"
+      }
+    ],
+    "scope": "Only image hashes and receipt metadata are included. Observation-only preview runs are separate from the reader assertion run; no visual approval is inferred from capture alone."
+  },
+  "investigations": [
+    {
+      "id": "system-metadata-readback",
+      "classification": "Publication correction and bounded system acknowledgement",
+      "observation": "Earlier handoff attempts retained decoder playback and ownership while the system Now Playing getter briefly returned an older paused value. Application publication and system readback were recorded separately.",
+      "resolution": "Publish requested playback intent immediately. Require continuous actual playback and ownership plus exact application metadata; allow at most three seconds for strict system metadata acknowledgement.",
+      "acceptedAcknowledgementSeconds": 0.5434453333364218,
+      "countedAsExtraAcceptanceRun": false
+    },
+    {
+      "id": "debugger-startup-foreground",
+      "classification": "Harness startup adaptation",
+      "observation": "A debugger launch could transiently move the application from active to background before the host foreground operation settled, including an ABZ restore attempt. This preceded playback acceptance actions.",
+      "resolution": "An optional bounded startup phase waits for a matching current runID and process identity from the host while active. Source loading, persistence preparation and presentation start afterward. Only that startup phase may record and ignore pre-test background notifications; later lifecycle gates remain strict.",
+      "productPlaybackFailure": false,
+      "countedAsExtraAcceptanceRun": false
+    },
+    {
+      "id": "m4b-chapter-locale",
+      "classification": "Production chapter selection correction",
+      "observation": "The fixture contains three linked QuickTime text chapters, but the device reports their available locale as und and preferred-language selection returns no groups.",
+      "resolution": "When preferred selection is empty, try the asset's available title locales with bounded iteration. The unchanged fixture then exposes all three chapters.",
+      "acceptedChapterMetadata": {
+        "availableLocaleCount": 1,
+        "preferredGroupCount": 0,
+        "fallbackAttempts": 1,
+        "groupCount": 3,
+        "availableLocales": [
+          "und"
+        ],
+        "selectedLocale": "und",
+        "selection": "availableLocale",
+        "chapterCount": 3
+      },
+      "fixtureRegeneratedForFix": false,
+      "countedAsExtraAcceptanceRun": false
+    },
+    {
+      "id": "debugger-capability-timeout",
+      "classification": "Host device-control and launch-reporting interruption",
+      "observation": "Some debugger requests timed out during the capability handshake before command execution. Separately, SBLaunchFailure errors sometimes accompanied actual app startup; a listening test then timed out awaiting the host background action that had not occurred. Launcher errors therefore did not establish that no app process or fresh report existed. Missing, incomplete and failed attempts were not accepted.",
+      "resolution": "After the user approved an iPad restart and confirmed unlock and Trust, the host restarted the device through DiagnosticsService, restored only the existing USBIP iPad binding, paired normally and remounted the verified cached iOS 8.4 developer disk image. The original strict ordinary launch checks then passed in two fresh processes while paused with stored rows preserved. The original final suite resumed without app source, signing, entitlement or acceptance changes.",
+      "recovery": {
+        "restartExplicitlyApproved": true,
+        "unlockAndTrustConfirmed": true,
+        "existingUSBIPBindingRestored": true,
+        "normalPairingCompleted": true,
+        "verifiedCachedDeveloperDiskImageRemounted": true,
+        "codeCheckpointCommit": "f84fd5b",
+        "strictOrdinaryRelaunchesPassed": 2,
+        "ordinaryRelaunchesUsedFreshProcesses": true,
+        "ordinaryRelaunchesRemainedPaused": true,
+        "storedRowsPreserved": true,
+        "ordinaryReadySecondsAfterRecovery": [
+          3.573778,
+          2.977899
+        ],
+        "originalListeningEngineGatePassedAfterRecovery": true,
+        "listeningEngineReturnUsedSameProcess": true,
+        "appSourceSigningOrEntitlementsChangedForRecovery": false,
+        "acceptanceRelaxed": false
+      },
+      "completionRequirement": "A complete evidence file still requires all ten passing EPUB cases, both preview observations, all five ordinary summary receipts, distinct ordinary startup receipts and successful cleanup, bound to the frozen executable.",
+      "launcherErrorAssumedToMeanNoProcess": false,
+      "nativeFailureInferredFromMissingReport": false,
+      "countedAsExtraAcceptanceRun": false
+    }
+  ],
+  "limitations": [
+    "Native controls, remote callbacks and interruption/route handlers are invoked programmatically. Physical touch delivery, accessory buttons, real route removal, competing audio interruptions, rotation and VoiceOver gestures are not established by those assertions.",
+    "Standalone MP3, M4B and selected ABZ member playback each undergo an actual background interval of at least 60 seconds and return in the same process without a hidden background task. This is bounded lifecycle acceptance, not prolonged endurance or an acoustic/gapless-output measurement.",
+    "The MP3 run contains the shared EPUB ownership, reading-anchor, metadata acknowledgement and real sleep-expiry gates. These shared checks are not claimed to be separately repeated for every file format.",
+    "Fresh-process persistence uses isolated synthetic fixtures and a synthetic invocation of the production termination handler to synchronize the seed. Restore is a separate process/audio session and performs no seek or rate mutation before observation; physical reboot persistence is not established.",
+    "M4B chapter acceptance covers the generated three-chapter QuickTime text track and the available-locale fallback on this target. It is not a compatibility claim for every audiobook encoding or chapter format.",
+    "Reader Storyteller and OPDS checks use offline synthetic fixtures and do not establish real-account authentication, current live catalogs or production synchronization.",
+    "Screenshot hashes bind system captures to observation runs. They do not establish manual visual approval. In-app iOS 8 snapshots can omit CoreText tiled glyphs.",
+    "Ordinary preservation covers the recorded database tables and fields except update timestamps. No full preferences backup was exported; offset/rate key compatibility is a source-comparison result, not a byte-for-byte preferences migration observation.",
+    "Ordinary startup times are two observations, not a controlled performance benchmark. Repeated nested and seed/restore assertion counts are not added into a unique-capability total.",
+    "Only complete accepted final receipts are counted. NSNumber integer 0/1 values are normalized only within explicitly selected native assertion dictionaries or named outcome fields."
+  ]
+}
