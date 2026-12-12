@@ -29,8 +29,10 @@ static NSError *RBPlaybackError(NSString *text) {
 @end
 @implementation RBAudioPlayerBackend
 - (NSString *)backendName { return @"AVAudioPlayer"; }
+#if !RB_IOS6
 - (AVAudioPlayerNode *)diagnosticPlayerNode { return nil; }
 - (AVAudioNode *)diagnosticOutputNode { return nil; }
+#endif
 - (NSSet *)protectedResources {
     NSMutableSet *resources=[NSMutableSet set];
     if(self.player&&self.resource)[resources addObject:self.resource];

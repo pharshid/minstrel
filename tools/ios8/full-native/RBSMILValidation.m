@@ -1,5 +1,6 @@
 #import "RBSMILValidation.h"
 #import "RBTextAudit.h"
+#import "RBArchiveService.h"
 #import <math.h>
 
 static NSString *RBDir(NSSearchPathDirectory directory) {
@@ -24,6 +25,15 @@ void RBRunSMILValidation(UIViewController *host) {
         for(NSString *name in names){@autoreleasepool{
             NSString *path=[documents stringByAppendingPathComponent:[NSString stringWithFormat:@"Minstrel-smil-%@.epub",name]];
             if(![fm fileExistsAtPath:path]){checks[name]=@NO;details[name]=@"Fixture missing";continue;}
+            // A failed fixture now preserves the last valid cache. To exercise
+            // cold indexing on repeated runs, invalidate only the synthetic
+            // valid fixture's index receipt, leaving its assets untouched.
+            if([name isEqual:@"valid"]){
+                NSString *cache=[RBTextAudit currentCacheDirectory];
+                NSString *receipt=[cache stringByAppendingPathComponent:@".publication-index-receipt-v1.plist"];
+                if(receipt&&[[NSDictionary dictionaryWithContentsOfFile:receipt][@"identity"] isEqual:RBPublicationFileIdentity(path)])
+                    [fm removeItemAtPath:receipt error:nil];
+            }
             NSError *error=nil;RBTextAudit *publication=[RBTextAudit new];
             BOOL prepared=[publication prepareBookAtPath:path error:&error];
             BOOL cleaned=![fm fileExistsAtPath:probe];

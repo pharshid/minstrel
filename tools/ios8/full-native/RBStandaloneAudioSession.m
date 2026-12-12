@@ -297,7 +297,10 @@ static NSArray *RBAudioChapterGroups(AVAsset *asset,NSDictionary *__autoreleasin
     // The public playing getter still reports the actual decoder; system
     // Now Playing readback can acknowledge a correct publication later.
     BOOL advancing=self.wantsPlayback&&!self.interrupted&&!self.finished;
-    NSMutableDictionary *info=[@{MPMediaItemPropertyTitle:chapterTitle?:self.title?:@"Audiobook",MPMediaItemPropertyAlbumTitle:self.title?:@"Minstrel",MPMediaItemPropertyPlaybackDuration:@(self.duration),MPNowPlayingInfoPropertyElapsedPlaybackTime:@(self.currentTime),MPNowPlayingInfoPropertyPlaybackRate:@(advancing?self.playbackRate:0),MPNowPlayingInfoPropertyDefaultPlaybackRate:@(self.playbackRate)} mutableCopy];
+    NSMutableDictionary *info=[@{MPMediaItemPropertyTitle:chapterTitle?:self.title?:@"Audiobook",MPMediaItemPropertyAlbumTitle:self.title?:@"Minstrel",MPMediaItemPropertyPlaybackDuration:@(self.duration),MPNowPlayingInfoPropertyElapsedPlaybackTime:@(self.currentTime),MPNowPlayingInfoPropertyPlaybackRate:@(advancing?self.playbackRate:0)} mutableCopy];
+#if !RB_IOS6
+    info[MPNowPlayingInfoPropertyDefaultPlaybackRate]=@(self.playbackRate);
+#endif
     if(self.author.length)info[MPMediaItemPropertyArtist]=self.author;
     if(chapter!=NSNotFound){info[MPNowPlayingInfoPropertyPlaybackQueueIndex]=@(chapter);info[MPNowPlayingInfoPropertyPlaybackQueueCount]=@(self.chapters.count);}
     return info;

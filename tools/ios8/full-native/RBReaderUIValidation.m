@@ -481,7 +481,12 @@ static BOOL RBSelectStorytellerContentsEntry(UIViewController *reader) {
 - (BOOL)capture:(NSString *)name {
     UIWindow *window=self.reader.view.window;if(!window)return NO;
     UIGraphicsBeginImageContextWithOptions(window.bounds.size,YES,1);
-    [window drawViewHierarchyInRect:window.bounds afterScreenUpdates:YES];UIImage *image=UIGraphicsGetImageFromCurrentImageContext();UIGraphicsEndImageContext();
+#ifdef RB_IOS6
+    [window.layer renderInContext:UIGraphicsGetCurrentContext()];
+#else
+    [window drawViewHierarchyInRect:window.bounds afterScreenUpdates:YES];
+#endif
+    UIImage *image=UIGraphicsGetImageFromCurrentImageContext();UIGraphicsEndImageContext();
     NSString *folder=[[self path] stringByDeletingLastPathComponent];
     [UIImagePNGRepresentation(image) writeToFile:[folder stringByAppendingPathComponent:[NSString stringWithFormat:@"native-reader-ui-%@.png",name]] atomically:YES];
     self.report[@"snapshotScope"]=@"In-app snapshots omit CoreText tiled glyph layers on iOS 8; visual acceptance uses the system screenshot service.";
@@ -556,9 +561,13 @@ static BOOL RBSelectStorytellerContentsEntry(UIViewController *reader) {
                 if(![self check:opened name:@"currentAnnotationOpenPreservesMainPositionsAndOptions"])return;
                 [r dismissViewControllerAnimated:NO completion:completion];
             };
+#ifdef RB_IOS6
+            dispatch_async(dispatch_get_main_queue(),verifyAndDismiss);
+#else
             id<UIViewControllerTransitionCoordinator> transition=navigation.transitionCoordinator?:r.transitionCoordinator;
             if(!transition||![transition animateAlongsideTransition:nil completion:^(id<UIViewControllerTransitionCoordinatorContext> context){verifyAndDismiss();}])
                 verifyAndDismiss();
+#endif
         });
     });
 }

@@ -1,4 +1,5 @@
 #import "RBComicValidation.h"
+#import "RBClassicFoundation.h"
 #import "RBComicArchive.h"
 #import "RBComicPolicy.h"
 #import "RBComics.h"
@@ -28,7 +29,7 @@ static BOOL All(NSDictionary *checks){if(!checks.count)return NO;for(NSNumber *v
 @implementation RBComicValidation
 - (void)start:(UIViewController *)host {
     self.host=host;self.domain=[@"Minstrel.ComicValidation." stringByAppendingString:[NSUUID UUID].UUIDString];
-    self.defaults=[[NSUserDefaults alloc] initWithSuiteName:self.domain];
+    self.defaults=RBDefaultsForTests(self.domain);
     self.report=[@{@"runID":self.domain,@"startedAt":[NSDate date],@"mode":@"comic",
        @"UIEvidence":@"Programmatic controller navigation and zoom; physical touch and VoiceOver are not exercised."} mutableCopy];
     self.checks=[NSMutableDictionary dictionary];self.report[@"checks"]=self.checks;

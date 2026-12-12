@@ -4,6 +4,28 @@
 #import "RBReaderStyle.h"
 #import <math.h>
 
+static BOOL RBCaptionSelectionEnabled(UITextView *view) {
+#ifdef RB_IOS6
+    return view.userInteractionEnabled;
+#else
+    return view.selectable;
+#endif
+}
+
+static NSMutableDictionary *RBCaptionMetrics(UITextView *view,UIFont *font,CGFloat maximum) {
+    NSMutableDictionary *metrics=[@{@"fontPoints":@(font.pointSize),@"bounds":NSStringFromCGRect(view.bounds),
+        @"maximumOffset":@(maximum),@"contentSize":NSStringFromCGSize(view.contentSize)} mutableCopy];
+#ifdef RB_IOS6
+    metrics[@"layoutEngine"]=@"UITextView";
+    metrics[@"contentInset"]=NSStringFromUIEdgeInsets(view.contentInset);
+#else
+    metrics[@"layoutEngine"]=@"TextKit";
+    metrics[@"usedRect"]=NSStringFromCGRect([view.layoutManager usedRectForTextContainer:view.textContainer]);
+    metrics[@"textContainerSize"]=NSStringFromCGSize(view.textContainer.size);
+#endif
+    return metrics;
+}
+
 NSDictionary *RBValidateCaptionsView(void) {
     NSCAssert([NSThread isMainThread],@"Caption view validation requires the main thread");
     NSMutableDictionary *checks=[NSMutableDictionary new];
@@ -14,7 +36,13 @@ NSDictionary *RBValidateCaptionsView(void) {
     [view layoutIfNeeded];
     checks[@"exactUnicodeCaption"]=@(shown&&[view.captionText isEqualToString:exact]&&[view.textView.attributedText.string isEqualToString:exact]);
     checks[@"cueAndChapterIdentity"]=@([view.cueIdentifier isEqualToString:@"book-a/chapter-1/cue-1"]&&[view.chapterTitle isEqualToString:@"Chapter One"]&&!view.displayingMessage);
-    checks[@"nativeSelectionWithoutEditing"]=@(view.textView.selectable&&!view.textView.editable&&view.textView.dataDetectorTypes==UIDataDetectorTypeNone);
+#ifdef RB_IOS6
+    checks[@"classicCaptionAccessibilityOrder"]=@([view accessibilityElementCount]==2&&
+        [[view accessibilityElementAtIndex:0] isKindOfClass:[UILabel class]]&&
+        [view accessibilityElementAtIndex:1]==view.textView&&[view indexOfAccessibilityElement:view.textView]==1&&
+        [view accessibilityElementAtIndex:-1]==nil&&[view accessibilityElementAtIndex:2]==nil);
+#endif
+    checks[@"nativeSelectionWithoutEditing"]=@(RBCaptionSelectionEnabled(view.textView)&&!view.textView.editable&&view.textView.dataDetectorTypes==UIDataDetectorTypeNone);
     checks[@"naturalDirection"]=@([[view.textView.attributedText attribute:NSParagraphStyleAttributeName atIndex:0 effectiveRange:NULL] alignment]==NSTextAlignmentNatural);
     checks[@"noWordHighlight"]=@([view.textView.attributedText attribute:NSBackgroundColorAttributeName atIndex:0 effectiveRange:NULL]==nil);
     NSRange selected=[exact rangeOfString:@"Café"];
@@ -32,9 +60,15 @@ NSDictionary *RBValidateCaptionsView(void) {
     for(NSUInteger i=0;i<80;i++)[longText appendFormat:@"Paragraph %lu. This is a long verified narration fragment, retained in full with native scrolling and text selection.\n\n",(unsigned long)i+1];
     [view showText:longText cueIdentifier:@"book-a/chapter-2/paragraph" chapterTitle:@"A long chapter title that stays separate from the narrated text"];
     [view setNeedsLayout];[view layoutIfNeeded];
+#ifndef RB_IOS6
     [view.textView.layoutManager ensureLayoutForTextContainer:view.textView.textContainer];
+#endif
     [view.textView layoutIfNeeded];
+#ifdef RB_IOS6
+    CGFloat naturalHeight=view.textView.contentSize.height;
+#else
     CGFloat naturalHeight=[view.textView sizeThatFits:CGSizeMake(view.textView.bounds.size.width,CGFLOAT_MAX)].height;
+#endif
     checks[@"longFragmentRetainedAndScrollable"]=@([view.textView.text isEqualToString:longText]&&view.textView.scrollEnabled&&naturalHeight>view.textView.bounds.size.height);
     view.textView.selectedRange=NSMakeRange(4,5);
     [view.textView setContentOffset:CGPointMake(0,80) animated:NO];
@@ -68,24 +102,29 @@ NSDictionary *RBValidateCaptionsView(void) {
     checks[@"dynamicTypeRefreshRetainsText"]=@([view.textView.text isEqualToString:longText]&&afterFont.pointSize>=32&&fabs(afterFont.pointSize-beforeFont.pointSize)<.01);
     [view applyReadingOptions:@{@"fontSize":@36}];[view layoutIfNeeded];
     UIFont *largeFont=[view.textView.attributedText attribute:NSFontAttributeName atIndex:0 effectiveRange:NULL];
-    CGFloat oldBottom=MAX(0,view.textView.contentSize.height-view.textView.bounds.size.height);
-    NSDictionary *largeLayout=@{@"fontPoints":@(largeFont.pointSize),@"contentSize":NSStringFromCGSize(view.textView.contentSize),@"usedRect":NSStringFromCGRect([view.textView.layoutManager usedRectForTextContainer:view.textView.textContainer]),@"textContainerSize":NSStringFromCGSize(view.textView.textContainer.size),@"bounds":NSStringFromCGRect(view.textView.bounds),@"maximumOffset":@(oldBottom)};
+    CGFloat oldBottom=MAX(0,view.textView.contentSize.height+view.textView.contentInset.bottom-view.textView.bounds.size.height);
+    NSDictionary *largeLayout=RBCaptionMetrics(view.textView,largeFont,oldBottom);
     [view.textView setContentOffset:CGPointMake(0,oldBottom) animated:NO];
     CGFloat actualLargeOffset=view.textView.contentOffset.y;
     [view applyReadingOptions:@{@"fontSize":@16}];[view layoutIfNeeded];
     UIFont *smallFont=[view.textView.attributedText attribute:NSFontAttributeName atIndex:0 effectiveRange:NULL];
-    CGFloat newBottom=MAX(0,view.textView.contentSize.height-view.textView.bounds.size.height);
-    NSDictionary *smallLayout=@{@"fontPoints":@(smallFont.pointSize),@"contentSize":NSStringFromCGSize(view.textView.contentSize),@"usedRect":NSStringFromCGRect([view.textView.layoutManager usedRectForTextContainer:view.textView.textContainer]),@"textContainerSize":NSStringFromCGSize(view.textView.textContainer.size),@"bounds":NSStringFromCGRect(view.textView.bounds),@"maximumOffset":@(newBottom),@"actualOffset":@(view.textView.contentOffset.y)};
-    NSDictionary *fontReflow=@{@"before":largeLayout,@"after":smallLayout,@"requestedLargeOffset":@(oldBottom),@"actualLargeOffset":@(actualLargeOffset),@"attachedToWindow":@(view.window!=nil),@"contiguousLayout":@(!view.textView.layoutManager.allowsNonContiguousLayout)};
+    CGFloat newBottom=MAX(0,view.textView.contentSize.height+view.textView.contentInset.bottom-view.textView.bounds.size.height);
+    NSMutableDictionary *smallLayout=RBCaptionMetrics(view.textView,smallFont,newBottom);
+    smallLayout[@"actualOffset"]=@(view.textView.contentOffset.y);
+    NSMutableDictionary *fontReflow=[@{@"before":largeLayout,@"after":smallLayout,@"requestedLargeOffset":@(oldBottom),
+        @"actualLargeOffset":@(actualLargeOffset),@"attachedToWindow":@(view.window!=nil)} mutableCopy];
+#ifndef RB_IOS6
+    fontReflow[@"contiguousLayout"]=@(!view.textView.layoutManager.allowsNonContiguousLayout);
+#endif
     checks[@"fontReductionKeepsScrollableContentVisible"]=@(largeFont.pointSize>smallFont.pointSize&&oldBottom>newBottom&&newBottom>0&&actualLargeOffset>0&&view.textView.contentOffset.y<=newBottom+.1&&[view.textView.text isEqual:longText]);
     [view showText:@" \n\t" cueIdentifier:@"not-verified" chapterTitle:@"Chapter Three"];
-    checks[@"emptyTextUsesUnavailableState"]=@(view.displayingMessage&&!view.captionText.length&&!view.cueIdentifier.length&&view.textView.text.length&&!view.textView.selectable);
+    checks[@"emptyTextUsesUnavailableState"]=@(view.displayingMessage&&!view.captionText.length&&!view.cueIdentifier.length&&view.textView.text.length&&!RBCaptionSelectionEnabled(view.textView));
     [view showMessage:@"Loading read-along text…" chapterTitle:@"Chapter Three"];
     checks[@"loadingMessageDistinctFromCaption"]=@(view.displayingMessage&&[view.textView.text isEqualToString:@"Loading read-along text…"]&&!view.captionText.length);
     BOOL repeatedMessage=[view showMessage:@"Loading read-along text…" chapterTitle:@"Chapter Three"];
     checks[@"sameMessageIdempotent"]=@(!repeatedMessage);
     [view showText:exact cueIdentifier:@"book-b/chapter-1/cue-1" chapterTitle:@"Another Book"];
-    checks[@"captionRestoresNativeSelection"]=@(!view.displayingMessage&&view.textView.selectable&&[view.captionText isEqualToString:exact]);
+    checks[@"captionRestoresNativeSelection"]=@(!view.displayingMessage&&RBCaptionSelectionEnabled(view.textView)&&[view.captionText isEqualToString:exact]);
     view.textView.selectedRange=[exact rangeOfString:@"Café"];
     view.hidden=YES;
     checks[@"hiddenViewClearsNativeSelection"]=@(view.textView.selectedRange.length==0&&!view.textView.isFirstResponder&&[view.captionText isEqual:exact]);

@@ -2,9 +2,12 @@
 
 ## Reader workflow
 
-Open **Library → More → Online catalogs**, choose **URL**, and enter an anonymous HTTP or HTTPS OPDS catalog address. In the 0.15 candidate, choose **Storyteller** instead for browser-approved sign-in to an explicit HTTPS server origin; see [the 0.15 milestone](MILESTONE-0.15.md). No catalog is contacted until the user enters an address or follows a displayed link. Catalog rows either open another catalog or offer an EPUB, M4B or MP3 download. A download requires the user to confirm the displayed format and server host.
+1. Choose **Library → Sources → Online catalogs**. From the welcome screen, start with **Open Library**.
+2. Select **Open catalog**, paste the complete HTTP or HTTPS OPDS feed address, then tap **Open**. For a Storyteller account, choose **Connect Storyteller**, enter the HTTPS server origin, tap **Continue** and follow the browser approval instructions.
+3. Browse the catalog. Tap a download row, check the format and server host, then choose **Download**. Keep the screen open until **Download saved** appears. **Stop**, leaving the catalog or putting the app in the background cancels an active transfer.
+4. Return to **Library** for EPUB files or choose **Library → Sources → Audiobooks** for M4B and MP3 files. Existing names receive a numeric suffix.
 
-The screen shows transfer progress and Stop. Finished EPUB files appear in Library; audio files appear in Audiobooks. Existing names receive a numeric suffix. Keep this screen open during a transfer. Leaving it or putting the app in the background cancels the transfer.
+In an open anonymous catalog, the **+** button opens **Add source** with **OPDS catalog** and **Storyteller** choices. Use **Sign Out** to leave an authenticated Storyteller session.
 
 ## Supported catalog subset
 
@@ -18,7 +21,7 @@ The native implementation is independent of the earlier offline Python reference
 
 The format and relationship mapping follows the official [OPDS 1.2 specification](https://specs.opds.io/opds-1.2.html), [OPDS 2.0 specification](https://specs.opds.io/opds-2.0.html), and [relationship registry](https://registry.opds.io/rel.html).
 
-The 0.15 candidate implements Storyteller device authorization for the current catalog session; other authentication schemes, lending, purchases, DRM unlocking, OpenSearch, server-side synchronization, download resumption and background transfers are not implemented. Storyteller's audiobook-RPF ZIP acquisition is not a supported MP3/M4B or ABZ acquisition. Nested groups beyond the first level are marked partial. Catalogs that exceed the input limit should expose smaller, paginated feeds.
+The [0.15 milestone](MILESTONE-0.15.md) introduced Storyteller device authorization. The [0.22 reader controls](MILESTONE-0.22.md) added manual position exchange for associated read-aloud editions under **More → Storyteller sync**. These controls have separate [live acceptance requirements](MILESTONE-0.23.md). Other authentication schemes, lending, purchases, DRM unlocking, OpenSearch, automatic synchronization, download resumption and background transfers remain unsupported. Storyteller's audiobook-RPF ZIP acquisition is not a supported MP3/M4B or ABZ acquisition. Nested groups beyond the first level are marked partial. Catalogs that exceed the input limit should expose smaller, paginated feeds.
 
 ## Bounds and transfer behavior
 
@@ -45,7 +48,7 @@ NSURLSession delegates, parsing, file writes, validation, synchronization and pu
 
 Acquisitions stream directly into a private .opds-partials directory under App Documents. No whole-file NSData is constructed. Known lengths are checked before accepting a response; every data chunk also checks the remaining 2 GiB budget. Unencoded responses must match Content-Length at completion. Encoded responses are bounded by delivered bytes, since NSURLSession can decompress them. Free space is checked before writing and periodically during the transfer; write and fsync failures cancel it.
 
-A completed temporary file is checked before publication. EPUB admission uses the existing bounded archive service to verify the ZIP directory and CRC-checked mimetype, container and package members. Shared namespace helpers validate the declared rootfile, metadata/manifest/spine sections, unique manifest identifiers and referenced spine identifiers. Audio admission requires AVAudioPlayer to recognize a positive finite duration. These are admission checks, not complete EPUB conformance, rendering support or full audio-decoding tests.
+A completed temporary file is checked before publication. EPUB admission uses the existing bounded archive service to verify the ZIP directory and CRC-checked mimetype, container and package members. The same inspector used for local books checks the rootfile, EPUB version, package and spine layout, encryption declaration, manifest IDs and referenced XHTML and SMIL members. OPDS declines unsupported, corrupt and unverified packages, including multiple renditions. A local file with multiple renditions can still open its first validated package. Audio admission requires AVAudioPlayer to recognize a positive finite duration. These are admission checks, not complete EPUB conformance, rendering support or full audio-decoding tests.
 
 Completed files become visible using same-filesystem link/unlink publication. Creating the destination hard link is atomic and fails if any file already uses that name, avoiding the overwrite race of a plain rename. After syncing the completed file, publication syncs the destination directory, removes the temporary name, and syncs its directory. A short commit gate then decides whether completion or cancellation won. Cancellation before that gate rolls back the newly created destination; cancellation after accepted completion keeps the saved file. Existing destinations are preserved. No lock spans file I/O, and stale callbacks cannot publish a second file.
 
@@ -65,9 +68,9 @@ cc -std=c99 -D_POSIX_C_SOURCE=200809L -O2 -Wall -Wextra -Werror \
 
 RBOPDSNativeValidation supplies offline device assertions for actual Foundation/Atom row mapping, namespace exclusion, xml:base, pagination, OPDS 2.0 aliases/groups, malformed optional values, rejected addresses, EPUB metadata and input limits. Its synchronous transfer fixture takes an exclusive test window only when no real transfer owns a partial file; acquiring that window is bounded to five seconds and fails explicitly if unavailable. The fixture invokes real delegate methods with local response objects and tiny files. It checks orphan cleanup, cancellation, stale callbacks, incomplete lengths, oversized headers, exact 2 GiB acceptance followed by one-byte rejection, and HTTPS downgrade rejection. The boundary test adjusts the counter and writes one actual byte; it does not allocate or download 2 GiB.
 
-An embedded original 828-byte EPUB admission fixture exercises CRC reads, package admission, successful publication, numeric suffix collision handling, a single main-thread completion, late cancellation of an already saved file, and cancellation at the final commit gate. A separate bounded check verifies cancellation intent while the file queue is suspended. These direct delegate tests do not exercise NSURLSession scheduling or real server behavior. They start no network session and operate only in a private temporary directory.
+An embedded versioned EPUB admission fixture exercises CRC reads, package admission, successful publication, numeric suffix collision handling, a single main-thread completion, late cancellation of an already saved file, and cancellation at the final commit gate. A separate bounded check verifies cancellation intent while the file queue is suspended. These direct delegate tests do not exercise NSURLSession scheduling or real server behavior. They start no network session and operate only in a private temporary directory.
 
-The implementation has been compiled for ARMv7/iOS 8. Runtime validation of native fixtures, live NSURLSession redirects, actual multi-gigabyte downloads, cancellation while decoding, disk-full handling, old-system TLS compatibility and form-sheet interactions still requires the physical device. No real catalog was contacted during implementation.
+The original ARMv7/iOS 8 implementation used offline fixtures. The [0.21 milestone](MILESTONE-0.21.md) subsequently recorded live Storyteller acquisition on one synthetic title. Repeat physical-device checks for redirects, large downloads, cancellation while decoding, disk-full handling, server TLS compatibility and form-sheet interactions on the candidate being tested.
 
 ## Storyteller read-aloud acquisition (0.18 candidate)
 

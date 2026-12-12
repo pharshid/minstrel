@@ -3,6 +3,7 @@
 from pathlib import Path
 import subprocess as sp
 import shutil
+import sys
 import plistlib
 import zipfile
 import concurrent.futures
@@ -15,8 +16,11 @@ parser.add_argument("--refs",type=Path,default=Path.home()/"tools/minstrel-ios8-
 parser.add_argument("--toolchain",type=Path,default=Path.home()/"tools/ipad-reader-build/toolchain/linux/iphone")
 parser.add_argument("--sdk",type=Path,default=Path.home()/"tools/ipad-reader-build/sdk/iPhoneOS10.3.sdk")
 parser.add_argument("--signer",type=Path,default=Path.home()/"tools/ipad-reader-build/ldid")
+parser.add_argument("--ios6",action="store_true",help="build the classic ARMv7 reader for iOS 6.1 and later")
 parser.add_argument("--validation-bundle",action="store_true",help="package an isolated test app; never replaces the ordinary reader")
 a=parser.parse_args()
+minimum_os="6.1" if a.ios6 else "8.0"
+target="armv7-apple-ios"+minimum_os
 here=Path(__file__).resolve().parent
 repo=here.parents[2]
 build=a.build.resolve()
@@ -162,11 +166,16 @@ for name in ("ioapi.c","unzip.c"):
 for file in (here.parent/"native").glob("RBArchiveService.*"):
     dst=src/file.name;shutil.copy2(file,dst)
     if file.suffix==".m":sources.append(dst)
+if a.ios6:
+    sp.run([sys.executable,"-B",here/"classic-dependencies.py",inc],check=True)
 for file in sorted(here.glob("*")):
     if file.suffix not in (".m",".h",".c"):continue
+    if a.ios6 and file.name=="RBScheduledPlaybackBackend.m":continue
+    if not a.ios6 and file.suffix==".m" and file.name.startswith("RBClassic"):continue
     dst=src/file.name;shutil.copy2(file,dst)
     if file.suffix in (".m",".c"):sources.append(dst)
 shutil.copy2(dt/"default.css",app/"default.css")
+sp.run([sys.executable,"-B",here/"tests/prepare-user-guide.py",here/"USER-GUIDE.md",app/"UserGuide.plist"],check=True)
 for name,tag,_,_ in libs:
     root=refs/(name+"-"+tag)
     license=next((x for x in root.iterdir() if x.name.upper().startswith("LICENSE") and x.is_file()),None)
@@ -203,12 +212,18 @@ int minstrel_strcmp(const char *a,const char *b) {
 sources.append(compat)
 a.sdk = a.sdk.resolve()
 cc=str(a.toolchain.resolve()/"bin/clang")
-base=[cc,"-target","armv7-apple-ios8.0","-isysroot",str(a.sdk),"-O2","-fblocks","-Isrc","-Isrc/include","-Isrc/include/DTCoreText","-Isrc/include/DTFoundation","-I"+str(a.sdk/"usr/include/libxml2"),"-Wno-deprecated-declarations","-Wno-nullability-completeness","-Wno-incompatible-pointer-types","-Wno-unguarded-availability"]
+base=[cc,"-target",target,"-isysroot",str(a.sdk),"-O2","-fblocks","-Isrc","-Isrc/include","-Isrc/include/DTCoreText","-Isrc/include/DTFoundation","-I"+str(a.sdk/"usr/include/libxml2"),"-Wno-deprecated-declarations","-Wno-nullability-completeness","-Wno-incompatible-pointer-types","-Wno-unguarded-availability"]
+if a.ios6:
+    base+=["-DRB_IOS6=1","-Werror=unguarded-availability"]
 def compile_one(item):
     i,f=item
     o=objects/(str(i)+"-"+f.stem+".o")
     command=base.copy()
-    if f.suffix==".m":command+=["-fobjc-arc","-include","UIKit/UIKit.h","-include","CoreText/CoreText.h"]
+    if f.suffix==".m":
+        command+=["-fobjc-arc","-include","UIKit/UIKit.h","-include","CoreText/CoreText.h"]
+        if a.ios6 and f.parent==src and f.name!="RBClassicFoundation.m":
+            for header in ("RBClassicFoundation.h","RBClassicText.h","RBClassicAlert.h","RBClassicSession.h"):
+                command+=["-include","src/"+header]
     else:command+=["-fno-builtin","-Dmemcpy=minstrel_memcpy","-Dstrcmp=minstrel_strcmp"]
     r=sp.run(command+["-c",str(f.relative_to(stage)),"-o",str(o.relative_to(stage))],cwd=stage,stdout=sp.PIPE,stderr=sp.STDOUT,text=True)
     (objects/(str(i)+"-"+f.stem+".log")).write_text(r.stdout)
@@ -221,9 +236,13 @@ if failed:
     for o,f,r in failed:print("ERROR",f.name,r.stdout[-1800:])
     raise SystemExit(str(len(failed))+" compilation failures")
 # ld64-609 crashes deduplicating some ARMv7 code in the parser.
-link=[cc,"-target","armv7-apple-ios8.0","-isysroot",str(a.sdk),"-Wl,-no_deduplicate"]
+link=[cc,"-target",target,"-isysroot",str(a.sdk),"-Wl,-no_deduplicate"]
 for framework in ("Foundation","UIKit","CoreGraphics","CoreFoundation","CoreText","ImageIO","QuartzCore","AVFoundation","MediaPlayer","AudioToolbox","CoreMedia","MobileCoreServices","SystemConfiguration","Security","CFNetwork"):
     link+=["-framework",framework]
+# In the classic target multiple categories extend Foundation classes.
+# ld64-609 can emit their method lists in different orders across identical
+# links. Preserve the individual lists for the Objective-C runtime.
+if a.ios6:link.append("-Wl,-no_objc_category_merging")
 # Keep the input order fixed even when legacy ld64 needs another attempt.
 link += sorted((str(x[0].relative_to(stage)) for x in results), reverse=True)
 link += ["-lxml2","-lz","-lsqlite3","-o",str((app/"NativeText").relative_to(stage))]
@@ -233,9 +252,10 @@ for attempt in range(3):
     if r.returncode == 0 or "Segmentation fault" not in r.stdout:
         break
 if r.returncode:print(r.stdout[-10000:]);raise SystemExit("Link failed")
-info={"CFBundleExecutable":"NativeText","CFBundleIdentifier":"local.dev.minstreltext","CFBundleName":"MinstrelText","CFBundleDisplayName":"Minstrel Text","CFBundleVersion":"36","CFBundleShortVersionString":"0.36","CFBundlePackageType":"APPL","MinimumOSVersion":"8.0","UIDeviceFamily":[2],"UIFileSharingEnabled":True,"UIBackgroundModes":["audio"],"UISupportedInterfaceOrientations":["UIInterfaceOrientationPortrait","UIInterfaceOrientationPortraitUpsideDown","UIInterfaceOrientationLandscapeLeft","UIInterfaceOrientationLandscapeRight"]}
+info={"CFBundleExecutable":"NativeText","CFBundleIdentifier":"local.dev.minstreltext","CFBundleName":"MinstrelText","CFBundleDisplayName":"Minstrel Text","CFBundleVersion":"37","CFBundleShortVersionString":"0.37","CFBundlePackageType":"APPL","MinimumOSVersion":minimum_os,"UIDeviceFamily":[2],"UIFileSharingEnabled":True,"UIBackgroundModes":["audio"],"UISupportedInterfaceOrientations":["UIInterfaceOrientationPortrait","UIInterfaceOrientationPortraitUpsideDown","UIInterfaceOrientationLandscapeLeft","UIInterfaceOrientationLandscapeRight"]}
 info["UIAppFonts"]=sorted(n for n in libron_hashes if n.endswith(".ttf"))
 if a.validation_bundle:
+    sp.run([sys.executable,"-B",here/"tests/make-reliability-fixtures.py",app/"R1"],check=True)
     info.update(CFBundleIdentifier="local.dev.minstreltext.validation",CFBundleName="MinstrelValidation",CFBundleDisplayName="Minstrel Checks")
 # Reuse the project's original opaque iPad artwork for Home, Spotlight and Settings.
 icon_names=("icon-small","icon-40","icon-76")

@@ -13,8 +13,10 @@ typedef NS_ENUM(NSInteger,RBPlaybackBackendPreference) {
 @property(nonatomic,readonly) NSString *backendName;
 @property(nonatomic,readonly) NSDictionary *diagnostics;
 @property(nonatomic,readonly) NSSet *protectedResources;
+#if !RB_IOS6
 @property(nonatomic,readonly) AVAudioPlayerNode *diagnosticPlayerNode;
 @property(nonatomic,readonly) AVAudioNode *diagnosticOutputNode;
+#endif
 @property(nonatomic) double diagnosticTailDrainSeconds;
 @property(nonatomic,copy) RBAssetLoader assetLoader;
 @property(nonatomic,copy) void (^cueChanged)(NSUInteger index,NSDictionary *cue);

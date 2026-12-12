@@ -1,10 +1,11 @@
 #import <UIKit/UIKit.h>
+#import "RBClassicText.h"
 #import "RBPlaybackBackend.h"
 #import "RBListeningPolicy.h"
 
 // Times are seconds on the chapter's source timeline, independent of speed.
 // The host owns playback and reading positions; this view only sends actions.
-@interface RBPlaybackControls : UIView
+@interface RBPlaybackControls : RBOrderedAccessibilityView
 @property(nonatomic,copy) void (^playPause)(void);
 @property(nonatomic,copy) void (^skipBySeconds)(double seconds);
 @property(nonatomic,copy) void (^seekToChapterTime)(double seconds);

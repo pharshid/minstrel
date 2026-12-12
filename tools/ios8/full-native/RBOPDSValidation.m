@@ -1,4 +1,5 @@
 #import "RBOPDSCatalog.h"
+#import "RBPackageInspection.h"
 #import "RBOPDSController.h"
 #import "RBStorytellerLogin.h"
 
@@ -38,9 +39,22 @@ NSDictionary *RBOPDSNativeValidation(void) {
     checks[@"opdsEPUBContainerRootfile"]=@([RBOPDSEPUBPackagePath([container dataUsingEncoding:NSUTF8StringEncoding]) isEqual:@"Book/package.opf"]);
     checks[@"opdsEPUBRejectsInvalidContainer"]=@(RBOPDSEPUBPackagePath([@"<container>not a rootfile</container>" dataUsingEncoding:NSUTF8StringEncoding])==nil&&
         RBOPDSEPUBPackagePath([[container stringByReplacingOccurrencesOfString:@"Book/package.opf" withString:@"../package.opf"] dataUsingEncoding:NSUTF8StringEncoding])==nil);
-    NSString *package=@"<package xmlns='http://www.idpf.org/2007/opf'><metadata/><manifest><item id='chapter' href='chapter.xhtml' media-type='application/xhtml+xml'/></manifest><spine><itemref idref='chapter'/></spine></package>";
+    NSString *package=@"<package xmlns='http://www.idpf.org/2007/opf' version='3.0'><metadata/><manifest><item id='chapter' href='chapter.xhtml' media-type='application/xhtml+xml'/></manifest><spine><itemref idref='chapter'/></spine></package>";
     checks[@"opdsEPUBPackageStructure"]=@(RBOPDSIsPackageDocument([package dataUsingEncoding:NSUTF8StringEncoding]));
     checks[@"opdsEPUBRejectsMissingSpineTarget"]=@(!RBOPDSIsPackageDocument([[package stringByReplacingOccurrencesOfString:@"idref='chapter'" withString:@"idref='absent'"] dataUsingEncoding:NSUTF8StringEncoding]));
+    NSData *containerData=[container dataUsingEncoding:NSUTF8StringEncoding],*packageData=[package dataUsingEncoding:NSUTF8StringEncoding];
+    NSSet *headers=[NSSet setWithObjects:@"META-INF/container.xml",@"Book/package.opf",nil];
+    NSSet *members=[headers setByAddingObject:@"Book/chapter.xhtml"];
+    NSString *reason=nil;
+    checks[@"opdsEPUBVerifiedHeaders"]=@(RBInspectEPUBHeaders(containerData,packageData,members,&reason)==RBPackageSupported&&!reason);
+    checks[@"opdsEPUBMissingSection"]=@(RBInspectEPUBHeaders(containerData,packageData,headers,&reason)==RBPackageCorrupt&&reason.length);
+    checks[@"opdsEPUBEncrypted"]=@(RBInspectEPUBHeaders(containerData,packageData,[members setByAddingObject:@"META-INF/encryption.xml"],&reason)==RBPackageUnsupported&&reason.length);
+    checks[@"opdsEPUBUnverified"]=@(RBInspectEPUBHeaders(containerData,nil,members,&reason)==RBPackageNeedsInspection&&reason.length);
+    NSString *fixed=[package stringByReplacingOccurrencesOfString:@"<itemref " withString:@"<itemref properties='rendition:layout-pre-paginated' "];
+    NSData *fixedData=[fixed dataUsingEncoding:NSUTF8StringEncoding];
+    checks[@"opdsEPUBFixedLayout"]=@(!RBOPDSIsPackageDocument(fixedData)&&RBInspectEPUBHeaders(containerData,fixedData,members,&reason)==RBPackageUnsupported&&reason.length);
+    NSString *relative=[package stringByReplacingOccurrencesOfString:@"href='chapter.xhtml'" withString:@"href='../Book/%63hapter.xhtml'"];
+    checks[@"opdsEPUBResolvedSpine"]=@(RBInspectEPUBHeaders(containerData,[relative dataUsingEncoding:NSUTF8StringEncoding],members,&reason)==RBPackageSupported&&!reason);
     [checks addEntriesFromDictionary:RBStorytellerLoginNativeValidation()];
     [checks addEntriesFromDictionary:RBOPDSTransferNativeValidation()];
     BOOL ok=YES;for(NSNumber *value in checks.allValues)ok=ok&&value.boolValue;

@@ -1,62 +1,29 @@
-# Native reading controls and content — 0.9
+# Native reading controls and content
 
-Minstrel Text now provides native reading appearance controls, local links and
-footnotes, image details, readable table details, and a selectable text panel.
-The chapter remains a DTCoreText/Core Text document; these features introduce no
-JavaScript or WebView.
+For a first reading session, see the [Minstrel Text user guide](USER-GUIDE.md). The native reader renders chapter text with DTCoreText and Core Text. The controls below follow the layout introduced in [0.36](MILESTONE-0.36.md).
 
-### Playback and independent positions
+## Navigation
 
-The footer provides play/pause, back 15 seconds, forward 30 seconds, a seek
-slider, playback speed, Resume Reading, Resume Listening, and Follow. Speed is
-global and ranges from 0.5× to 2× with pitch preservation. Displayed times,
-skips, seeks, and saved offsets always use the original narration timeline.
-Dragging the slider previews a position; release commits it once, while cancel
-returns the display to the current audio clock.
+- **Contents** (bulleted list) opens publication sections. **More (•••)** opens **Reading tools**. Use **More → Search this book**, **Bookmarks**, **Notes & highlights**, **Links & media** or **Reading help**. Tools appear when the book or section supports them.
+- To turn pages, swipe left or right or use the page arrows. On iPad widths, the arrows sit in the margins. The page counter applies to the current section.
+- **More → Continuous reading** switches to scrolling through adjacent sections. The two arrow buttons step by overlapping screens. In **More**, choose which side holds the buttons.
+- **Full screen** hides the toolbars. Use **Exit full screen** to restore them.
 
-A tap on narrated text starts its corresponding SMIL cue and enables Follow.
-Untimed text, margins, whitespace, and native links do not start playback.
-Page turns, section changes, and local-fragment navigation turn Follow off and
-update the independent reading anchor; they leave the listening session intact.
-The displayed chapter and listening chapter can therefore differ, including
-reading an untimed section while audio from a timed section continues.
-Automatic following waits for audio readiness before changing the chapter view.
-During background listening it defers chapter layout; on return, Follow reveals
-the latest listening chapter and cue.
-Large unprepared section jumps can take several seconds to load, particularly
-with the AVAudioPlayer compatibility backend.
+## Playback and independent positions
 
-Resume Reading restores the manual reading anchor without seeking or pausing
-audio. Resume Listening reveals and resumes the saved listening cue and enables
-Follow. Enabling Follow reveals the current cue without itself seeking. Both
-positions, their separate chapters, Follow state, and resume mode persist across
-reopening; existing SQLite positions migrate without losing their offsets.
-An existing reading-resume position stays visible while restored audio is paused,
-even when Follow is enabled for later playback. Initial cue publication and
-foreground restoration do not replace that page. Explicit Follow or Resume
-Listening reveals the cue; ordinary Play also follows when Follow is enabled.
+**Play** starts or resumes narration at the listening position. **Follow** on reveals that location and lets narration move the displayed text. **Follow** off returns to the manual reading location without interrupting playback. Changing Follow alone never starts narration.
 
-A natural transition from narration into an untimed linear section stops
-autoplay and enters reading mode there. Resume Listening remains available from
-the retained audio anchor even though the displayed section has no narration.
-See [MILESTONE-0.9.md](MILESTONE-0.9.md) for backend and validation details.
+Manual page turns, scrolling or choosing a section turns Follow off. To start at a particular narrated passage, touch and hold a word, then choose **Listen from here**. A single tap on ordinary text leaves playback unchanged. See [Playback controls](PLAYBACK-CONTROLS.md) for seeking, speed and sleep settings.
 
-### Reading appearance and position
+## Reading appearance and position
 
-The appearance panel offers Georgia, Palatino, and Helvetica, a 16–36 point base
-text size, line-height multiples from 1.0 to 1.8, and white, sepia, or night page
-colors. Relative heading sizes and bold/italic traits are retained. The renderer
-applies the selected family and spacing even when publisher CSS specifies them.
-Appearance changes rerender on the publication worker and restore the visible
-UTF-16 text anchor. Pagination also restores that anchor when the viewport changes
-between portrait and landscape dimensions.
+Choose **Aa** (Reading appearance) to adjust the typeface, text size, line spacing, page color, margins and display settings for this book. The face choices are Libron, Georgia, Palatino and Sans (Helvetica). Text size ranges from 16 to 36 points and line spacing from 1.0× to 1.8×. The page colors are White, Sepia and Night.
 
-The controls retain the reader's global appearance preferences. Prepared chapters use
-the same presentation settings so that chapter navigation does not revert to an
-earlier font choice. Appearance changes preserve the playback session rather than
-opening the audio again.
+Check **Preview**, then tap **Done** to apply changes or **Cancel** to discard them. To start over, choose **Reset this book to defaults** and tap **Done**. The reader retains the text anchor through reflow and orientation changes and preserves the playback session.
 
-### Links, footnotes, and text selection
+## Links, footnotes, and text selection
+
+Use **More → Links & media** to see links, footnotes, illustrations and tables in this section. Tap an illustration to enlarge it, then pinch to zoom. A web link offers **Open in Safari**.
 
 Local XHTML IDs are indexed independently of SMIL cues and the table of contents.
 Local links can therefore navigate to a fragment in another spine section. EPUB
@@ -71,20 +38,13 @@ remain readable. Internal backlink labels remain text in this panel. Note
 extraction uses a 200,000-character budget; detected overflow returns a clear error
 instead of presenting an incomplete note as complete.
 
-The Text action, or a touch-and-hold on a passage, opens the section in a native
-`UITextView` for selection and copying. The panel retains the source text position.
-Where synthetic small capitals have a source string of the same UTF-16 length,
-the selectable string restores the source spelling. Length-changing case
-conversions retain the rendered spelling so that stored offsets remain valid.
-Selection handles belong to the native text panel; they are not drawn directly
-over the paginated Core Text surface.
+Touch and hold a word or choose **More → Select text**. Adjust the handles on the page, then choose **Copy**, **Define** or **Highlight**. A selection that begins in verified narrated text can also offer **Listen from here**. Tap the page to clear the selection.
 
-Text selection, image details, table details, and footnote panels turn Follow off
-and retain the underlying reading location. Opening those panels leaves narration
-playing or paused as it was. Typography and speed panels also preserve the audio
-session; opening them does not independently switch the reading mode.
+Opening a saved passage through **More → Notes & highlights** shows a separate selectable text panel. Where synthetic small capitals have a source string of the same UTF-16 length, the selectable string restores the source spelling. Length-changing case conversions retain the rendered spelling so that stored offsets remain valid.
 
-### Images
+Opening a saved passage, image detail, table detail or footnote turns Follow off and preserves the listening session.
+
+## Images
 
 Local raster images are decoded through ImageIO into bounded previews. Animated
 raster images use their first frame. Image details provide the alternative
@@ -121,7 +81,7 @@ also has limits on elements, nesting, path operations, numeric values, and compo
 transforms. Derived previews use a disposable content-addressed disk cache, and
 the staged DTCoreText image cache has memory and entry-count targets.
 
-### Tables and accessibility
+## Tables and accessibility
 
 Table details show selectable, labeled rows: each value is paired with its column
 heading. Captions are retained. Merged cells are expanded by repeating their value
@@ -143,7 +103,13 @@ native adjustable accessibility actions operating in source seconds.
 This does not establish full EPUB semantic accessibility, a custom heading/link
 rotor on the paginated surface, or complete screen-reader conformance.
 
-### Validation evidence
+## Current validation
+
+Use the [verification procedure](VERIFICATION.md) and [isolated validation bundle](SOURCE-PACKAGE.md#use-an-isolated-bundle-for-device-tests) for new tests. Include selection on a rendered page, opening a saved note, reflow, full screen, continuous reading, independent Follow and Play actions, and physical VoiceOver navigation.
+
+## Historical 0.9 validation evidence
+
+The following IDs, timing data and references to former controls such as Resume Listening describe the original 0.9 runs.
 
 Both v9j workflows passed 35 host, 16 storage/model, and 19 controls/hit-testing
 checks: engine `E2C4E7D2-F55F-438D-A5B1-F8318799E248` and player
@@ -184,10 +150,15 @@ and text controls; actual VoiceOver gestures, rotor use, speech, and user testin
 are separate checks. Opening a native image/selection panel does not by itself
 verify every pinch, selection-handle, or clipboard interaction.
 
-### Reproduce the reader fixture
+### Historical 0.9 reader fixture
 
-Run these commands from the repository on the existing `dev` host after installing
-the current Minstrel Text build. The generator creates synthetic text, images,
+These archived commands targeted the ordinary app and the 0.9 environment. For current runs, follow [Dedicated native fixtures](VERIFICATION.md#dedicated-native-fixtures) in the isolated validation bundle.
+
+<details>
+<summary>Archived 0.9 procedure</summary>
+
+The original procedure used the `dev` host with the 0.9 build installed.
+The generator creates synthetic text, images,
 tables, and notes. With `--source-epub`, it also creates a small timed-to-text
 companion EPUB using narration from the locally supplied book; no narration is
 vendored in the repository.
@@ -223,3 +194,5 @@ The report is `Documents/native-reader-ui-result.plist` on the device. Check its
 fresh `runID`, timestamps, `ok`, and individual assertions; an old host-side file
 does not validate the current build. Export the report before removing the two
 named fixture EPUBs. Keep ordinary reading databases and user publications intact.
+
+</details>

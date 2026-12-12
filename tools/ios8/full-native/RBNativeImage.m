@@ -192,7 +192,11 @@ static BOOL RBImageDrawNodes(CGContextRef context,xmlNodePtr first,NSDictionary 
             else if(RBImageIs(node,"rect")){
                 valid=RBImageScalar(RBImageProperty(node,"x"),0,&x)&&RBImageScalar(RBImageProperty(node,"y"),0,&y)&&RBImageScalar(RBImageProperty(node,"width"),0,&w)&&RBImageScalar(RBImageProperty(node,"height"),0,&h)&&RBImageScalar(RBImageProperty(node,"rx"),0,&rx)&&RBImageScalar(RBImageProperty(node,"ry"),rx,&ry)&&w>=0&&h>=0&&rx>=0&&ry>=0;
                 if(!RBImageProperty(node,"rx")&&RBImageProperty(node,"ry"))rx=ry;
-                if(valid){if(rx>0||ry>0)CGPathAddRoundedRect(shape,NULL,CGRectMake(x,y,w,h),MIN(rx,w/2),MIN(ry,h/2));else CGPathAddRect(shape,NULL,CGRectMake(x,y,w,h));path=CGPathCreateCopy(shape);}
+                if(valid){if(rx>0||ry>0){
+                    UIBezierPath *rounded=[UIBezierPath bezierPathWithRoundedRect:CGRectMake(x,y,w,h)
+                        byRoundingCorners:UIRectCornerAllCorners cornerRadii:CGSizeMake(MIN(rx,w/2),MIN(ry,h/2))];
+                    CGPathAddPath(shape,NULL,rounded.CGPath);
+                }else CGPathAddRect(shape,NULL,CGRectMake(x,y,w,h));path=CGPathCreateCopy(shape);}
             }else if(RBImageIs(node,"circle")||RBImageIs(node,"ellipse")){
                 valid=RBImageScalar(RBImageProperty(node,"cx"),0,&x)&&RBImageScalar(RBImageProperty(node,"cy"),0,&y)&&RBImageScalar(RBImageProperty(node,RBImageIs(node,"circle")?"r":"rx"),0,&rx)&&RBImageScalar(RBImageIs(node,"circle")?nil:RBImageProperty(node,"ry"),rx,&ry)&&rx>=0&&ry>=0;
                 if(valid){CGPathAddEllipseInRect(shape,NULL,CGRectMake(x-rx,y-ry,rx*2,ry*2));path=CGPathCreateCopy(shape);}

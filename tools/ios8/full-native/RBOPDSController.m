@@ -1,4 +1,5 @@
 #import "RBOPDSController.h"
+#import <CommonCrypto/CommonDigest.h>
 #import "RBReaderStyle.h"
 #import <math.h>
 #import "RBOPDSCatalog.h"
@@ -528,7 +529,10 @@ void RBSTCancelValidationTransfer(id transfer){
     [menu addAction:[UIAlertAction actionWithTitle:@"OPDS catalog" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action){open(NO);}]];
     [menu addAction:[UIAlertAction actionWithTitle:@"Storyteller" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action){open(YES);}]];
     [menu addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:nil]];
-    menu.popoverPresentationController.barButtonItem=sender;[self presentViewController:menu animated:YES completion:nil];
+#ifndef RB_IOS6
+    menu.popoverPresentationController.barButtonItem=sender;
+#endif
+    [self presentViewController:menu animated:YES completion:nil];
 }
 - (void)enterStoryteller {
     if(self.transfer||self.storytellerSession||self.navigationController.viewControllers.count>=12)return;
@@ -809,7 +813,7 @@ static NSDictionary *TransferFixtureChecks(void) {
     checks[@"opdsAnonymousRequestNeverHasBearer"]=@([anonymous requestForURL:url]&& ![[anonymous requestForURL:url] valueForHTTPHeaderField:@"Authorization"]);
     // Original, tiny ZIP fixture: real archive CRC and EPUB container/package
     // admission are exercised before the normal completed-file publication path.
-    NSData *epub=[[NSData alloc] initWithBase64EncodedString:@"UEsDBBQAAAAAAAAAIShvYassFAAAABQAAAAIAAAAbWltZXR5cGVhcHBsaWNhdGlvbi9lcHViK3ppcFBLAwQUAAAACAAAACEo0NOWG38AAAC5AAAAFgAAAE1FVEEtSU5GL2NvbnRhaW5lci54bWxNjUEOAiEMRa/CjoVB9oRh4U0qU5QMtM1QEr29xpjR3V+8/17MTAqVcDeP3mgsdu4UGEYdgaDjCJoDC9LKeXYkDR8sHDeb4s6spTYcv2nKbM0J6H2xF+bNC+QNbnhmKdZ0XCs4fQouFkRazaCVyTNeZbgvenqHrE/R/+n9kU0vUEsDBBQAAAAIAAAAISgpcXF/iwAAAM0AAAAQAAAAQm9vay9wYWNrYWdlLm9wZk3PwQqDMAwG4FfpLYcxI7sMRvVdgk1tmK1BA7q3X3Gy7ZaQn+8nXml40shuz1NZO0hm+kDctq2RoLGZlxFvbXvHWSP0PrNRICOsIxWJvFrvxTg7CR0MidR4AZcWjt+12ZPlCVzmIHS1l3IHpDrJQCZzweN8qf1QVfyxq0rhj165WvCPHtkzgecP/RtQSwMEFAAAAAgAAAAhKOd/52JYAAAAcAAAABIAAABCb29rL2NoYXB0ZXIueGh0bWyzySjJzVGoyM3JK7ZVzygpKbDS1y8vL9crN9bLL0rXN7S0tNSvAKlRt7PJSE1MsbMpySzJSbVzy6woKS1KtdGHcG30IZJJ+SmVdjYFCOkCoBREUB9kih0AUEsBAhQDFAAAAAAAAAAhKG9hqywUAAAAFAAAAAgAAAAAAAAAAAAAAKSBAAAAAG1pbWV0eXBlUEsBAhQDFAAAAAgAAAAhKNDTlht/AAAAuQAAABYAAAAAAAAAAAAAAKSBOgAAAE1FVEEtSU5GL2NvbnRhaW5lci54bWxQSwECFAMUAAAACAAAACEoKXFxf4sAAADNAAAAEAAAAAAAAAAAAAAApIHtAAAAQm9vay9wYWNrYWdlLm9wZlBLAQIUAxQAAAAIAAAAISjnf+diWAAAAHAAAAASAAAAAAAAAAAAAACkgaYBAABCb29rL2NoYXB0ZXIueGh0bWxQSwUGAAAAAAQABAD4AAAALgIAAAAA" options:0];
+    NSData *epub=[[NSData alloc] initWithBase64EncodedString:@"UEsDBBQAAAAAAAAAIShvYassFAAAABQAAAAIAAAAbWltZXR5cGVhcHBsaWNhdGlvbi9lcHViK3ppcFBLAwQUAAAACAAAACEo0NOWG38AAAC5AAAAFgAAAE1FVEEtSU5GL2NvbnRhaW5lci54bWxNjUEOAiEMRa/CjoVB9oRh4U0qU5QMtM1QEr29xpjR3V+8/17MTAqVcDeP3mgsdu4UGEYdgaDjCJoDC9LKeXYkDR8sHDeb4s6spTYcv2nKbM0J6H2xF+bNC+QNbnhmKdZ0XCs4fQouFkRazaCVyTNeZbgvenqHrE/R/+n9kU0vUEsDBBQAAAAIAAAAIShVuyRhlwAAANsAAAAQAAAAQm9vay9wYWNrYWdlLm9wZk2PQQrCMBBFrxK6yULMFF0I0vYuQzNpgk06JIOttzfUou7m8z/vMR3j+MCJ1JNyCUvqm6tpG7XFOZVeexG+A6zraoJlZ5Y8waVtb7Cw00MXSdCiINQTU3BUZOiCUFTB9nr0yEJZK5/JfaPZvMRZq0g24FleTL1G5jmMKNUPe32qfl2p8MMWDok+9Iqrgn/ovj0WcHw0vAFQSwMEFAAAAAgAAAAhKOd/52JYAAAAcAAAABIAAABCb29rL2NoYXB0ZXIueGh0bWyzySjJzVGoyM3JK7ZVzygpKbDS1y8vL9crN9bLL0rXN7S0tNSvAKlRt7PJSE1MsbMpySzJSbVzy6woKS1KtdGHcG30IZJJ+SmVdjYFCOkCoBREUB9kih0AUEsBAhQDFAAAAAAAAAAhKG9hqywUAAAAFAAAAAgAAAAAAAAAAAAAAKSBAAAAAG1pbWV0eXBlUEsBAhQDFAAAAAgAAAAhKNDTlht/AAAAuQAAABYAAAAAAAAAAAAAAKSBOgAAAE1FVEEtSU5GL2NvbnRhaW5lci54bWxQSwECFAMUAAAACAAAACEoVbskYZcAAADbAAAAEAAAAAAAAAAAAAAApIHtAAAAQm9vay9wYWNrYWdlLm9wZlBLAQIUAxQAAAAIAAAAISjnf+diWAAAAHAAAAASAAAAAAAAAAAAAACkgbIBAABCb29rL2NoYXB0ZXIueGh0bWxQSwUGAAAAAAQABAD4AAAAOgIAAAAA" options:0];
     // Bound readaloud acquisition fixture. Feed real delegate events from
     // both detail requests and an independently hashed, valid EPUB.
     NSURL *storyOrigin=RBStorytellerOrigin(@"https://story.example");
@@ -835,7 +839,10 @@ static NSDictionary *TransferFixtureChecks(void) {
     NSHTTPURLResponse *(^boundResponse)(NSString *)=^NSHTTPURLResponse *(NSString *sha){
         return [[NSHTTPURLResponse alloc] initWithURL:fileURL statusCode:200 HTTPVersion:@"HTTP/1.1" headerFields:@{@"Content-Type":@"application/epub+zip",@"Content-Length":[NSString stringWithFormat:@"%lu",(unsigned long)epub.length],@"Last-Modified":@"2026-12-09T12:00:00.789Z",@"ETag":@"\"0123456789abcdef0123456789abcdef\"",@"X-Storyteller-Hash":sha}];
     };
-    NSString *goodHash=@"6f522ca7db1fe07a0f4db8c51d2a0ed45301647ad37bf79dc1b9f40bd3aff75a";
+    unsigned char expected[CC_SHA256_DIGEST_LENGTH];
+    CC_SHA256(epub.bytes,(CC_LONG)epub.length,expected);
+    NSMutableString *goodHash=[NSMutableString stringWithCapacity:2*CC_SHA256_DIGEST_LENGTH];
+    for(size_t i=0;i<sizeof(expected);i++)[goodHash appendFormat:@"%02x",expected[i]];
     void (^deliverFile)(RBOPDSBoundFixtureTransfer *,NSString *)=^(RBOPDSBoundFixtureTransfer *item,NSString *sha){
         [item URLSession:nil dataTask:nil didReceiveResponse:boundResponse(sha) completionHandler:^(NSURLSessionResponseDisposition disposition){}];
         [item URLSession:nil dataTask:nil didReceiveData:epub];[item URLSession:nil task:nil didCompleteWithError:nil];

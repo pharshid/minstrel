@@ -1,4 +1,5 @@
 #import <UIKit/UIKit.h>
+#import "RBClassicFoundation.h"
 #import <AVFoundation/AVFoundation.h>
 #import <QuartzCore/QuartzCore.h>
 #import <mach/mach.h>
@@ -21,6 +22,7 @@
 #import "RBMediaControls.h"
 #import "RBLocalLibrary.h"
 #import "RBLibraryCatalog.h"
+#import "RBReadingProgressIndexer.h"
 #import "RBLibraryController.h"
 #import "RBAudiobooks.h"
 #import "RBStandaloneAudioSession.h"
@@ -30,6 +32,8 @@
 #import "RBComicValidation.h"
 #import "RBABZValidation.h"
 #import "RBLibraryValidation.h"
+#import "RBReliabilityValidation.h"
+#import "RBUserGuide.h"
 #import "RBReadingUI.h"
 #import "RBReaderStyle.h"
 #import "RBCaptionsView.h"
@@ -184,6 +188,7 @@ static NSUInteger RBContinuousLineIndex(NSArray *lines,CGFloat y) {
 @property(nonatomic) BOOL continuousManualMotion;
 @property(nonatomic,strong) RBReadingStore *readingStore;
 @property(nonatomic,strong) dispatch_queue_t catalogWork;
+@property(nonatomic,strong) RBReadingProgressIndexer *progressIndexer;
 @property(nonatomic,strong) RBReadingPositionCoordinator *positionCoordinator;
 @property(nonatomic,strong) RBStorytellerSession *storytellerSession;
 @property(nonatomic,strong) NSMutableSet *storytellerPullRequired;
@@ -305,6 +310,21 @@ static double RBListeningUptime(void){return [NSProcessInfo processInfo].systemU
 - (void)viewDidLoad {
     [super viewDidLoad];
     NSArray *args=[[NSProcessInfo processInfo] arguments];
+#ifdef RB_IOS6
+    // A Home Screen launch can run the packaged corpus without developer
+    // tools. Only the isolated validation bundle reads this short mode file.
+    if(args.count<=1 && [[NSBundle mainBundle].bundleIdentifier isEqual:@"local.dev.minstreltext.validation"]){
+        NSString *modePath=RBReportPath(@"validation-mode.txt");
+        NSDictionary *info=[[NSFileManager defaultManager] attributesOfItemAtPath:modePath error:nil];
+        NSString *mode=info && info.fileSize<64 ? [[NSString stringWithContentsOfFile:modePath encoding:NSUTF8StringEncoding error:nil]
+            stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]] : nil;
+        NSArray *modes=@[@"interactive-reading",@"verify-native-reader-ui",@"verify-native-reliability",
+                         @"verify-native-catalog",@"verify-native-appearance",@"verify-native-speed",
+                         @"verify-native-smil",@"verify-native-p0",@"verify-native-listening"];
+        if(!mode || ![modes containsObject:mode])mode=@"verify-native-reliability";
+        args=@[@"NativeText", [@"--" stringByAppendingString:mode]];
+    }
+#endif
     self.smilTesting=[args containsObject:@"--verify-native-smil"];
     self.listeningBackgroundTesting=[args containsObject:@"--verify-native-listening-background"];
     self.listeningTesting=self.listeningBackgroundTesting||[args containsObject:@"--verify-native-listening"];
@@ -316,6 +336,8 @@ static double RBListeningUptime(void){return [NSProcessInfo processInfo].systemU
     // SpringBoard launch when the host DVT service is unavailable. Explicit
     // command-line test modes continue to take precedence.
     BOOL validationBundle=[[NSBundle mainBundle].bundleIdentifier isEqual:@"local.dev.minstreltext.validation"];
+    BOOL reliabilityValidation=validationBundle&&[args containsObject:@"--verify-native-reliability"];
+    if(reliabilityValidation)self.catalogTesting=YES; // No application reading store or saved preferences.
     BOOL manualValidationLaunch=validationBundle&&args.count<=1;
     self.readerUITesting=[args containsObject:@"--verify-native-reader-ui"]||manualValidationLaunch;
     self.storytellerLiveReaderTesting=[[NSBundle mainBundle].bundleIdentifier isEqual:@"local.dev.minstreltext.validation"]&&[args containsObject:@"--verify-storyteller-reader-live"];
@@ -355,7 +377,7 @@ static double RBListeningUptime(void){return [NSProcessInfo processInfo].systemU
     if(self.appearanceTesting){
         NSString *suite=@"local.dev.minstreltext.appearance-test";
         [[NSUserDefaults standardUserDefaults] removePersistentDomainForName:suite];
-        preferences=[[NSUserDefaults alloc] initWithSuiteName:suite];
+        preferences=RBDefaultsForTests(suite);
     }
     self.appearanceStore=[[RBBookAppearanceStore alloc] initWithDefaults:preferences fallback:[self isTestLaunch]?nil:[preferences dictionaryForKey:@"RBReadingAppearance"]];
     self.typographyOptions=self.appearanceStore.defaultOptions;
@@ -376,7 +398,11 @@ static double RBListeningUptime(void){return [NSProcessInfo processInfo].systemU
     self.catalogWork=dispatch_queue_create("minstrel.library.catalog",DISPATCH_QUEUE_SERIAL);
     self.publication=[RBTextAudit new];self.highlightLayers=[NSMutableArray array];
     self.playback=[RBPlaybackSession new];
+#ifdef RB_IOS6
+    self.forceAudioPlayerFallback=YES;
+#else
     self.forceAudioPlayerFallback=[args containsObject:@"--audio-player-fallback"];
+#endif
     self.playback.backendPreference=self.forceAudioPlayerFallback?RBPlaybackBackendAudioPlayer:RBPlaybackBackendAutomatic;
     self.playback.muted=[self isTestLaunch];
     NSNumber *savedRate=[self isTestLaunch]?nil:[[NSUserDefaults standardUserDefaults] objectForKey:@"RBPlaybackRate"];
@@ -396,7 +422,7 @@ static double RBListeningUptime(void){return [NSProcessInfo processInfo].systemU
     self.media.rateRequested=^(double rate){RBStandaloneAudioSession *audio=[RBStandaloneAudioSession sharedSession];if(audio.ownsPlayback)audio.playbackRate=rate;else [weakSelf setPlaybackRate:rate];};
     [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(standaloneAudioWillPlay:) name:RBStandaloneAudioSessionWillPlayNotification object:nil];
     [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(standaloneAudioChanged:) name:RBStandaloneAudioSessionDidChangeNotification object:nil];
-    self.media.commandObserved=^(NSString *name,MPRemoteCommandEvent *event){[weakSelf.hardwareObserver recordRemoteCommand:name event:event];};
+    self.media.commandObserved=^(NSString *name,RBRemoteControlEvent *event){[weakSelf.hardwareObserver recordRemoteCommand:name event:event];};
     [self.media install];
     self.playback.assetLoader=^(NSString *member,RBAssetCompletion completion){
         RBReader *reader=weakSelf;
@@ -472,7 +498,9 @@ static double RBListeningUptime(void){return [NSProcessInfo processInfo].systemU
     self.reader.isAccessibilityElement=NO;self.reader.accessibilityTraits=UIAccessibilityTraitStaticText;
     self.reader.accessibilityHint=@"Long press text to select it in place. Drag selection handles to extend. Swipe with three fingers to turn the page.";
     self.reader.pageTurn=^BOOL(BOOL forward){RBReader *r=weakSelf;BOOL available=forward?r.nextPageButton.enabled:r.previousPageButton.enabled;if(forward)[r nextPage];else [r previousPage];return available;};
+#ifndef RB_IOS6
     self.reader.accessibilityCustomActions=@[[[UIAccessibilityCustomAction alloc] initWithName:@"Next page" target:self selector:@selector(accessibleNextPage:)],[[UIAccessibilityCustomAction alloc] initWithName:@"Previous page" target:self selector:@selector(accessiblePreviousPage:)],[[UIAccessibilityCustomAction alloc] initWithName:@"Select and read text" target:self selector:@selector(accessibleSelectText:)],[[UIAccessibilityCustomAction alloc] initWithName:@"Links and media" target:self selector:@selector(accessibleResources:)]];
+#endif
     self.reader.canSelect=^BOOL{RBReader *r=weakSelf;return r&&r.chapter&&!r.busy&&!r.auditRunning&&!r.presentedViewController;};
     self.reader.selectionBegan=^{RBReader *r=weakSelf;[r beginManualReading];[r savePosition];};
     self.reader.defineText=^(NSString *term){[weakSelf defineReaderTerm:term];};
@@ -521,6 +549,18 @@ static double RBListeningUptime(void){return [NSProcessInfo processInfo].systemU
     if(self.abzTesting){self.status.text=@"Preparing audiobook archive verification…";[self controls];return;}
     if(self.comicTesting){self.status.text=@"Preparing comic verification…";[self controls];return;}
     if(self.smilTesting){RBRunSMILValidation(self);return;}
+    if(reliabilityValidation){
+        self.status.text=@"Checking EPUB and reading progress fixtures…";
+        dispatch_async(self.work,^{@autoreleasepool{
+            NSDictionary *result=RBRunReliabilityValidation();
+            BOOL saved=[result writeToFile:RBReportPath(@"native-reliability-result.plist") atomically:YES];
+            dispatch_async(dispatch_get_main_queue(),^{
+                self.status.text=!saved?@"Could not save reliability report.":([result[@"ok"] boolValue]?
+                    @"Reliability checks passed.":@"Reliability checks failed. See the report.");
+            });
+        }});
+        return;
+    }
     if(self.catalogTesting){RBRunLibraryValidation(self);return;}
     // The authenticated validation handoff opens only the already verified
     // synthetic publication; do not discover or auto-open any other book.
@@ -540,8 +580,17 @@ static double RBListeningUptime(void){return [NSProcessInfo processInfo].systemU
 - (void)closeLaunchCatalog {
     [self dismissViewControllerAnimated:YES completion:nil];
 }
+#ifdef RB_IOS6
+- (BOOL)canBecomeFirstResponder {return YES;}
+- (void)remoteControlReceivedWithEvent:(UIEvent *)event {
+    if(![self.media handleRemoteControlEvent:event])[super remoteControlReceivedWithEvent:event];
+}
+#endif
 - (void)viewDidAppear:(BOOL)animated {
     [super viewDidAppear:animated];
+#ifdef RB_IOS6
+    [self becomeFirstResponder];
+#endif
     if(self.launchStorytellerOrigin&&!self.presentedViewController){
         NSURL *origin=self.launchStorytellerOrigin;self.launchStorytellerOrigin=nil;
         RBOPDSController *catalog=[RBOPDSController new];
@@ -585,6 +634,7 @@ static double RBListeningUptime(void){return [NSProcessInfo processInfo].systemU
     return @{@"ready":@(ready),@"playing":@(self.playback.state==RBPlaybackPlaying),@"readingPosition":self.positionCoordinator.readingPosition?:@{}};
 }
 - (void)didReceiveMemoryWarning {
+    [self.progressIndexer cancel];
     [super didReceiveMemoryWarning];[self commitContinuousBoundaryIfNeeded];[self discardContinuousWindow];
 }
 - (void)dealloc {[[NSNotificationCenter defaultCenter] removeObserver:self];}
@@ -651,7 +701,9 @@ static double RBListeningUptime(void){return [NSProcessInfo processInfo].systemU
     BOOL continuous=self.reader.scrollEnabled;
     [self.previousPageButton setImage:RBReaderIcon(continuous?@"scroll-up":@"back",24) forState:UIControlStateNormal];
     [self.nextPageButton setImage:RBReaderIcon(continuous?@"scroll-down":@"forward",24) forState:UIControlStateNormal];
+#ifndef RB_IOS6
     self.reader.accessibilityCustomActions=@[[[UIAccessibilityCustomAction alloc] initWithName:continuous?@"Next screen":@"Next page" target:self selector:@selector(accessibleNextPage:)],[[UIAccessibilityCustomAction alloc] initWithName:continuous?@"Previous screen":@"Previous page" target:self selector:@selector(accessiblePreviousPage:)],[[UIAccessibilityCustomAction alloc] initWithName:@"Select and read text" target:self selector:@selector(accessibleSelectText:)],[[UIAccessibilityCustomAction alloc] initWithName:@"Links and media" target:self selector:@selector(accessibleResources:)]];
+#endif
     self.previousPageButton.hidden=!hasBook||self.captionsMode;self.nextPageButton.hidden=self.previousPageButton.hidden;
     self.previousPageButton.accessibilityElementsHidden=self.previousPageButton.hidden;self.nextPageButton.accessibilityElementsHidden=self.nextPageButton.hidden;
     self.pageLabel.hidden=!hasBook;self.footerDivider.hidden=!hasBook||self.view.bounds.size.width>=600;
@@ -718,6 +770,7 @@ static double RBListeningUptime(void){return [NSProcessInfo processInfo].systemU
 }
 - (void)openPublication:(NSString *)path {
     if(![RBLocalLibrary containsPath:path]){self.status.text=@"Local EPUB is no longer available.";return;}
+    [self.progressIndexer cancel];self.progressIndexer=nil;
     [self.findController invalidate];
     self.captionsGeneration++;self.captionsChapterPath=nil;self.captionsLoadingPath=nil;self.captionsTexts=nil;[self.captionsView clear];[self dismissStatus];
     [self savePosition];RBListeningBookChanged(&_listeningPolicy);[self.brightnessSession restore];[self cancelAutomaticChapterDisplay];self.busy=YES;self.typographyRendering=NO;self.renderGeneration++;self.chapterRequestGeneration++;[self.playback stop];[self.playback discardPreparation];if(![RBStandaloneAudioSession sharedSession].ownsPlayback)[self.media clear];
@@ -738,7 +791,7 @@ static double RBListeningUptime(void){return [NSProcessInfo processInfo].systemU
     dispatch_async(self.work,^{@autoreleasepool{
         NSError *error=nil;
         if(self.cacheRepairTest){
-            NSString *cache=[[NSSearchPathForDirectoriesInDomains(NSCachesDirectory,NSUserDomainMask,YES) firstObject] stringByAppendingPathComponent:@"NativeTextPrototype"];
+            NSString *cache=[RBTextAudit currentCacheDirectory];
             [[NSFileManager defaultManager] removeItemAtPath:[cache stringByAppendingPathComponent:@"epub/Styles/storyteller-readaloud.css"] error:nil];
         }
         BOOL ok=[publication prepareBookAtPath:path error:&error];
@@ -754,6 +807,18 @@ static double RBListeningUptime(void){return [NSProcessInfo processInfo].systemU
             self.testReport[@"indexCacheHit"]=@(publication.indexCacheHit);
             self.readingKey=[RBLocalLibrary readingKeyForPath:path identity:publication.publicationIdentity];
             self.typographyOptions=[self.appearanceStore optionsForBook:self.readingKey];
+            if(![self isTestLaunch]){
+                __weak RBReader *weakReader=self;
+                self.progressIndexer=[[RBReadingProgressIndexer alloc] initWithPublication:publication
+                    renderWorker:self.work catalogWorker:self.catalogWork canMeasure:^BOOL{
+                        RBReader *reader=weakReader;
+                        return reader&&reader.chapter&&!reader.busy&&!reader.auditRunning&&!reader.displayLoading&&
+                            !reader.presentedViewController&&!reader.reader.dragging&&!reader.reader.decelerating&&
+                            reader.playback.state!=RBPlaybackPlaying&&reader.playback.state!=RBPlaybackLoading&&
+                            ![RBStandaloneAudioSession sharedSession].playing&&
+                            [UIApplication sharedApplication].applicationState==UIApplicationStateActive;
+                    }];
+            }
             [self applyDisplayOptions];[self applyReadingColors];
             NSDictionary *saved=nil;
             if(self.readingStore&&!self.storageWriteTest){
@@ -769,6 +834,7 @@ static double RBListeningUptime(void){return [NSProcessInfo processInfo].systemU
             self.initialChapter=index;self.pendingPosition=saved;
             NSUInteger anchor=[display[@"textAnchor"] unsignedIntegerValue];
             [self displayChapter:index anchor:anchor completion:^{
+                [self.progressIndexer startWithOptions:[self effectiveRenderOptions]];
                 NSUInteger audioIndex=[chapters indexOfObject:listening[@"chapter"]?:@""];
                 if(audioIndex!=NSNotFound)[self openListeningChapter:(NSInteger)audioIndex cue:[listening[@"cue"] unsignedIntegerValue] offset:[listening[@"offset"] doubleValue] autoplay:NO];
                 else if([self.publication.cuesByChapter[chapters[index]] count])
@@ -829,8 +895,13 @@ static double RBListeningUptime(void){return [NSProcessInfo processInfo].systemU
         catalog.storytellerSessionChanged=^(RBStorytellerSession *account){[weakSelf replaceStorytellerSession:account];};
         [nav pushViewController:catalog animated:YES];
     }]];
+    [menu addAction:[UIAlertAction actionWithTitle:@"User guide" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action){
+        if(weakSelf.presentedViewController==nav)[nav pushViewController:[RBUserGuideController new] animated:YES];
+    }]];
     [menu addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:nil]];
+#ifndef RB_IOS6
     menu.popoverPresentationController.barButtonItem=sender;
+#endif
     [nav presentViewController:menu animated:YES completion:nil];
 }
 - (void)showLibrary {
@@ -849,11 +920,16 @@ static double RBListeningUptime(void){return [NSProcessInfo processInfo].systemU
         NSString *selected=publication.bookPath,*identity=publication.publicationIdentity;
         NSArray *chapters=publication.chapterPaths;NSDictionary *cues=publication.cuesByChapter;
         NSDictionary *position=r.readingKey?activities[r.readingKey][@"position"]:nil;
+        NSDictionary *profile=[r effectiveRenderOptions];
+        NSSet *supplements=publication.nonlinearChapters;
         dispatch_async(r.catalogWork,^{@autoreleasepool{
             NSError *error=nil;NSDictionary *stats=nil;
             RBLibraryCatalog *catalog=[[RBLibraryCatalog alloc] initWithPath:[RBLibraryCatalog defaultPath] error:&error];
             NSDictionary *summary=RBCatalogListeningSummary(position,chapters,cues);
             if(summary)[catalog recordListeningSummary:summary path:selected identity:identity error:nil];
+            if(position&&selected&&identity)
+                [catalog recordReadingPosition:position path:selected identity:identity options:profile
+                    nonlinear:supplements complete:NO error:nil];
             NSArray *records=[catalog scanInventory:inventory statistics:&stats error:&error];
             NSArray *rows=records?RBCatalogRows(records,activities,selected):nil;
             dispatch_async(dispatch_get_main_queue(),^{
@@ -1126,11 +1202,16 @@ static NSString *RBBookmarkExcerpt(NSString *text, NSUInteger anchor) {
     if(self.previousButton.enabled)[entries addObject:@{@"title":@"Previous section",@"icon":@"back",@"previous":@YES}];
     if(self.nextButton.enabled)[entries addObject:@{@"title":@"Next section",@"icon":@"forward",@"next":@YES}];
     if([self storytellerBinding])[entries addObject:@{@"title":@"Storyteller sync",@"detail":@"Review shared reading or listening progress",@"storyteller":@YES}];
+    if([self atFinalReadingPage])
+        [entries addObject:@{@"title":@"Mark as finished",@"detail":@"Save this last page as your reading place. Listening stays separate.",@"icon":@"bookmark",@"finish":@YES}];
     [entries addObject:@{@"title":@"Reading help",@"icon":@"help",@"help":@YES}];
+    [entries addObject:@{@"title":@"User guide",@"icon":@"help",@"guide":@YES}];
     __weak RBReader *weakSelf=self;
     [self presentSelection:@"Reading tools" entries:entries action:^(NSDictionary *row){
         RBReader *r=weakSelf;
         if(row[@"standalone"])[r showCurrentAudiobook];
+        else if(row[@"guide"])[r presentReaderController:[RBUserGuideController new]];
+        else if(row[@"finish"])[r markReadingFinished];
         else if(row[@"find"])[r showRenderedFind];
         else if(row[@"bookmarks"])[r showBookmarks:nil];
         else if(row[@"annotations"])[r showAnnotations];
@@ -1266,6 +1347,8 @@ static NSString *RBBookmarkExcerpt(NSString *text, NSUInteger anchor) {
     [self rebuildPagesAtOffset:anchor];self.preservesReflowAnchor=YES;self.reflowAnchor=anchor;
     if(self.currentID)[self highlight:self.currentID scroll:NO];
     [self persistBookAppearance];
+    [self.progressIndexer startWithOptions:[self effectiveRenderOptions]];
+    if(self.lastSavedPosition)[self cacheManualReading:self.lastSavedPosition finished:NO];
     self.status.text=[NSString stringWithFormat:@"%@ • Section %ld of %lu",self.playback.state==RBPlaybackPlaying?@"Reading aloud":@"Ready to read",(long)self.chapterIndex+1,(unsigned long)self.publication.chapterPaths.count];
     [self controls];[self savePosition];[self prefetchIfNeeded];[self refreshContinuousWindow];[self applyPendingAutomaticChapterDisplay];
     UIAccessibilityPostNotification(UIAccessibilityLayoutChangedNotification,nil);
@@ -1532,6 +1615,7 @@ static NSString *RBBookmarkExcerpt(NSString *text, NSUInteger anchor) {
         RBReadingParagraphElement *element=[[RBReadingParagraphElement alloc] initWithAccessibilityContainer:self.reader];
         element.accessibilityLabel=label;element.accessibilityTraits=UIAccessibilityTraitStaticText;
         element.accessibilityFrame=UIAccessibilityConvertFrameToScreenCoordinates(visible,self.reader);
+#ifndef RB_IOS6
         element.accessibilityCustomActions=self.reader.accessibilityCustomActions;
         for(NSDictionary *cue in self.chapter[@"cues"]){
             NSValue *mapped=self.chapter[@"ranges"][cue[@"fragment"]];
@@ -1543,13 +1627,16 @@ static NSString *RBBookmarkExcerpt(NSString *text, NSUInteger anchor) {
             }
         }
         [elements addObject:element];
+#endif
     }];
     self.reader.readingAccessibilityElements=elements;self.reader.accessibilityValue=self.pageLabel.text;
 }
+#ifndef RB_IOS6
 - (BOOL)accessibleNextPage:(UIAccessibilityCustomAction *)action {[self.hardwareObserver recordAccessibilityAction:self.reader.scrollEnabled?@"Next screen":@"Next page" target:self.chapterPath];BOOL available=self.nextPageButton.enabled;[self nextPage];return available;}
 - (BOOL)accessiblePreviousPage:(UIAccessibilityCustomAction *)action {[self.hardwareObserver recordAccessibilityAction:self.reader.scrollEnabled?@"Previous screen":@"Previous page" target:self.chapterPath];BOOL available=self.previousPageButton.enabled;[self previousPage];return available;}
 - (BOOL)accessibleSelectText:(UIAccessibilityCustomAction *)action {[self.hardwareObserver recordAccessibilityAction:@"Select text" target:self.chapterPath];if(self.busy)return NO;[self showSelectableText];return YES;}
 - (BOOL)accessibleResources:(UIAccessibilityCustomAction *)action {[self.hardwareObserver recordAccessibilityAction:@"Links and media" target:self.chapterPath];if(self.busy)return NO;[self showPageResources];return YES;}
+#endif
 - (BOOL)continuousWindowEnabled {
     return self.chapter&&self.reader.scrollEnabled&&[self.typographyOptions[@"continuousReading"] boolValue]&&!self.captionsMode&&!self.busy&&!self.auditRunning&&[UIApplication sharedApplication].applicationState==UIApplicationStateActive;
 }
@@ -1793,16 +1880,34 @@ static NSString *RBBookmarkExcerpt(NSString *text, NSUInteger anchor) {
 - (BOOL)prefersStatusBarHidden {return YES;}
 - (BOOL)shouldAutorotate {return !self.lockedOrientationMask||self.lockedOrientationMask==UIInterfaceOrientationMaskAll;}
 - (UIInterfaceOrientationMask)supportedInterfaceOrientations {return self.lockedOrientationMask?:UIInterfaceOrientationMaskAll;}
+#ifdef RB_IOS6
+- (void)willRotateToInterfaceOrientation:(UIInterfaceOrientation)orientation duration:(NSTimeInterval)duration {
+    [super willRotateToInterfaceOrientation:orientation duration:duration];
+    CGSize bounds=[UIScreen mainScreen].bounds.size;
+    BOOL landscape=UIInterfaceOrientationIsLandscape(orientation);
+    [self.hardwareObserver rotationWillChangeToSize:landscape?CGSizeMake(bounds.height,bounds.width):bounds];
+    self.rotating=YES;
+    self.rotationAnchor=self.preservesReflowAnchor?self.reflowAnchor:[self visibleTextAnchor];
+}
+- (void)didRotateFromInterfaceOrientation:(UIInterfaceOrientation)orientation {
+    [super didRotateFromInterfaceOrientation:orientation];
+    [self finishReaderRotation];
+}
+#else
 - (void)viewWillTransitionToSize:(CGSize)size withTransitionCoordinator:(id<UIViewControllerTransitionCoordinator>)coordinator {
     [self.hardwareObserver rotationWillChangeToSize:size];
     self.rotating=YES;self.rotationAnchor=self.preservesReflowAnchor?self.reflowAnchor:[self visibleTextAnchor];
     [super viewWillTransitionToSize:size withTransitionCoordinator:coordinator];
     [coordinator animateAlongsideTransition:nil completion:^(id<UIViewControllerTransitionCoordinatorContext> context){
-        NSUInteger anchor=self.rotationAnchor;self.rotating=NO;
-        if(self.chapter){[self rebuildPagesAtOffset:anchor];self.preservesReflowAnchor=YES;self.reflowAnchor=anchor;if(self.currentID)[self highlight:self.currentID scroll:NO];[self savePosition];}
-        [self.hardwareObserver rotationDidChange];
-        UIAccessibilityPostNotification(UIAccessibilityLayoutChangedNotification,nil);
+        [self finishReaderRotation];
     }];
+}
+#endif
+- (void)finishReaderRotation {
+    NSUInteger anchor=self.rotationAnchor;self.rotating=NO;
+    if(self.chapter){[self rebuildPagesAtOffset:anchor];self.preservesReflowAnchor=YES;self.reflowAnchor=anchor;if(self.currentID)[self highlight:self.currentID scroll:NO];[self savePosition];}
+    [self.hardwareObserver rotationDidChange];
+    UIAccessibilityPostNotification(UIAccessibilityLayoutChangedNotification,nil);
 }
 - (void)viewDidLayoutSubviews {
     [super viewDidLayoutSubviews];
@@ -2007,6 +2112,39 @@ static NSString *RBBookmarkExcerpt(NSString *text, NSUInteger anchor) {
     return !self.captionsMode&&self.positionCoordinator.followsPlayback&&
         ([self.positionCoordinator.resumeMode isEqual:@"listening"]||self.playback.state==RBPlaybackPlaying);
 }
+// Finishing is explicit. Merely opening a one-page book must not mark it read.
+- (BOOL)atFinalReadingPage {
+    if(!self.chapter||self.busy||self.captionsMode||self.displayLoading||self.pendingStoppedReadingChapterPath||
+       [self.publication.nonlinearChapters containsObject:self.chapterPath]||
+       [self continuousAdjacentIndexForward:YES]!=NSNotFound)return NO;
+    if(!self.reader.scrollEnabled)
+        return self.pageMap.pages.count>0 && self.pageIndex==self.pageMap.pages.count-1;
+    CGFloat bottom=self.reader.contentOffset.y+self.reader.bounds.size.height-self.reader.contentInset.bottom;
+    return bottom+1.0>=[self continuousNaturalEnd];
+}
+- (void)markReadingFinished {
+    if(![self atFinalReadingPage]||[self isTestLaunch])return;
+    [self beginManualReading];
+    if(![self savePosition]){self.status.text=@"Could not save your reading place.";return;}
+    [self cacheManualReading:self.lastSavedPosition finished:YES];
+}
+- (void)cacheManualReading:(NSDictionary *)position finished:(BOOL)finished {
+    RBTextAudit *publication=self.publication;
+    if(!position||!publication.bookPath||!publication.publicationIdentity||[self isTestLaunch])return;
+    NSString *path=publication.bookPath,*identity=publication.publicationIdentity;
+    NSSet *nonlinear=publication.nonlinearChapters;
+    NSDictionary *options=[self effectiveRenderOptions];
+    dispatch_async(self.catalogWork,^{@autoreleasepool{
+        RBLibraryCatalog *catalog=[[RBLibraryCatalog alloc] initWithPath:[RBLibraryCatalog defaultPath] error:nil];
+        BOOL ok=[catalog recordReadingPosition:position path:path identity:identity options:options
+                                     nonlinear:nonlinear complete:finished error:nil];
+        if(finished)dispatch_async(dispatch_get_main_queue(),^{
+            if(self.publication==publication&&[self.lastSavedPosition[@"chapter"] isEqual:position[@"chapter"]]&&
+               [self.lastSavedPosition[@"textAnchor"] isEqual:position[@"textAnchor"]])
+                self.status.text=ok?@"Book marked as finished.":@"Could not update library progress.";
+        });
+    }});
+}
 - (void)recordReadingPosition {
     if(!self.storytellerApplying&&!self.captionsMode&&self.chapter&&!self.busy&&!self.positionCoordinator.followsPlayback&&!self.pendingStoppedReadingChapterPath)
         [self.positionCoordinator recordReadingChapter:self.chapterPath textAnchor:self.preservesReflowAnchor?self.reflowAnchor:[self visibleTextAnchor]];
@@ -2043,6 +2181,9 @@ static NSString *RBBookmarkExcerpt(NSString *text, NSUInteger anchor) {
     if(ok){
         NSDictionary *previous=self.lastSavedPosition;
         self.lastSavedPosition=position;
+        if(![position[@"chapter"] isEqual:previous[@"chapter"]]||
+           ![position[@"textAnchor"] isEqual:previous[@"textAnchor"]])
+            [self cacheManualReading:position finished:NO];
         BOOL listeningChanged=!previous;
         for(NSString *field in @[@"listeningChapter",@"fragment",@"resource",@"cue",@"offset"])
             if(![previous[field] isEqual:position[field]])listeningChanged=YES;
@@ -2069,7 +2210,7 @@ static NSString *RBBookmarkExcerpt(NSString *text, NSUInteger anchor) {
 - (void)beginHandoffTask {
     if(self.handoffTask!=UIBackgroundTaskInvalid)return;
     __weak RBReader *weakSelf=self;
-    self.handoffTask=[[UIApplication sharedApplication] beginBackgroundTaskWithName:@"Minstrel audio handoff" expirationHandler:^{
+    self.handoffTask=[[UIApplication sharedApplication] beginBackgroundTaskWithExpirationHandler:^{
         RBReader *r=weakSelf;if(!r)return;
         [r.playback pause];[r endHandoffTask];
         if(r.lifecycleTesting&&!r.lifecycleDone)[r finishLifecycle:NO reason:@"Background handoff task expired"];
@@ -2160,6 +2301,8 @@ static NSString *RBBookmarkExcerpt(NSString *text, NSUInteger anchor) {
 }
 - (void)enteredForeground:(NSNotification *)note {
     [self expireSleepAtSectionEnd:NO];
+    if(self.progressIndexer && self.chapter)
+        [self.progressIndexer startWithOptions:[self effectiveRenderOptions]];
     // Paused legacy restoration may deliberately show the manual reading page.
     // Only resume active listening-follow intent, or an explicitly deferred target.
     if(self.positionCoordinator.followsPlayback&&self.listeningChapterPath&&
@@ -2765,27 +2908,27 @@ static NSString *RBBookmarkExcerpt(NSString *text, NSUInteger anchor) {
         self.lifecycleReport[@"nowPlayingMetadata"]=@(metadataOK);self.lifecycleReport[@"remoteHandlersRegistered"]=@(self.media.registered);
         if(!metadataOK||!self.media.registered){[self finishLifecycle:NO reason:@"Media metadata or remote handler registration was unavailable"];return;}
         self.lifecycleStableTime=self.playback.chapterTime;
-        if([self.media play:nil]!=MPRemoteCommandHandlerStatusSuccess){[self finishLifecycle:NO reason:@"Direct play handler rejected the command"];return;}
+        if([self.media play:nil]!=RBRemoteSuccess){[self finishLifecycle:NO reason:@"Direct play handler rejected the command"];return;}
         [self advanceLifecycleTo:1 name:@"remote-play-ready"];break;
     }
     case 1:
         if(state!=RBPlaybackPlaying||self.playback.chapterTime<self.lifecycleStableTime+0.2)return;
         self.lifecycleReport[@"directPlay"]=@YES;self.lifecycleStableTime=self.playback.chapterTime;
-        if([self.media pause:nil]!=MPRemoteCommandHandlerStatusSuccess){[self finishLifecycle:NO reason:@"Direct pause handler rejected the command"];return;}
+        if([self.media pause:nil]!=RBRemoteSuccess){[self finishLifecycle:NO reason:@"Direct pause handler rejected the command"];return;}
         [self advanceLifecycleTo:2 name:@"remote-pause-stable"];break;
     case 2:
         if(state!=RBPlaybackPaused||phaseElapsed<0.5)return;
         if(fabs(self.playback.chapterTime-self.lifecycleStableTime)>0.2){[self finishLifecycle:NO reason:@"Playback clock moved while paused"];return;}
         self.lifecycleReport[@"directPause"]=@YES;self.lifecycleReport[@"pauseClockStable"]=@YES;
         self.lifecycleStableTime=self.playback.chapterTime;
-        if([self.media play:nil]!=MPRemoteCommandHandlerStatusSuccess){[self finishLifecycle:NO reason:@"Resume play handler rejected the command"];return;}
+        if([self.media play:nil]!=RBRemoteSuccess){[self finishLifecycle:NO reason:@"Resume play handler rejected the command"];return;}
         [self advanceLifecycleTo:3 name:@"remote-resume-ready"];break;
     case 3:
         if(state!=RBPlaybackPlaying||self.playback.chapterTime<self.lifecycleStableTime+0.2)return;
         self.lifecycleReport[@"directResume"]=@YES;
         self.lifecycleExpectedTime=MIN(MAX(0,self.playback.chapterDuration-0.01),self.playback.chapterTime+30);
         self.lifecycleReport[@"skipForwardExpected"]=@(self.lifecycleExpectedTime);
-        if([self.media forward:nil]!=MPRemoteCommandHandlerStatusSuccess){[self finishLifecycle:NO reason:@"Forward handler rejected the command"];return;}
+        if([self.media forward:nil]!=RBRemoteSuccess){[self finishLifecycle:NO reason:@"Forward handler rejected the command"];return;}
         [self advanceLifecycleTo:4 name:@"skip-forward-ready"];break;
     case 4:
         if(state!=RBPlaybackPlaying)return;
@@ -2793,7 +2936,7 @@ static NSString *RBBookmarkExcerpt(NSString *text, NSUInteger anchor) {
         self.lifecycleReport[@"skipForward"]=@YES;self.lifecycleReport[@"skipForwardActual"]=@(self.playback.chapterTime);
         self.lifecycleExpectedTime=MAX(0,self.playback.chapterTime-15);
         self.lifecycleReport[@"skipBackwardExpected"]=@(self.lifecycleExpectedTime);
-        if([self.media backward:nil]!=MPRemoteCommandHandlerStatusSuccess){[self finishLifecycle:NO reason:@"Backward handler rejected the command"];return;}
+        if([self.media backward:nil]!=RBRemoteSuccess){[self finishLifecycle:NO reason:@"Backward handler rejected the command"];return;}
         [self advanceLifecycleTo:5 name:@"skip-backward-ready"];break;
     case 5:
         if(state!=RBPlaybackPlaying)return;
@@ -2815,7 +2958,7 @@ static NSString *RBBookmarkExcerpt(NSString *text, NSUInteger anchor) {
         [self advanceLifecycleTo:8 name:@"interruption-manual-pause"];break;
     case 8:
         if(state!=RBPlaybackPaused)return;
-        if([self.media pause:nil]!=MPRemoteCommandHandlerStatusSuccess){[self finishLifecycle:NO reason:@"Manual pause during interruption was rejected"];return;}
+        if([self.media pause:nil]!=RBRemoteSuccess){[self finishLifecycle:NO reason:@"Manual pause during interruption was rejected"];return;}
         self.lifecycleStableTime=self.playback.chapterTime;
         [[NSNotificationCenter defaultCenter] postNotificationName:AVAudioSessionInterruptionNotification object:[AVAudioSession sharedInstance] userInfo:@{AVAudioSessionInterruptionTypeKey:@(AVAudioSessionInterruptionTypeEnded),AVAudioSessionInterruptionOptionKey:@(AVAudioSessionInterruptionOptionShouldResume)}];
         [self advanceLifecycleTo:9 name:@"manual-pause-suppresses-resume"];break;
@@ -2824,7 +2967,7 @@ static NSString *RBBookmarkExcerpt(NSString *text, NSUInteger anchor) {
         if(state!=RBPlaybackPaused||fabs(self.playback.chapterTime-self.lifecycleStableTime)>0.25){[self finishLifecycle:NO reason:@"Explicit pause did not suppress interruption recovery"];return;}
         self.lifecycleReport[@"manualPauseSuppressesInterruptionResume"]=@YES;
         self.lifecycleStableTime=self.playback.chapterTime;
-        if([self.media play:nil]!=MPRemoteCommandHandlerStatusSuccess){[self finishLifecycle:NO reason:@"Play after interruption test was rejected"];return;}
+        if([self.media play:nil]!=RBRemoteSuccess){[self finishLifecycle:NO reason:@"Play after interruption test was rejected"];return;}
         [self advanceLifecycleTo:10 name:@"route-test-playing"];break;
     case 10:
         if(state!=RBPlaybackPlaying||self.playback.chapterTime<self.lifecycleStableTime+0.2)return;
@@ -2844,7 +2987,7 @@ static NSString *RBBookmarkExcerpt(NSString *text, NSUInteger anchor) {
         if(state!=RBPlaybackPaused)return;
         if(fabs(self.playback.chapterTime-self.lifecycleExpectedTime)>0.25){[self finishLifecycle:NO reason:@"Background preparation seek did not reach the requested logical time"];return;}
         self.lifecycleReport[@"backgroundSeekActual"]=@(self.playback.chapterTime);
-        if([self.media play:nil]!=MPRemoteCommandHandlerStatusSuccess){[self finishLifecycle:NO reason:@"Background playback start was rejected"];return;}
+        if([self.media play:nil]!=RBRemoteSuccess){[self finishLifecycle:NO reason:@"Background playback start was rejected"];return;}
         [self advanceLifecycleTo:13 name:@"background-play-ready"];break;
     case 13:
         if(state!=RBPlaybackPlaying)return;
@@ -3251,6 +3394,9 @@ UIViewController *RBSTMakeLiveReader(void){
     return reader?[reader supportedInterfaceOrientations]:UIInterfaceOrientationMaskAll;
 }
 - (BOOL)application:(UIApplication *)application didFinishLaunchingWithOptions:(NSDictionary *)options {
+#ifdef RB_IOS6
+    [application setStatusBarHidden:YES withAnimation:UIStatusBarAnimationNone];
+#endif
     self.window=[[UIWindow alloc] initWithFrame:[UIScreen mainScreen].bounds];
     NSArray *arguments=[NSProcessInfo processInfo].arguments;
     UIViewController *live=RBStorytellerLiveValidationRoot(arguments);

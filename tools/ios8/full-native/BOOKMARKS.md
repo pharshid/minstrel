@@ -1,6 +1,8 @@
 # Native reader bookmarks
 
-Bookmarks capture the displayed reading location independently of narration. Open **Contents → Bookmarks**, choose **Add Bookmark**, then select a saved row to jump, delete, or cancel. A checkmark identifies a bookmark at the current location. An empty list still offers Add when the chapter is ready. This workflow is implemented; physical iOS 8 acceptance remains pending for the 0.14 candidate.
+Bookmarks capture the displayed reading location independently of narration. In an open EPUB, tap **More (•••) → Bookmarks → Add Bookmark**. VoiceOver names the More button **Reading tools**. The first time, **No bookmarks yet** appears above the Add Bookmark row once the chapter is ready.
+
+To return, open **More → Bookmarks**, select the saved excerpt and choose **Jump to Bookmark**. A checkmark identifies a bookmark at the current location. You can also choose **Delete Bookmark** or **Cancel**.
 
 ## Stored location and migration
 
@@ -24,7 +26,7 @@ The host SQLite regression in `tests/bookmark-sql.c` runs through `tests/run-hos
 
 The native store validation adds repeated-save, invalid-offset, Unicode, reopen, and deletion checks. Native UI validation now gates exact persisted anchors for same- and cross-chapter jumps, preservation of independent paused listening, and failure without changing the existing reading/follow state. These UIKit checks compile into the candidate but require the physical iPad to execute.
 
-Physical acceptance must cover:
+The original 0.14 candidate left physical acceptance pending. Repeat these checks on the candidate under test.
 
 1. Add, reopen, jump, and delete in both scrolling and paged layouts, including app restart.
 2. Change font size and physically rotate; verify that the saved character remains visible and survives the next position save.

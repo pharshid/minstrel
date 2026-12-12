@@ -1,7 +1,9 @@
 #import "RBTextAudit.h"
 #import "RBReadingUI.h"
-#include "RBPackageProperties.h"
+#include "RBPackageInspection.h"
 #import "RBArchiveService.h"
+#include "RBCacheGeneration.h"
+#include "RBArchiveService.limits.h"
 #import "RBNativeImage.h"
 #import "RBSMILTree.h"
 #import <AVFoundation/AVFoundation.h>
@@ -234,12 +236,23 @@ static NSString *RBSelectableText(NSAttributedString *text){
 static NSAttributedString *RBReaderTypography(NSAttributedString *source,NSDictionary *options){
     if(!options.count)return source;NSMutableAttributedString *text=[source mutableCopy];NSString *family=options[@"fontFamily"],*theme=options[@"theme"];
     if(![RBReadingFontFamilies() containsObject:family])family=nil;
+#ifdef RB_IOS6
+    // A chapter can contain thousands of short runs with the same few faces.
+    // Ask Core Text about each original face once, independent of point size.
+    NSMutableDictionary *traitsByFace=[NSMutableDictionary dictionary];
+#endif
     CGFloat spacing=RBRenderNumber(options,@"lineHeightMultiple",1,1,1.8);BOOL adjustSpacing=options[@"lineHeightMultiple"]!=nil;
     BOOL night=[theme isEqual:@"night"],sepia=[theme isEqual:@"sepia"],day=[theme isEqual:@"day"];
     UIColor *foreground=night?[UIColor colorWithWhite:.91 alpha:1]:(sepia?[UIColor colorWithRed:.20 green:.16 blue:.12 alpha:1]:[UIColor colorWithWhite:.10 alpha:1]);
     UIColor *link=night?[UIColor colorWithRed:.47 green:.75 blue:1 alpha:1]:[UIColor colorWithRed:.05 green:.29 blue:.56 alpha:1];
     [source enumerateAttributesInRange:NSMakeRange(0,source.length) options:0 usingBlock:^(NSDictionary *attributes,NSRange range,BOOL *stop){
         UIFont *font=attributes[NSFontAttributeName];if(family&&[font isKindOfClass:[UIFont class]]){UIFont *replacement=nil;
+#ifdef RB_IOS6
+            NSString *face=font.fontName?:@"";
+            NSNumber *traits=traitsByFace[face];
+            if(!traits)traitsByFace[face]=traits=@(RBClassicFontTraits(font));
+            replacement=RBReadingFont(family,font.pointSize,traits.unsignedIntValue);
+#else
             if([family isEqual:@"Libron"]){
                 // Keep source-string and run offsets unchanged; use explicit
                 // PostScript faces and preserve existing bold/italic traits.
@@ -247,6 +260,7 @@ static NSAttributedString *RBReaderTypography(NSAttributedString *source,NSDicti
             }else{
                 UIFontDescriptor *descriptor=[font.fontDescriptor fontDescriptorWithFamily:family];descriptor=[descriptor fontDescriptorWithSymbolicTraits:font.fontDescriptor.symbolicTraits]?:descriptor;replacement=[UIFont fontWithDescriptor:descriptor size:font.pointSize];
             }
+#endif
             if(replacement)[text addAttribute:NSFontAttributeName value:replacement range:range];}
         if(adjustSpacing){NSParagraphStyle *paragraph=attributes[NSParagraphStyleAttributeName];NSMutableParagraphStyle *style=paragraph?[paragraph mutableCopy]:[NSMutableParagraphStyle new];style.lineHeightMultiple=attributes[NSAttachmentAttributeName]?1:spacing;style.minimumLineHeight=0;style.maximumLineHeight=0;[text addAttribute:NSParagraphStyleAttributeName value:style range:range];}
         if(night||sepia||day){[text addAttribute:NSForegroundColorAttributeName value:attributes[DTLinkAttribute]?link:foreground range:range];[text removeAttribute:NSBackgroundColorAttributeName range:range];}
@@ -377,12 +391,14 @@ static NSAttributedString *RBReaderTypography(NSAttributedString *source,NSDicti
                 @autoreleasepool {
                     NSURL *url=[NSURL fileURLWithPath:filePath];
                     NSError *openError=nil;double duration=0;
+#ifndef RB_IOS6
                     AVAudioFile *file=nil;
                     @try {
                         file=[[AVAudioFile alloc] initForReading:url error:&openError];
                         double rate=file.processingFormat.sampleRate;
                         if(file&&file.length>0&&isfinite(rate)&&rate>0)duration=(double)file.length/rate;
                     }@catch(NSException *exception){duration=0;}
+#endif
                     // Use the compatibility decoder's duration when the
                     // scheduled decoder cannot inspect this local resource.
                     if(!RBSMILValidSeconds(duration)||duration<=0){
@@ -407,13 +423,64 @@ static NSAttributedString *RBReaderTypography(NSAttributedString *source,NSDicti
     if(!result&&error)*error=problem?:RBError(@"Audio duration probe failed");
     return result;
 }
+static bool RBRemoveCacheGeneration(const char *path) {
+    return [[NSFileManager defaultManager] removeItemAtPath:[NSString stringWithUTF8String:path] error:nil];
+}
+static NSString *RBPublicationCacheRoot(void) {
+    return [NSSearchPathForDirectoriesInDomains(NSCachesDirectory,NSUserDomainMask,YES) firstObject];
+}
++ (NSString *)currentCacheDirectory {
+    @synchronized([RBTextAudit class]){
+        RBCacheGeneration g;
+        if(!RBCacheOpen(&g,RBPublicationCacheRoot().fileSystemRepresentation))return nil;
+        return [NSString stringWithUTF8String:g.directory[g.current]];
+    }
+}
 - (BOOL)prepareBookAtPath:(NSString *)path error:(NSError **)error {
-    // The host selects a local, regular EPUB file. Keep only one publication
-    // cache across book switches, rather than duplicating entire archives.
+    // Serialize the shared generation switch and the duration probe even when
+    // the reader and an isolated validator use different worker queues.
+    @synchronized([RBTextAudit class]){
+        static NSHashTable *readers;
+        if(!readers)readers=[NSHashTable weakObjectsHashTable];
+        if([readers containsObject:self])return RBFail(error,@"Open a new publication before replacing a live cache");
+        RBCacheGeneration g;
+        NSString *root=RBPublicationCacheRoot();
+        if(!root||![[NSFileManager defaultManager] createDirectoryAtPath:root withIntermediateDirectories:YES attributes:nil error:error])return NO;
+        if(!RBCacheOpen(&g,root.fileSystemRepresentation))return RBFail(error,@"Could not read the publication cache record");
+        unsigned leased=0;
+        for(RBTextAudit *reader in readers){
+            for(int i=0;i<RBCacheSlots;i++)
+                if([reader.cache isEqual:[NSString stringWithUTF8String:g.directory[i]]])leased|=1u<<i;
+        }
+        if(!RBCacheRecover(&g,leased,RBRemoveCacheGeneration))return RBFail(error,@"Could not recover the publication cache");
+        self.cache=[NSString stringWithUTF8String:g.directory[g.current]];
+        BOOL prepared=NO;
+        @try {
+            BOOL indexed=[self prepareStructureAtPath:path generation:&g leased:leased error:error];
+            if(indexed&&![self.publicationIdentity isEqual:RBIdentity(self.bookPath)])
+                indexed=RBFail(error,@"Book changed during publication indexing");
+            if(indexed&&g.stage>=0){
+                NSDictionary *disk=[[NSFileManager defaultManager] attributesOfFileSystemForPath:root error:nil];
+                if(!disk||!RBArchiveSpaceAvailable([disk[NSFileSystemFreeSize] unsignedLongLongValue],0))
+                    indexed=RBFail(error,@"Insufficient free space to publish the cached book");
+            }
+            prepared=indexed;
+        }@finally{
+            if(g.stage>=0){
+                BOOL committed=RBCacheFinish(&g,prepared,leased,RBRemoveCacheGeneration);
+                if(prepared&&!committed)prepared=RBFail(error,@"Could not switch to the verified publication cache");
+            }
+            if(!prepared)self.cache=nil;
+        }
+        if(prepared)[readers addObject:self];
+        return prepared;
+    }
+}
+- (BOOL)prepareStructureAtPath:(NSString *)path generation:(RBCacheGeneration *)generation
+                       leased:(unsigned)leased error:(NSError **)error {
     self.bookPath=[path copy];
     if(!self.bookPath.length||![self.bookPath.pathExtension.lowercaseString isEqual:@"epub"])return RBFail(error,@"Select a local EPUB");
     self.archive=[RBArchiveService new];
-    self.cache=[[NSSearchPathForDirectoriesInDomains(NSCachesDirectory,NSUserDomainMask,YES) firstObject] stringByAppendingPathComponent:@"NativeTextPrototype"];
     NSFileManager *fm=[NSFileManager defaultManager];
     NSString *probeFolder=[self durationProbeDirectory];
     // Remove only this app's disposable probe left by an interrupted launch.
@@ -440,7 +507,9 @@ static NSAttributedString *RBReaderTypography(NSAttributedString *source,NSDicti
         if(valid){members=[digests.allKeys sortedArrayUsingSelector:@selector(compare:)];self.structureCacheHit=YES;}
     }
     if(!members){
-        if([fm fileExistsAtPath:self.cache]&&![fm removeItemAtPath:self.cache error:error])return NO;
+        if(!RBCacheStage(generation,leased))return RBFail(error,@"No free publication cache slot. Close other books or check storage.");
+        self.cache=[NSString stringWithUTF8String:generation->directory[generation->stage]];
+        marker=[self.cache stringByAppendingPathComponent:@".structure-staging"];
         members=[self.archive extractArchive:self.bookPath intoFolder:self.cache mode:@"allStructure" options:@{@"extensions":@[@".xml",@".opf",@".ncx",@".xhtml",@".html",@".smil",@".css",@".jpg",@".jpeg",@".png",@".gif",@".svg"]} error:error];
         if(!members)return NO;
         NSMutableDictionary *verified=[NSMutableDictionary dictionary];
@@ -453,59 +522,49 @@ static NSAttributedString *RBReaderTypography(NSAttributedString *source,NSDicti
             }
         }
         if(!valid||![self.publicationIdentity isEqual:RBIdentity(self.bookPath)])return RBFail(error,@"Book changed or cached resource validation failed");
-        // Atomic marker written last; no partially extracted cache is reusable.
+        // This receipt remains private until package indexing succeeds.
         if(![@{@"identity":self.publicationIdentity,@"digests":verified} writeToFile:marker atomically:YES])
             return RBFail(error,@"Could not commit structure cache");
     }
     NSSet *memberSet=[NSSet setWithArray:members];
-    if([memberSet containsObject:@"META-INF/encryption.xml"])return RBFail(error,@"Encrypted or obfuscated EPUB resources are not supported");
+    // Preflight even a warm 0.36 index. Multiple renditions may open the
+    // validated primary package locally. Other unverified reads have no DOM.
+    NSString *opf=nil,*reason=nil;
+    xmlDocPtr package=NULL;
+    RBInspectEPUBCache(self.cache,memberSet,&opf,&package,&reason);
+    if(!package)return RBFail(error,reason?:@"Cannot verify EPUB package.");
     NSString *structure=RBDigest(marker,8*1024*1024);
     if(self.structureCacheHit&&[self restoreIndexWithStructure:structure members:memberSet]){
-        self.indexCacheHit=YES;return YES;
+        xmlFreeDoc(package);self.indexCacheHit=YES;return YES;
     }
     // Parse the package spine, not alphabetic ZIP member order.
-    xmlDocPtr container=RBXML([NSData dataWithContentsOfFile:[self.cache stringByAppendingPathComponent:@"META-INF/container.xml"]]);
-    if(!container)return RBFail(error,@"Invalid container.xml");
-    __block NSString *opf=nil;
-    RBWalk(xmlDocGetRootElement(container),^(xmlNodePtr n){if(!opf&&RBContainerRootfile(n)&&[RBProperty(n,"media-type") isEqual:@"application/oebps-package+xml"])opf=RBProperty(n,"full-path");});
-    xmlFreeDoc(container);
-    if(![memberSet containsObject:opf?:@""])return RBFail(error,@"Missing package document");
-    xmlDocPtr package=RBXML([NSData dataWithContentsOfFile:[self.cache stringByAppendingPathComponent:opf]]);
-    if(!package)return RBFail(error,@"Invalid package document");
-    if(!RBPackageRootIsValid(xmlDocGetRootElement(package))){xmlFreeDoc(package);return RBFail(error,@"Invalid EPUB package root or namespace");}
     NSMutableDictionary *manifest=[NSMutableDictionary dictionary],*overlays=[NSMutableDictionary dictionary],*types=[NSMutableDictionary dictionary];
     NSMutableArray *spine=[NSMutableArray array];
     NSMutableSet *nonlinearIDs=[NSMutableSet set];
     __block NSString *title=nil,*author=nil,*nav=nil,*ncxID=nil;
-    __block BOOL fixed=NO;
-    NSString *version=RBProperty(xmlDocGetRootElement(package),"version");
-    if(!([version hasPrefix:@"3."]||[version hasPrefix:@"2."])){xmlFreeDoc(package);return RBFail(error,@"Only reflowable EPUB 2 and EPUB 3 packages are supported");}
     RBWalk(xmlDocGetRootElement(package),^(xmlNodePtr n){
         if(RBIs(n,"item")&&RBPackageChild(n,"manifest")){
-            NSString *identifier=RBProperty(n,"id");
-            NSString *path=RBResolve(opf,RBProperty(n,"href"));
+            NSString *identifier=RBPackageAttribute(n,"id");
+            NSString *path=RBPackageReference(opf,RBPackageAttribute(n,"href"));
             if(identifier.length&&path.length){
-                manifest[identifier]=path;types[identifier]=RBProperty(n,"media-type")?:@"";
-                NSString *overlay=RBProperty(n,"media-overlay");if(overlay.length)overlays[identifier]=overlay;
-                NSArray *properties=[(RBProperty(n,"properties")?:@"") componentsSeparatedByCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+                manifest[identifier]=path;types[identifier]=RBPackageAttribute(n,"media-type")?:@"";
+                NSString *overlay=RBPackageAttribute(n,"media-overlay");if(overlay.length)overlays[identifier]=overlay;
+                NSArray *properties=[(RBPackageAttribute(n,"properties")?:@"") componentsSeparatedByCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
                 if([properties containsObject:@"nav"])nav=path;
             }
         }
         if(RBPackageDCMetadata(n,"title")&&!title.length)title=RBNorm(RBContent(n));
         if(RBPackageDCMetadata(n,"creator")&&!author.length)author=RBNorm(RBContent(n));
-        if(RBIs(n,"meta")&&RBPackageChild(n,"metadata")&&![RBProperty(n,"refines") length]&&[RBProperty(n,"property") isEqual:@"rendition:layout"]&&[RBNorm(RBContent(n)) isEqual:@"pre-paginated"])fixed=YES;
-        if(RBPackageSection(n,"spine"))ncxID=RBProperty(n,"toc");
+        if(RBPackageSection(n,"spine"))ncxID=RBPackageAttribute(n,"toc");
         if(RBIs(n,"itemref")&&RBPackageChild(n,"spine")){
-            if(RBItemrefIsPrePaginated(n))fixed=YES;
-            NSString *identifier=RBProperty(n,"idref");
+            NSString *identifier=RBPackageAttribute(n,"idref");
             if(identifier.length){
                 [spine addObject:identifier];
-                if([RBProperty(n,"linear") isEqual:@"no"])[nonlinearIDs addObject:identifier];
+                if([RBPackageAttribute(n,"linear") isEqual:@"no"])[nonlinearIDs addObject:identifier];
             }
         }
     });
     xmlFreeDoc(package);
-    if(fixed)return RBFail(error,@"Fixed-layout EPUB is not supported");
     NSMutableDictionary *chapterOverlay=[NSMutableDictionary dictionary];
     NSMutableArray *orderedOverlays=[NSMutableArray array],*chapters=[NSMutableArray array],*nonlinear=[NSMutableArray array];
     NSMutableSet *seen=[NSMutableSet set];
@@ -660,6 +719,12 @@ static NSAttributedString *RBReaderTypography(NSAttributedString *source,NSDicti
     if(!note)RBFail(error,@"This note contains no readable text");return note;
 }
 - (NSDictionary *)renderChapter:(NSString *)chapter error:(NSError **)error {
+    return [self renderChapter:chapter measuring:NO error:error];
+}
+- (void)measureChapterIfTextOnly:(NSString *)chapter {
+    if(self.didMeasureText)[self renderChapter:chapter measuring:YES error:nil];
+}
+- (NSDictionary *)renderChapter:(NSString *)chapter measuring:(BOOL)measuring error:(NSError **)error {
     NSDictionary *presentation=[self.renderOptions copy]?:@{};
     CGFloat fontSize=RBRenderNumber(presentation,@"fontSize",23,16,36),spacing=RBRenderNumber(presentation,@"lineHeightMultiple",1,1,1.8);
     CGSize imageMaximum=CGSizeMake(RBRenderNumber(presentation,@"maximumImageWidth",640,24,1024),RBRenderNumber(presentation,@"maximumImageHeight",480,24,1024));
@@ -674,6 +739,15 @@ static NSAttributedString *RBReaderTypography(NSAttributedString *source,NSDicti
         if([entry[@"chapter"] isEqual:chapter]&&[entry[@"fragment"] length])[wanted addObject:entry[@"fragment"]];
     xmlDocPtr document=RBXML([NSData dataWithContentsOfFile:path]);
     if(!document){RBFail(error,@"Invalid XHTML");return nil;}
+    // Decoding an unseen illustration would evict previews the reader is
+    // currently using. Let the next normal render measure these sections.
+    if(measuring){
+        __block BOOL illustrated=NO;
+        RBWalk(xmlDocGetRootElement(document),^(xmlNodePtr n){
+            if(RBIs(n,"img")||RBIs(n,"svg")||RBIs(n,"image"))illustrated=YES;
+        });
+        if(illustrated){xmlFreeDoc(document);return nil;}
+    }
     __block BOOL unsupported=NO;__block NSUInteger imagePixels=0;
     RBWalk(xmlDocGetRootElement(document),^(xmlNodePtr n){
         // Reserved marker attributes always come from this renderer.
@@ -738,6 +812,10 @@ static NSAttributedString *RBReaderTypography(NSAttributedString *source,NSDicti
     DTHTMLAttributedStringBuilder *builder=[[DTHTMLAttributedStringBuilder alloc] initWithHTML:html options:options documentAttributes:NULL];
     NSAttributedString *attributed=RBReaderTypography([builder generatedAttributedString],presentation);
     if(!attributed.length){RBFail(error,@"Native renderer returned empty text");return nil;}
+    if(measuring){
+        self.didMeasureText(chapter,attributed.length,presentation);
+        return nil;
+    }
     NSMutableDictionary *ranges=[NSMutableDictionary dictionary];
     NSMutableSet *discontinuous=[NSMutableSet set];
     [attributed enumerateAttribute:DTCustomAttributesAttribute inRange:NSMakeRange(0,attributed.length) options:0 usingBlock:^(NSDictionary *attrs,NSRange range,BOOL *stop){
@@ -789,6 +867,7 @@ static NSAttributedString *RBReaderTypography(NSAttributedString *source,NSDicti
             }
         }
     }
+    if(self.didMeasureText)self.didMeasureText(chapter,attributed.length,presentation);
     return @{@"text":attributed,@"selectableText":RBSelectableText(attributed),@"ranges":ranges,@"logicalTextByFragment":logicalByFragment,@"links":links,@"images":images,@"tables":tables,@"contentWarnings":contentWarnings,@"renderOptions":@{@"fontSize":@(fontSize),@"fontFamily":family,@"lineHeightMultiple":@(spacing),@"maximumImageWidth":@(imageMaximum.width),@"maximumImageHeight":@(imageMaximum.height),@"theme":presentation[@"theme"]?:@"publisher"},@"cues":cues,@"total":@(cues.count),@"matched":@(matched),@"rawMatches":@(rawMatches),@"typographyDifferences":@(typography),@"structureDifferences":@(structure),@"combinedDifferences":@(both),@"missing":@(missing),@"mismatched":@(mismatched),@"issues":issues};
 }
 

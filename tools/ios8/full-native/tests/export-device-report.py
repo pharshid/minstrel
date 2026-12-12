@@ -10,7 +10,7 @@ from pathlib import Path
 from pymobiledevice3.lockdown import create_using_usbmux
 from pymobiledevice3.services.house_arrest import HouseArrestService
 p=argparse.ArgumentParser(description=__doc__)
-p.add_argument("--bundle",default="local.dev.minstreltext",choices=("local.dev.minstreltext","local.dev.minstrelplaybacktests"))
+p.add_argument("--bundle",default="local.dev.minstreltext",choices=("local.dev.minstreltext","local.dev.minstreltext.validation","local.dev.minstrelplaybacktests"))
 p.add_argument("--output",type=Path,required=True)
 p.add_argument("--expect-run-id",help="Refuse a stale report before replacing local evidence")
 p.add_argument("--expect-mode",help="Require this validation mode in the report")

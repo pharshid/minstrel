@@ -1,10 +1,15 @@
 #import "RBSpeedValidation.h"
 #import "RBPlaybackSession.h"
 #import "RBMediaControls.h"
+#if RB_IOS6
+#import <AudioToolbox/AudioToolbox.h>
+#else
 #import <libkern/OSAtomic.h>
+#endif
 #import <mach/mach.h>
 #import <math.h>
 
+#if !RB_IOS6
 // These bounded buffers exist only in the explicitly requested diagnostic run.
 // The tap is after TimePitch and before mixer muting. Source-node captures do
 // not establish pitch preservation and are deliberately not used for this test.
@@ -14,11 +19,44 @@ static NSUInteger RBSpeedSampleCount,RBSpeedTapCallbacks;
 static double RBSpeedSampleRate;
 static BOOL RBSpeedCaptureActive,RBSpeedCaptureValid,RBSpeedCaptureOverflow;
 static OSSpinLock RBSpeedCaptureLock=OS_SPINLOCK_INIT;
+#endif
 static double RBSpeedNow(void) { return [NSProcessInfo processInfo].systemUptime; }
 static NSString *RBSpeedReport(NSString *name) {
     return [[NSSearchPathForDirectoriesInDomains(NSDocumentDirectory,NSUserDomainMask,YES) firstObject] stringByAppendingPathComponent:name];
 }
 static BOOL RBWriteTone(NSString *path,double rate,double duration,NSError **error) {
+#if RB_IOS6
+    // Generate the same two-tone CAF with interleaved 16-bit PCM. The iOS 6
+    // AVAudioPlayer tests measure the source clock and interruption behavior.
+    AudioStreamBasicDescription format={0};
+    format.mSampleRate=rate;
+    format.mFormatID=kAudioFormatLinearPCM;
+    format.mFormatFlags=kAudioFormatFlagIsSignedInteger|kAudioFormatFlagIsPacked|kAudioFormatFlagsNativeEndian;
+    format.mFramesPerPacket=1;
+    format.mBitsPerChannel=16;
+    format.mChannelsPerFrame=2;
+    format.mBytesPerFrame=format.mBytesPerPacket=2*sizeof(SInt16);
+    AudioFileID file=NULL;
+    OSStatus status=AudioFileCreateWithURL((__bridge CFURLRef)[NSURL fileURLWithPath:path],
+        kAudioFileCAFType,&format,kAudioFileFlags_EraseFile,&file);
+    SInt16 samples[4096*2];
+    SInt64 count=llround(duration*rate);
+    for(SInt64 start=0;!status&&start<count;start+=4096){
+        UInt32 frames=(UInt32)MIN(4096,count-start);
+        for(UInt32 i=0;i<frames;i++){
+            double t=(start+i)/rate;
+            double amplitude=8191*MAX(0,MIN(1,MIN(t/0.02,(duration-t)/0.02)));
+            samples[2*i]=(SInt16)lrint(amplitude*sin(2*M_PI*440*t));
+            samples[2*i+1]=(SInt16)lrint(amplitude*sin(2*M_PI*660*t));
+        }
+        UInt32 written=frames;
+        status=AudioFileWritePackets(file,false,frames*format.mBytesPerFrame,NULL,start,&written,samples);
+        if(!status&&written!=frames)status=kAudioFileUnspecifiedError;
+    }
+    if(file){OSStatus closeStatus=AudioFileClose(file);if(!status)status=closeStatus;}
+    if(status&&error)*error=[NSError errorWithDomain:NSOSStatusErrorDomain code:status userInfo:nil];
+    return status==noErr;
+#else
     AVAudioFormat *format=[[AVAudioFormat alloc] initStandardFormatWithSampleRate:rate channels:2];
     AVAudioFile *file=[[AVAudioFile alloc] initForWriting:[NSURL fileURLWithPath:path] settings:format.settings error:error];
     if(!file)return NO;
@@ -35,13 +73,16 @@ static BOOL RBWriteTone(NSString *path,double rate,double duration,NSError **err
         if(![file writeFromBuffer:buffer error:error])return NO;
     }
     return YES;
+#endif
 }
 
 @interface RBSpeedValidationController : UIViewController
 @property(nonatomic,strong) UILabel *label;
 @property(nonatomic,strong) RBPlaybackSession *playback;
 @property(nonatomic,strong) RBMediaControls *media;
+#if !RB_IOS6
 @property(nonatomic,strong) AVAudioNode *tappedNode;
+#endif
 @property(nonatomic,strong) NSTimer *timer;
 @property(nonatomic,strong) NSMutableDictionary *report;
 @property(nonatomic,strong) NSMutableDictionary *phaseReport;
@@ -68,10 +109,17 @@ static BOOL RBWriteTone(NSString *path,double rate,double duration,NSError **err
     self.report[@"runID"]=[NSUUID UUID].UUIDString;self.report[@"mode"]=@"playback-speed";
     self.report[@"startedAt"]=[NSDate date];self.report[@"muted"]=@YES;
     self.report[@"sourceToneHz"]=@[@440,@660];self.report[@"sourceDurationSeconds"]=@8;
+#if !RB_IOS6
     self.report[@"enginePitchMethod"]=@"Post-TimePitch, pre-muted-mixer output PCM; steady positive zero-crossing frequency and output signal duration";
+#endif
     self.report[@"audioPlayerPitchMethod"]=@"Apple documented enableRate/rate contract; independently captured audible pitch is not measured by this harness";
     self.report[@"syntheticInterruptionChecks"]=@YES;
     self.report[@"acousticOutputRecorded"]=@NO;
+#if RB_IOS6
+    self.cases=@[@{@"backend":@"AVAudioPlayer",@"rate":@0.5},@{@"backend":@"AVAudioPlayer",@"rate":@1.0},
+                 @{@"backend":@"AVAudioPlayer",@"rate":@1.5},@{@"backend":@"AVAudioPlayer",@"rate":@2.0},
+                 @{@"backend":@"AVAudioPlayer",@"rate":@0.5,@"dynamic":@YES}];
+#else
     self.cases=@[@{@"backend":@"AVAudioEngine",@"rate":@0.5},@{@"backend":@"AVAudioEngine",@"rate":@1.0},
                  @{@"backend":@"AVAudioEngine",@"rate":@1.5},@{@"backend":@"AVAudioEngine",@"rate":@2.0},
                  @{@"backend":@"AVAudioPlayer",@"rate":@0.5},@{@"backend":@"AVAudioPlayer",@"rate":@1.0},
@@ -82,6 +130,7 @@ static BOOL RBWriteTone(NSString *path,double rate,double duration,NSError **err
     if([[NSProcessInfo processInfo].arguments containsObject:@"--speed-fallback-only"]){
         self.cases=@[self.cases.lastObject];self.report[@"mode"]=@"playback-speed-fallback";
     }
+#endif
     [[NSFileManager defaultManager] removeItemAtPath:RBSpeedReport(@"native-speed-result.plist") error:nil];
     [[NSFileManager defaultManager] removeItemAtPath:RBSpeedReport(@"native-speed-progress.plist") error:nil];
     [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(startWhenActive) name:UIApplicationDidBecomeActiveNotification object:nil];
@@ -93,6 +142,12 @@ static BOOL RBWriteTone(NSString *path,double rate,double duration,NSError **err
 - (void)startWhenActive {
     if(self.started||self.done||[UIApplication sharedApplication].applicationState!=UIApplicationStateActive)return;
     self.started=YES;
+#if RB_IOS6
+    if([[NSProcessInfo processInfo].arguments containsObject:@"--speed-fallback-only"]){
+        [self fail:@"AVAudioEngine fallback requires iOS 8. Run the AVAudioPlayer suite instead."];
+        return;
+    }
+#endif
     NSString *cache=[NSSearchPathForDirectoriesInDomains(NSCachesDirectory,NSUserDomainMask,YES) firstObject];
     self.fixtureDirectory=[cache stringByAppendingPathComponent:[@"native-speed-fixtures-" stringByAppendingString:self.report[@"runID"]]];
     NSError *error=nil;
@@ -101,8 +156,10 @@ static BOOL RBWriteTone(NSString *path,double rate,double duration,NSError **err
        !RBWriteTone([self.fixtureDirectory stringByAppendingPathComponent:@"tone-48000.caf"],48000,2,&error)){
         [self fail:error.localizedDescription?:@"Could not generate test tone assets"];return;
     }
+#if !RB_IOS6
     for(NSUInteger channel=0;channel<2;channel++)RBSpeedSamples[channel]=calloc(RBSpeedCaptureCapacity,sizeof(float));
     if(!RBSpeedSamples[0]||!RBSpeedSamples[1]){[self fail:@"Could not allocate bounded output-capture buffers"];return;}
+#endif
     [self beginCase:0];
     if(self.done)return;
     self.timer=[NSTimer timerWithTimeInterval:0.05 target:self selector:@selector(tick:) userInfo:nil repeats:YES];
@@ -111,7 +168,7 @@ static BOOL RBWriteTone(NSString *path,double rate,double duration,NSError **err
 - (void)beginAssetTask {
     if(self.assetTask!=UIBackgroundTaskInvalid)return;
     __weak RBSpeedValidationController *weakSelf=self;
-    self.assetTask=[[UIApplication sharedApplication] beginBackgroundTaskWithName:@"Playback speed fixture" expirationHandler:^{[weakSelf fail:@"Speed-test asset task expired"];}];
+    self.assetTask=[[UIApplication sharedApplication] beginBackgroundTaskWithExpirationHandler:^{[weakSelf fail:@"Speed-test asset task expired"];}];
 }
 - (void)endAssetTask {
     if(self.assetTask==UIBackgroundTaskInvalid)return;
@@ -123,8 +180,10 @@ static BOOL RBWriteTone(NSString *path,double rate,double duration,NSError **err
                      session:self.playback chapterIndex:self.phase chapterCount:self.cases.count];
 }
 - (void)detachTap {
+#if !RB_IOS6
     OSSpinLockLock(&RBSpeedCaptureLock);RBSpeedCaptureActive=NO;OSSpinLockUnlock(&RBSpeedCaptureLock);
     if(self.tappedNode){[self.tappedNode removeTapOnBus:0];self.tappedNode=nil;}
+#endif
 }
 - (void)stopCase {
     [self.playback pause];[self detachTap];[self.playback stop];
@@ -163,16 +222,22 @@ static BOOL RBWriteTone(NSString *path,double rate,double duration,NSError **err
 - (void)finish:(BOOL)ok {
     if(self.done)return;self.done=YES;
     [self.timer invalidate];self.timer=nil;[self stopCase];[self.media clear];
+#if !RB_IOS6
     OSSpinLockLock(&RBSpeedCaptureLock);
     for(NSUInteger channel=0;channel<2;channel++){free(RBSpeedSamples[channel]);RBSpeedSamples[channel]=NULL;}
     OSSpinLockUnlock(&RBSpeedCaptureLock);
+#endif
     if(self.fixtureDirectory)[[NSFileManager defaultManager] removeItemAtPath:self.fixtureDirectory error:nil];
     self.report[@"ok"]=@(ok);self.report[@"finishedAt"]=[NSDate date];self.report[@"results"]=self.results;
     mach_task_basic_info_data_t info;mach_msg_type_number_t count=MACH_TASK_BASIC_INFO_COUNT;
     if(task_info(mach_task_self(),MACH_TASK_BASIC_INFO,(task_info_t)&info,&count)==KERN_SUCCESS)
         self.report[@"peakResidentBytes"]=@(info.resident_size_max);
     [self.report writeToFile:RBSpeedReport(@"native-speed-result.plist") atomically:YES];
+#if RB_IOS6
+    self.label.text=ok?@"AVAudioPlayer speed tests passed. Pitch was not measured.":self.report[@"error"];
+#else
     self.label.text=ok?@"Playback speed tests passed.\n\nEngine pitch measured after the time effect.\nAVAudioPlayer pitch follows Apple’s API contract; no acoustic recording was made.":self.report[@"error"];
+#endif
 }
 - (NSArray *)sourceCues:(BOOL)fallback {
     NSMutableArray *cues=[NSMutableArray array];
@@ -215,6 +280,7 @@ static BOOL RBWriteTone(NSString *path,double rate,double duration,NSError **err
     [self.playback openCues:[self sourceCues:[test[@"fallback"] boolValue]] start:0 offset:0 autoplay:NO];
     [self writeProgress];
 }
+#if !RB_IOS6
 - (BOOL)attachOutputCapture {
     if(![self.playback.backendName isEqual:@"AVAudioEngine"])return NO;
     AVAudioNode *output=self.playback.diagnosticOutputNode;
@@ -275,6 +341,7 @@ static BOOL RBWriteTone(NSString *path,double rate,double duration,NSError **err
     }
     result[@"channels"]=channels;result[@"ok"]=@(ok);return result;
 }
+#endif
 - (void)completeCase {
     NSDictionary *test=self.cases[self.phase];
     self.phaseReport[@"diagnostics"]=self.playback.diagnostics?:@{};
@@ -301,10 +368,13 @@ static BOOL RBWriteTone(NSString *path,double rate,double duration,NSError **err
         BOOL clockOK=elapsed>1&&fabs(observed-self.phaseRate)<=self.phaseRate*0.05+0.01;
         self.phaseReport[@"sourceClockRateOK"]=@(clockOK);
         if(!clockOK){[self fail:@"Source sample-clock advance did not match selected playback speed"];return;}
+#if !RB_IOS6
         if([test[@"backend"] isEqual:@"AVAudioEngine"]){
             [self detachTap];NSDictionary *capture=[self analyzeOutput];self.phaseReport[@"transformedOutput"]=capture;
             if(![capture[@"ok"] boolValue]){[self fail:@"Post-TimePitch output pitch or tempo did not match the source tone"];return;}
-        }else self.phaseReport[@"pitchPCMMeasured"]=@NO;
+        }else
+#endif
+            self.phaseReport[@"pitchPCMMeasured"]=@NO;
     }
     if(self.maxBackstep>0.03){[self fail:@"Source clock moved backward during uninterrupted speed playback"];return;}
     self.phaseReport[@"ok"]=@YES;[self.results addObject:self.phaseReport];
@@ -403,7 +473,9 @@ static BOOL RBWriteTone(NSString *path,double rate,double duration,NSError **err
     if(self.step==0){
         if(self.playback.state!=RBPlaybackPaused)return;
         if(![self.playback.backendName isEqual:test[@"backend"]]){[self fail:@"The requested speed-test backend was not selected"];return;}
+#if !RB_IOS6
         if(!dynamic&&!fallback&&[test[@"backend"] isEqual:@"AVAudioEngine"]&&![self attachOutputCapture]){[self fail:@"Post-effect output capture was unavailable"];return;}
+#endif
         [self.playback play];self.step=1;self.stepBegan=now;return;
     }
     if(dynamic){[self tickDynamic:now];return;}

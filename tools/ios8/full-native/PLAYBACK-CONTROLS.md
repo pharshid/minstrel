@@ -1,12 +1,14 @@
 # Native playback controls
 
-## Simplified dock (0.36)
+For the first steps, see [Read and listen independently](USER-GUIDE.md#read-and-listen-independently).
+
+## Simplified dock introduced in 0.36
 
 The playback dock has no secondary drawer. Its primary controls are Play/Pause, skip back 15 seconds, the listening-position slider, skip forward 30 seconds, playback speed, Sleep, and Follow. Sleep and Follow are visible whenever the book has narration. Each button and the slider retains a 44-point minimum touch target.
 
 At widths of 700 points and above, the complete dock is one 48-point row. At narrower widths it uses two 44-point rows (88 points total): the time/slider/Sleep row and the transport/Follow row. The narrow VoiceOver traversal follows the visible top-to-bottom order. No Reading place, Resume audio, or playback More controls are present. The separate top-toolbar More button remains the Reading tools menu for search, bookmarks, notes, and other reader actions.
 
-Sleep opens the existing timer and automatic-rewind choices directly. The button title changes to the remaining minutes or `End` while a timer is active; its accessibility value describes the timer and rewind setting. Countdown, stop-at-section-end, and automatic rewind policies are unchanged.
+Choose **Sleep** to open **Sleep timer & rewind**. Choose a countdown, which includes time spent paused, or **Sleep at end of listening section**. To cancel, tap the active timer and choose **Sleep timer: Off**. Automatic rewind applies when explicitly resuming after a pause of at least five seconds. The button title changes to the remaining minutes or `End` while a timer is active; its accessibility value describes the timer and rewind setting. Countdown, stop-at-section-end, and automatic rewind policies are unchanged.
 
 ## Independent reading and listening
 
@@ -50,8 +52,8 @@ start playback.
 
 `RBValidatePlaybackControls()` is an explicit device-only UIKit contract
 check. It returns a result dictionary and does not change a publication or
-save a reading position. It checks control geometry at 768-, 1024- and
-320-point widths, accessibility labels, callback routing, drag/commit/cancel
+save a reading position. It checks control geometry at 320, 375, 699, 700, 768 and
+1024 points, accessibility labels, callback routing, drag/commit/cancel
 behavior, accessibility adjustment methods, short-section bounds and cue
 mapping. An independent native text-view fixture checks actual glyph hit
 testing, a glyph's trailing edge, link rejection, whitespace, margins and
@@ -61,7 +63,7 @@ Historical P0 diagnostic names such as `tap-text-starts-narration`,
 `tapStartsSelectedCue` and `tapEnablesFollowWithoutOverwritingReading` are
 retained in the reports. Those checks invoke `playFromTextIndex:` explicitly;
 they do not deliver an ordinary tap or establish its current behavior. Use
-the 0.25 physical interaction checks below for that acceptance.
+the physical interaction checks below on the candidate under test.
 
 These are programmatic view and action checks. Their result must be kept
 separate from physical rotation, actual accessory events, and real VoiceOver
@@ -86,7 +88,7 @@ accessory or VoiceOver gesture check.
 | VoiceOver transport | Navigate by swiping to every control; activate Play/Pause, both skips, speed, Sleep and Follow. | Spoken names, values and states are meaningful; each action occurs once and focus remains usable. |
 | VoiceOver seek | Focus the slider and swipe up/down; test both ends and a short section. | The spoken source time changes by 15 seconds or clamps at an endpoint, and the listening position matches it. |
 | VoiceOver passage action | Focus a narrated paragraph and choose Play narration from here in Actions. Repeat on an untimed paragraph and a link. | Narrated text starts the associated cue; untimed text has no false narration action; links retain their navigation behavior. |
-| VoiceOver reading modes | Read elsewhere while audio continues; use Follow Off to restore the saved reading anchor, then Follow On and Play to return to listening. | Both anchors remain distinct and each command restores the position its label describes. |
+| VoiceOver reading modes | With Follow on and narration playing, turn Follow off. Navigate elsewhere. Pause, turn Follow on and check that playback stays paused. Tap Play. | Both anchors remain distinct and each command restores the position its label describes. |
 | Selection and gestures | Single tap a narrated glyph, tap a link, swipe pages, long press text, drag the handles and choose Listen from here on a timed passage. | Ordinary taps do not seek, start narration or open a duplicate popup. Explicit Listen from here starts the selected cue; links, page turns and native text selection remain usable. |
 
 The current remote-command layer registers play, pause, toggle, skip forward

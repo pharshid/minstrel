@@ -1,6 +1,7 @@
 #import "RBLibraryCatalog.h"
 #import "RBCatalogFields.h"
-#import "RBPackageProperties.h"
+#import "RBPackageInspection.h"
+#import "RBReadingProgress.h"
 #import "RBLocalLibrary.h"
 #import "RBArchiveService.h"
 #import "RBNativeImage.h"
@@ -75,20 +76,30 @@ static void RBAddField(void *context,const char *field,const xmlChar *raw){
 static NSDictionary *RBScanBook(NSDictionary *inventory,NSMutableDictionary *stats){
     NSString *path=inventory[@"path"];
     NSMutableDictionary *r=[inventory mutableCopy];
-    r[@"fieldsVersion"]=@2;r[@"author"]=@"";r[@"sections"]=@[];r[@"timedSections"]=@[];r[@"metadataOK"]=@NO;r[@"coverStatus"]=@"No cover";
+    r[@"fieldsVersion"]=@3;r[@"author"]=@"";r[@"sections"]=@[];r[@"linearSections"]=@[];
+    r[@"timedSections"]=@[];r[@"metadataOK"]=@NO;r[@"coverStatus"]=@"No cover";
     RBArchiveService *archive=[RBArchiveService new];
-    NSData *container=RBRead(archive,path,@"META-INF/container.xml",256*1024,stats);
-    xmlDocPtr doc=RBMetadataXML(container);if(!doc)return r;
+    NSError *archiveError=nil;
+    NSArray *members=[archive entriesForArchive:path error:&archiveError];
+    if(!members){
+        r[@"packageStatus"]=@(RBPackageNeedsInspection);
+        r[@"packageReason"]=archiveError.localizedDescription?:@"Cannot inspect the EPUB archive.";
+        return r;
+    }
+    NSData *container=RBRead(archive,path,@"META-INF/container.xml",RBPackageXMLLimit,stats);
+    xmlDocPtr doc=RBParsePackageXML(container.bytes,container.length);
+    xmlChar *firstPath=NULL;
+    RBInspectContainerDocument(doc,&firstPath);
+    NSString *package=RBString(firstPath);
+    xmlFree(firstPath);xmlFreeDoc(doc);
+    NSData *packageData=RBRead(archive,path,package,RBPackageXMLLimit,stats);
+    // Inspect cold metadata only. Reuse the same archive index and bytes and
+    // retain normal title, cover and author metadata even for rejected books.
+    NSString *reason=nil;
+    RBPackageStatus status=RBInspectEPUBHeaders(container,packageData,[NSSet setWithArray:members],&reason);
+    r[@"packageStatus"]=@(status);r[@"packageReason"]=reason?:@"";
+    doc=RBMetadataXML(packageData);if(!doc)return r;
     xmlNodePtr root=xmlDocGetRootElement(doc);
-    NSString *package=nil;
-    for(xmlNodePtr section=root?root->children:NULL;section&&!package;section=section->next)
-        for(xmlNodePtr file=section->children;file;file=file->next)
-            if(RBContainerRootfile(file)&&[RBProp(file,"media-type") isEqual:@"application/oebps-package+xml"]){NSString *candidate=RBProp(file,"full-path");if(candidate.length){package=candidate;break;}}
-    xmlFreeDoc(doc);
-    // rootfile paths are archive-root relative; not arbitrary local URLs.
-    if(!package.length||![package isEqual:RBResolve(@"root.xml",package)])return r;
-    doc=RBMetadataXML(RBRead(archive,path,package,4*1024*1024,stats));if(!doc)return r;
-    root=xmlDocGetRootElement(doc);
     xmlNodePtr metadata=RBChild(root,"metadata"),manifest=RBChild(root,"manifest"),spine=RBChild(root,"spine");
     if(!RBPackageRootIsValid(root)||!metadata||!manifest||!spine){xmlFreeDoc(doc);return r;}
     RBCatalogReadFields(metadata,RBAddField,(__bridge void *)r);
@@ -102,7 +113,7 @@ static NSDictionary *RBScanBook(NSDictionary *inventory,NSMutableDictionary *sta
     NSMutableDictionary *items=[NSMutableDictionary dictionary];
     for(xmlNodePtr n=manifest->children;n&&items.count<20000;n=n->next){
         if(!RBPackageChild(n,"manifest")||!RBIs(n,"item"))continue;
-        NSString *identifier=RBProp(n,"id"),*member=RBResolve(package,RBProp(n,"href"));
+        NSString *identifier=RBProp(n,"id"),*member=RBPackageReference(package,RBProp(n,"href"));
         if(!identifier.length||!member)continue;
         items[identifier]=@{@"member":member,@"type":RBProp(n,"media-type")?:@"",@"overlay":RBProp(n,"media-overlay")?:@""};
         NSArray *properties=[(RBProp(n,"properties")?:@"") componentsSeparatedByCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
@@ -112,16 +123,19 @@ static NSDictionary *RBScanBook(NSDictionary *inventory,NSMutableDictionary *sta
     if(!coverMember)for(xmlNodePtr n=RBChild(root,"guide")?RBChild(root,"guide")->children:NULL;n;n=n->next){
         if(RBPackageChild(n,"guide")&&RBIs(n,"reference")&&[RBProp(n,"type") isEqual:@"cover"]){guideCover=RBResolve(package,RBProp(n,"href"));break;}
     }
-    NSMutableArray *sections=[NSMutableArray array],*timed=[NSMutableArray array];
+    NSMutableArray *sections=[NSMutableArray array],*timed=[NSMutableArray array],*linear=[NSMutableArray array];
+    BOOL completeSpine=YES;
     for(xmlNodePtr n=spine->children;n&&sections.count<20000;n=n->next){
         if(!RBPackageChild(n,"spine")||!RBIs(n,"itemref"))continue;
         NSDictionary *item=items[RBProp(n,"idref")?:@""];
-        if(![item[@"type"] isEqual:@"application/xhtml+xml"])continue;
+        if(![item[@"type"] isEqual:@"application/xhtml+xml"]){completeSpine=NO;continue;}
         [sections addObject:item[@"member"]];if([item[@"overlay"] length])[timed addObject:item[@"member"]];
+        if(![RBProp(n,"linear") isEqual:@"no"])[linear addObject:item[@"member"]];
     }
     xmlFreeDoc(doc);
     r[@"title"]=title.length?title:r[@"title"];r[@"author"]=[authors componentsJoinedByString:@", "];
     r[@"epubVersion"]=version?:@"";r[@"sections"]=sections;r[@"timedSections"]=timed;r[@"metadataOK"]=@YES;
+    if(completeSpine&&[NSSet setWithArray:sections].count==sections.count)r[@"linearSections"]=linear;
     if(!coverMember)coverMember=guideCover;
     if(coverMember.length&&[@[@"xhtml",@"html",@"htm"] containsObject:coverMember.pathExtension.lowercaseString]){
         xmlDocPtr wrapper=RBMetadataXML(RBRead(archive,path,coverMember,256*1024,stats));
@@ -144,7 +158,10 @@ static BOOL RBStringArray(id value,NSUInteger count,NSUInteger length){
     return YES;
 }
 static BOOL RBCachedMetadataValid(NSDictionary *record,NSString *path,NSString *identity){
-    if(![record[@"fieldsVersion"] isEqual:@2]||![record[@"identity"] isEqual:identity]||![record[@"path"] isEqual:path])return NO;
+    if(![record[@"fieldsVersion"] isEqual:@3]||![record[@"identity"] isEqual:identity]||![record[@"path"] isEqual:path])return NO;
+    NSNumber *status=record[@"packageStatus"];
+    if(![status isKindOfClass:[NSNumber class]]||status.integerValue<RBPackageSupported||status.integerValue>RBPackageNeedsInspection||
+       ![record[@"packageReason"] isKindOfClass:[NSString class]]||!RBStringArray(record[@"linearSections"],20000,8192))return NO;
     for(NSString *field in @[@"title",@"author",@"coverStatus",@"epubVersion"])
         if(record[field]&&![record[field] isKindOfClass:[NSString class]])return NO;
     if(![record[@"title"] isKindOfClass:[NSString class]]||![record[@"author"] isKindOfClass:[NSString class]]||![record[@"metadataOK"] isKindOfClass:[NSNumber class]])return NO;
@@ -177,6 +194,74 @@ static NSDictionary *RBLookup(sqlite3 *db,const char *sql,NSString *path,NSStrin
     if(sqlite3_prepare_v2(db,sql,-1,&stmt,NULL)==SQLITE_OK&&RBBind(stmt,1,path)&&RBBind(stmt,2,identity)&&sqlite3_step(stmt)==SQLITE_ROW)r=RBDecode(stmt,0);
     sqlite3_finalize(stmt);return r;
 }
+
+// Use the actual DTCoreText inputs, independent of controls such as Follow,
+// brightness or screen-step buttons. Bump the prefix if the renderer changes
+// its UTF-16 output for the same options.
+static NSString *RBReadingProfile(NSDictionary *options) {
+    if(![options isKindOfClass:[NSDictionary class]])return nil;
+    NSMutableArray *values=[NSMutableArray array];
+    for(NSString *key in @[@"fontFamily",@"fontSize",@"lineHeightMultiple",@"theme",@"maximumImageWidth",@"maximumImageHeight"]){
+        id value=options[key];
+        if(value&&![value isKindOfClass:[NSString class]]&&![value isKindOfClass:[NSNumber class]])return nil;
+        [values addObject:value?:[NSNull null]];
+    }
+    NSData *encoded=[NSJSONSerialization dataWithJSONObject:values options:0 error:nil];
+    NSString *json=encoded.length&&encoded.length<=1000?[[NSString alloc] initWithData:encoded encoding:NSUTF8StringEncoding]:nil;
+    return json?[@"rendered-utf16-v1|" stringByAppendingString:json]:nil;
+}
+static NSDictionary *RBManualAnchor(NSDictionary *position) {
+    if(![position isKindOfClass:[NSDictionary class]])return nil;
+    NSString *chapter=position[@"chapter"];NSNumber *anchor=position[@"textAnchor"];
+    if(![chapter isKindOfClass:[NSString class]]||!chapter.length||chapter.length>8192||
+       ![anchor isKindOfClass:[NSNumber class]]||anchor.longLongValue<0)return nil;
+    return @{@"chapter":chapter,@"textAnchor":anchor};
+}
+static NSDictionary *RBMeasuredLengths(sqlite3 *db,NSString *path,NSString *identity,NSString *profile) {
+    if(!path.length||!identity.length||!profile.length)return nil;
+    sqlite3_stmt *stmt=NULL;
+    const char *sql="SELECT chapter, units FROM reading_length WHERE profile_id="
+        "(SELECT id FROM reading_profile WHERE path=? AND identity=? AND profile=?) LIMIT 20001";
+    BOOL ok=sqlite3_prepare_v2(db,sql,-1,&stmt,NULL)==SQLITE_OK&&RBBind(stmt,1,path)&&RBBind(stmt,2,identity)&&RBBind(stmt,3,profile);
+    NSMutableDictionary *lengths=[NSMutableDictionary dictionary];
+    int rc=SQLITE_ERROR;
+    while(ok&&(rc=sqlite3_step(stmt))==SQLITE_ROW){
+        const unsigned char *name=sqlite3_column_text(stmt,0);
+        NSString *chapter=name?[NSString stringWithUTF8String:(const char *)name]:nil;
+        sqlite3_int64 length=sqlite3_column_int64(stmt,1);
+        if(!chapter.length||chapter.length>8192||length<0||length>UINT32_MAX||lengths.count>=20000){ok=NO;break;}
+        lengths[chapter]=@(length);
+    }
+    sqlite3_finalize(stmt);
+    return ok&&rc==SQLITE_DONE?lengths:nil;
+}
+// Load only a compact summary into a catalog row. Measurements and intermediate
+// dictionaries are released between books, not retained with the UI inventory.
+static NSDictionary *RBReadingSummary(sqlite3 *db,NSDictionary *row) {
+    NSString *path=row[@"path"],*identity=row[@"identity"];
+    NSString *book=[RBLocalLibrary readingKeyForPath:path identity:identity];
+    NSDictionary *saved=RBLookup(db,"SELECT data FROM reading_intent WHERE book=? AND format=?",book,@"v1");
+    NSDictionary *manual=RBManualAnchor(saved[@"manual"]),*linear=RBManualAnchor(saved[@"linear"]);
+    NSString *profile=saved[@"profile"];
+    if(!manual||!linear||![profile isKindOfClass:[NSString class]]||
+       ![profile hasPrefix:@"rendered-utf16-v1|"]||profile.length>1024)return nil;
+    NSArray *sections=row[@"linearSections"];
+    NSUInteger index=[sections indexOfObject:linear[@"chapter"]];
+    if(index==NSNotFound||!sections.count||sections.count>20000)return nil;
+    BOOL complete=[saved[@"complete"] isEqual:@YES]&&index==sections.count-1;
+    NSDictionary *lengths=complete?nil:RBMeasuredLengths(db,path,identity,profile);
+    NSMutableData *storage=[NSMutableData dataWithLength:sections.count*sizeof(uint64_t)];
+    uint64_t *units=storage.mutableBytes;
+    if(!units)return nil;
+    for(NSUInteger i=0;i<sections.count;i++){
+        NSNumber *length=lengths[sections[i]];
+        units[i]=length?length.unsignedLongLongValue:UINT64_MAX;
+    }
+    RBReadingProgress value=RBMeasureReading(units,sections.count,index,[linear[@"textAnchor"] unsignedLongLongValue],complete);
+    return @{@"manual":manual,@"linear":linear,@"known":@(value.known),@"complete":@(value.complete),
+        @"percent":@(value.percent),@"fraction":@(value.fraction)};
+}
+
 @implementation RBLibraryCatalog {
     sqlite3 *_db;
 }
@@ -189,15 +274,76 @@ static NSDictionary *RBLookup(sqlite3 *db,const char *sql,NSString *path,NSStrin
     if(![[NSFileManager defaultManager] createDirectoryAtPath:path.stringByDeletingLastPathComponent withIntermediateDirectories:YES attributes:nil error:error])return nil;
     if(sqlite3_open_v2(path.fileSystemRepresentation,&_db,SQLITE_OPEN_READWRITE|SQLITE_OPEN_CREATE,NULL)!=SQLITE_OK){if(error)*error=RBError(_db,@"Open library");return nil;}
     sqlite3_busy_timeout(_db,1000);
-    // This derived database can be rebuilt; the original reading DB is not
-    // changed. A thumbnail is at most 48 KiB, and discovery is capped at 500.
-    const char *sql="PRAGMA journal_mode=DELETE; PRAGMA synchronous=NORMAL;"
+    // Application Support survives ordinary upgrades and reboots. Keep this
+    // database with the reading store in backups. Only the path-indexed rows
+    // are disposable. reading_intent must survive metadata rebuilds.
+    const char *sql="PRAGMA journal_mode=DELETE; PRAGMA synchronous=NORMAL; PRAGMA foreign_keys=ON;"
+       "CREATE TABLE IF NOT EXISTS reading_intent (book TEXT PRIMARY KEY NOT NULL, format TEXT NOT NULL, data BLOB NOT NULL);"
+       "CREATE TABLE IF NOT EXISTS reading_profile (id INTEGER PRIMARY KEY, path TEXT NOT NULL, identity TEXT NOT NULL,"
+       " profile TEXT NOT NULL, UNIQUE(path,identity,profile));"
+       "CREATE TABLE IF NOT EXISTS reading_length (profile_id INTEGER NOT NULL REFERENCES reading_profile(id) ON DELETE CASCADE,"
+       " chapter TEXT NOT NULL, units INTEGER NOT NULL CHECK(units>=0 AND units<=4294967295), PRIMARY KEY(profile_id,chapter));"
+       // Bound each book's derived measurements to the three newest render
+       // profiles and remove stale editions without changing reading positions.
+       "CREATE TRIGGER IF NOT EXISTS trim_reading_profiles AFTER INSERT ON reading_profile BEGIN"
+       " DELETE FROM reading_profile WHERE path=NEW.path AND (identity<>NEW.identity OR id NOT IN"
+       " (SELECT id FROM reading_profile WHERE path=NEW.path AND identity=NEW.identity ORDER BY id DESC LIMIT 3)); END;"
        "CREATE TABLE IF NOT EXISTS metadata (path TEXT PRIMARY KEY NOT NULL, identity TEXT NOT NULL, data BLOB NOT NULL);"
        "CREATE TABLE IF NOT EXISTS listening_summary (path TEXT PRIMARY KEY NOT NULL, identity TEXT NOT NULL, data BLOB NOT NULL);";
     if(sqlite3_exec(_db,sql,NULL,NULL,NULL)!=SQLITE_OK){if(error)*error=RBError(_db,@"Initialize library");return nil;}
     return self;
 }
 - (void)dealloc {if(_db)sqlite3_close(_db);}
+- (BOOL)recordReadingLength:(NSUInteger)length chapter:(NSString *)chapter path:(NSString *)path
+                  identity:(NSString *)identity options:(NSDictionary *)options error:(NSError **)error {
+    NSString *profile=RBReadingProfile(options);
+    if(!profile||!chapter.length||chapter.length>8192||!path.length||!identity.length||
+       length>UINT32_MAX||![identity isEqual:RBPublicationFileIdentity(path)])return NO;
+    // A repeat render does not change the stored count. Avoid rewriting the
+    // whole book's measurements for every prefetch or search hit.
+    sqlite3_stmt *s=NULL;
+    BOOL ok=sqlite3_prepare_v2(_db,"INSERT OR IGNORE INTO reading_profile(path,identity,profile) VALUES(?,?,?)",-1,&s,NULL)==SQLITE_OK&&
+        RBBind(s,1,path)&&RBBind(s,2,identity)&&RBBind(s,3,profile)&&sqlite3_step(s)==SQLITE_DONE;
+    sqlite3_finalize(s);s=NULL;
+    const char *sql="INSERT OR REPLACE INTO reading_length(profile_id,chapter,units)"
+        " SELECT id,?4,?5 FROM reading_profile WHERE path=?1 AND identity=?2 AND profile=?3"
+        " AND NOT EXISTS(SELECT 1 FROM reading_length WHERE profile_id=reading_profile.id AND chapter=?4 AND units=?5)";
+    ok=ok&&sqlite3_prepare_v2(_db,sql,-1,&s,NULL)==SQLITE_OK&&RBBind(s,1,path)&&RBBind(s,2,identity)&&
+        RBBind(s,3,profile)&&RBBind(s,4,chapter)&&sqlite3_bind_int64(s,5,(sqlite3_int64)length)==SQLITE_OK&&
+        sqlite3_step(s)==SQLITE_DONE;
+    sqlite3_finalize(s);
+    if(!ok&&error)*error=RBError(_db,@"Cache rendered section length");
+    return ok;
+}
+- (NSSet *)measuredChaptersForPath:(NSString *)path identity:(NSString *)identity options:(NSDictionary *)options {
+    NSDictionary *lengths=RBMeasuredLengths(_db,path,identity,RBReadingProfile(options));
+    return [NSSet setWithArray:lengths.allKeys?:@[]];
+}
+- (BOOL)recordReadingPosition:(NSDictionary *)position path:(NSString *)path identity:(NSString *)identity
+                      options:(NSDictionary *)options nonlinear:(NSSet *)nonlinear complete:(BOOL)complete
+                        error:(NSError **)error {
+    NSDictionary *manual=RBManualAnchor(position);
+    NSString *profile=RBReadingProfile(options);
+    if(!manual||!profile||!path.length||!identity.length||![identity isEqual:RBPublicationFileIdentity(path)])return NO;
+    NSString *book=[RBLocalLibrary readingKeyForPath:path identity:identity];
+    if(!book.length)return NO;
+    NSDictionary *old=RBLookup(_db,"SELECT data FROM reading_intent WHERE book=? AND format=?",book,@"v1");
+    BOOL supplement=[nonlinear containsObject:manual[@"chapter"]];
+    NSDictionary *prior=RBManualAnchor(old[@"linear"]);
+    NSDictionary *linear=supplement?prior:manual;
+    // A supplement has no place in the denominator. Preserve the last linear
+    // anchor while there. A subsequent move within the main text clears Finish.
+    BOOL finished=(!supplement&&complete)||([linear isEqual:prior]&&[old[@"complete"] isEqual:@YES]);
+    NSDictionary *record=@{@"manual":manual,@"linear":linear?:@{},@"profile":profile,@"complete":@(finished)};
+    if([old isEqual:record])return YES;
+    // Use full durability for user intent without imposing a full sync on
+    // every background section measurement.
+    BOOL ok=sqlite3_exec(_db,"PRAGMA synchronous=FULL",NULL,NULL,NULL)==SQLITE_OK&&
+        RBWrite(_db,"INSERT OR REPLACE INTO reading_intent(book,format,data) VALUES(?,?,?)",book,@"v1",record);
+    if(!ok&&error)*error=RBError(_db,@"Save reading intent");
+    sqlite3_exec(_db,"PRAGMA synchronous=NORMAL",NULL,NULL,NULL);
+    return ok;
+}
 - (BOOL)recordListeningSummary:(NSDictionary *)summary path:(NSString *)path identity:(NSString *)identity error:(NSError **)error {
     if(!summary||!path.length||!identity.length)return NO;
     BOOL ok=RBWrite(_db,"INSERT OR REPLACE INTO listening_summary(path,identity,data) VALUES(?,?,?)",path,identity,summary);
@@ -230,6 +376,8 @@ static NSDictionary *RBLookup(sqlite3 *db,const char *sql,NSString *path,NSStrin
             NSMutableDictionary *row=[r mutableCopy];
             NSDictionary *summary=RBLookup(_db,"SELECT data FROM listening_summary WHERE path=? AND identity=?",path,identity);
             if(summary)row[@"listeningSummary"]=summary;
+            NSDictionary *reading=RBReadingSummary(_db,r);
+            if(reading)row[@"readingSummary"]=reading;
             if(![r[@"metadataOK"] boolValue])stats[@"metadataFailures"]=@([stats[@"metadataFailures"] unsignedIntegerValue]+1);
             if([r[@"cover"] length])stats[@"covers"]=@([stats[@"covers"] unsignedIntegerValue]+1);
             [result addObject:row];
@@ -238,7 +386,7 @@ static NSDictionary *RBLookup(sqlite3 *db,const char *sql,NSString *path,NSStrin
     // Remove records only for actually missing regular files, never a user
     // book. A transient directory enumeration failure must not wipe the DB.
     NSMutableArray *missing=[NSMutableArray array];sqlite3_stmt *all=NULL;
-    if(ok&&sqlite3_prepare_v2(_db,"SELECT path FROM metadata UNION SELECT path FROM listening_summary",-1,&all,NULL)==SQLITE_OK){
+    if(ok&&sqlite3_prepare_v2(_db,"SELECT path FROM metadata UNION SELECT path FROM listening_summary UNION SELECT path FROM reading_profile",-1,&all,NULL)==SQLITE_OK){
         while(sqlite3_step(all)==SQLITE_ROW){
             const unsigned char *p=sqlite3_column_text(all,0);NSString *path=p?[[NSString alloc] initWithUTF8String:(const char *)p]:nil;
             if(path.length&&![seen containsObject:path]){
@@ -248,8 +396,12 @@ static NSDictionary *RBLookup(sqlite3 *db,const char *sql,NSString *path,NSStrin
     }
     sqlite3_finalize(all);
     for(NSString *path in missing){
-        sqlite3_stmt *m=NULL;ok=ok&&sqlite3_prepare_v2(_db,"DELETE FROM metadata WHERE path=?",-1,&m,NULL)==SQLITE_OK&&RBBind(m,1,path)&&sqlite3_step(m)==SQLITE_DONE;sqlite3_finalize(m);
-        sqlite3_stmt *d=NULL;ok=ok&&sqlite3_prepare_v2(_db,"DELETE FROM listening_summary WHERE path=?",-1,&d,NULL)==SQLITE_OK&&RBBind(d,1,path)&&sqlite3_step(d)==SQLITE_DONE;sqlite3_finalize(d);
+        for(NSString *sql in @[@"DELETE FROM metadata WHERE path=?",@"DELETE FROM listening_summary WHERE path=?",
+                             @"DELETE FROM reading_profile WHERE path=?"]){
+            sqlite3_stmt *s=NULL;
+            ok=ok&&sqlite3_prepare_v2(_db,sql.UTF8String,-1,&s,NULL)==SQLITE_OK&&RBBind(s,1,path)&&sqlite3_step(s)==SQLITE_DONE;
+            sqlite3_finalize(s);
+        }
     }
     stats[@"removed"]=@(missing.count);stats[@"seconds"]=@([NSProcessInfo processInfo].systemUptime-start);
     if(statistics)*statistics=[stats copy];
@@ -291,12 +443,29 @@ NSArray *RBCatalogRows(NSArray *records,NSDictionary *activities,NSString *selec
         NSMutableDictionary *r=[record mutableCopy];
         NSString *key=[RBLocalLibrary readingKeyForPath:r[@"path"] identity:r[@"identity"]];
         NSDictionary *activity=key?activities[key]:nil,*position=activity[@"position"];
-        NSArray *sections=r[@"sections"],*timed=r[@"timedSections"];
+        NSArray *sections=r[@"linearSections"],*timed=r[@"timedSections"];
         r[@"recent"]=activity[@"updated"]?:@0;r[@"selected"]=@([selectedPath isEqual:r[@"path"]]);
         r[@"readingProgress"]=@0;r[@"listeningProgress"]=@0;
-        NSUInteger reading=position?[sections indexOfObject:position[@"chapter"]?:@""]:NSNotFound;
-        r[@"readingText"]=reading!=NSNotFound?[NSString stringWithFormat:@"Reading • Section %lu/%lu",(unsigned long)reading+1,(unsigned long)sections.count]:@"Reading • Not started";
-        if(reading!=NSNotFound)r[@"readingProgress"]=@((double)(reading+1)/sections.count);
+        NSDictionary *manual=RBManualAnchor(position),*reading=r[@"readingSummary"];
+        // The derived snapshot may lag a normal save or survive a restore of
+        // an older reading database. Never use a different anchor's progress.
+        if(![manual isEqual:reading[@"manual"]])reading=nil;
+        NSString *current=manual[@"chapter"];
+        BOOL supplement=current&&[r[@"sections"] containsObject:current]&&![sections containsObject:current];
+        if(!supplement&&![manual isEqual:reading[@"linear"]])reading=nil;
+        NSString *chapter=supplement?reading[@"linear"][@"chapter"]:current;
+        NSUInteger index=chapter?[sections indexOfObject:chapter]:NSNotFound;
+        BOOL known=index!=NSNotFound&&[reading[@"known"] boolValue];
+        r[@"readingKnown"]=@(known);
+        r[@"readingComplete"]=@(known&&[reading[@"complete"] boolValue]);
+        r[@"readingText"]=!manual?@"Reading • Not started":supplement?@"Reading • Supplement":@"Reading • Position unavailable";
+        if(index!=NSNotFound){
+            NSString *section=[NSString stringWithFormat:@"Section %lu/%lu",(unsigned long)index+1,(unsigned long)sections.count];
+            NSString *progress=known?[NSString stringWithFormat:@"%@%% • ",reading[@"percent"]]:@"";
+            r[@"readingText"]=[NSString stringWithFormat:@"Reading • %@%@%@",progress,section,supplement?@" • Supplement":@""];
+            if(known)r[@"readingProgress"]=reading[@"fraction"];
+        }
+        [r removeObjectForKey:@"readingSummary"];
         r[@"listeningText"]=timed.count?@"Listening • Not started":@"Listening • No timed sections";
         NSDictionary *summary=r[@"listeningSummary"],*anchor=RBListeningAnchor(position);
         NSUInteger listening=anchor?[timed indexOfObject:anchor[@"chapter"]]:NSNotFound;
@@ -306,7 +475,7 @@ NSArray *RBCatalogRows(NSArray *records,NSDictionary *activities,NSString *selec
         }else if(listening!=NSNotFound){
             r[@"listeningProgress"]=@((double)(listening+1)/timed.count);r[@"listeningText"]=[NSString stringWithFormat:@"Listening • Timed section %lu/%lu",(unsigned long)listening+1,(unsigned long)timed.count];
         }
-        if(![r[@"metadataOK"] boolValue]){r[@"readingText"]=@"Metadata unavailable";r[@"listeningText"]=@"Open to check compatibility";}
+        if(![r[@"metadataOK"] boolValue]){r[@"readingText"]=@"Metadata unavailable";r[@"listeningText"]=@"";}
         [r removeObjectForKey:@"listeningSummary"];
         [rows addObject:r];
     }

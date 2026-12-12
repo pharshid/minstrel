@@ -1,5 +1,6 @@
 #import "RBLibraryValidation.h"
 #import "RBLibraryCatalog.h"
+#import "RBPackageInspection.h"
 #import "RBLibraryController.h"
 #import "RBLocalLibrary.h"
 #import "RBArchiveService.h"
@@ -24,6 +25,58 @@ static NSDictionary *RBFind(NSArray *rows,NSString *path){
 static void RBCheck(NSMutableDictionary *checks,NSString *name,BOOL ok){checks[name]=@(ok);}
 static BOOL RBAll(NSDictionary *checks){
     if(!checks.count)return NO;for(NSNumber *result in checks.allValues)if(!result.boolValue)return NO;return YES;
+}
+// Work on an isolated copy. A rename changes the sandbox path while preserving
+// the inode, length and timestamps used by the normal reading store.
+static void RBCheckReadingRelocation(NSString *root,NSString *source,NSMutableDictionary *checks) {
+    NSFileManager *fm=[NSFileManager defaultManager];
+    NSString *before=[root stringByAppendingPathComponent:@"before.epub"];
+    NSString *after=[root stringByAppendingPathComponent:@"after.epub"];
+    NSString *db=[root stringByAppendingPathComponent:@"relocation.sqlite"];
+    RBReadingStore *store=[[RBReadingStore alloc] initWithPath:[root stringByAppendingPathComponent:@"relocation-positions.sqlite"] error:nil];
+    RBLibraryCatalog *catalog=[[RBLibraryCatalog alloc] initWithPath:db error:nil];
+    BOOL copied=[fm copyItemAtPath:source toPath:before error:nil];
+    NSString *identity=RBPublicationFileIdentity(before);
+    NSString *key=[RBLocalLibrary readingKeyForPath:before identity:identity];
+    if(!copied||!key||!store||!catalog){RBCheck(checks,@"relocationFixture",NO);return;}
+    NSMutableArray *fields=[[identity componentsSeparatedByString:@":"] mutableCopy];
+    if(fields.count==6)fields[1]=[fields[1] isEqual:@"42"]?@"43":@"42";
+    NSString *remount=[fields componentsJoinedByString:@":"];
+    RBCheck(checks,@"remountKeepsReadingKey",![identity isEqual:remount]&&
+        [key isEqual:[RBLocalLibrary readingKeyForPath:after identity:remount]]);
+    NSString *first=@"Book/first.xhtml",*second=@"Book/second.xhtml";
+    NSSet *extra=[NSSet setWithObject:second];
+    NSDictionary *profile=@{@"fontSize":@22},*mid=@{@"chapter":first,@"textAnchor":@36};
+    NSDictionary *aside=@{@"chapter":second,@"textAnchor":@10};
+    BOOL saved=[catalog recordReadingLength:100 chapter:first path:before identity:identity options:profile error:nil]&&
+        [store savePosition:mid forBook:key error:nil]&&
+        [catalog recordReadingPosition:mid path:before identity:identity options:profile nonlinear:extra complete:NO error:nil]&&
+        [store savePosition:aside forBook:key error:nil]&&
+        [catalog recordReadingPosition:aside path:before identity:identity options:profile nonlinear:extra complete:NO error:nil];
+    BOOL renamed=[fm moveItemAtPath:before toPath:after error:nil];
+    NSString *movedID=RBPublicationFileIdentity(after);
+    NSDictionary *activities=[store libraryActivitiesForBooks:@[key] error:nil];
+    NSArray *inventory=RBInventory(@[after]);
+    catalog=[[RBLibraryCatalog alloc] initWithPath:db error:nil];
+    NSArray *records=[catalog scanInventory:inventory statistics:nil error:nil];
+    NSDictionary *row=RBCatalogRows(records,activities,nil).firstObject;
+    RBCheck(checks,@"relocationRequiresNewMeasurements",saved&&renamed&&
+        [row[@"readingText"] containsString:@"Supplement"]&&![row[@"readingKnown"] boolValue]&&
+        ![catalog measuredChaptersForPath:after identity:movedID options:profile].count);
+    BOOL measured=[catalog recordReadingLength:100 chapter:first path:after identity:movedID options:profile error:nil];
+    records=[catalog scanInventory:inventory statistics:nil error:nil];
+    row=RBCatalogRows(records,activities,nil).firstObject;
+    RBCheck(checks,@"relocationKeepsLastLinearPlace",measured&&[row[@"readingKnown"] boolValue]&&
+        fabs([row[@"readingProgress"] doubleValue]-.36)<.00001);
+    BOOL finished=[store savePosition:mid forBook:key error:nil]&&
+        [catalog recordReadingPosition:mid path:after identity:movedID options:profile nonlinear:extra complete:YES error:nil]&&
+        [fm moveItemAtPath:after toPath:before error:nil];
+    catalog=[[RBLibraryCatalog alloc] initWithPath:db error:nil];
+    records=[catalog scanInventory:RBInventory(@[before]) statistics:nil error:nil];
+    row=RBCatalogRows(records,[store libraryActivitiesForBooks:@[key] error:nil],nil).firstObject;
+    RBCheck(checks,@"relocationKeepsExplicitFinish",finished&&[row[@"readingComplete"] boolValue]);
+    NSDictionary *stale=RBCatalogRows(records,activities,nil).firstObject;
+    RBCheck(checks,@"relocationRejectsWrongManualAnchor",stale&&![stale[@"readingComplete"] boolValue]&&![stale[@"readingKnown"] boolValue]);
 }
 void RBRunLibraryValidation(UIViewController *host){
     NSString *documents=RBDir(NSDocumentDirectory),*runID=[NSUUID UUID].UUIDString;
@@ -93,14 +146,49 @@ void RBRunLibraryValidation(UIViewController *host){
         NSDictionary *summary=RBCatalogListeningSummary(posA,bookA[@"sections"],timeline);
         RBCheck(checks,@"sourceTimeSummary",fabs([summary[@"elapsed"] doubleValue]-2.5)<.00001&&fabs([summary[@"duration"] doubleValue]-10)<.00001);
         RBCheck(checks,@"summaryPersisted",[catalog recordListeningSummary:summary path:paths[@"a"] identity:bookA[@"identity"] error:&error]);
-        catalog=nil;catalog=[[RBLibraryCatalog alloc] initWithPath:catalogPath error:&error];
-        NSArray *updated=[catalog scanInventory:inventory statistics:nil error:&error]?:@[];
+        // Stable synthetic render lengths isolate the catalog's arithmetic
+        // from typography. Book B's second section is supplementary.
+        NSDictionary *profile=@{@"fontSize":@22},*other=@{@"fontSize":@25};
+        NSString *first=@"Book/first.xhtml",*second=@"Book/second.xhtml";
+        NSSet *supplements=[NSSet setWithObject:second];
+        BOOL indexed=[catalog recordReadingLength:72 chapter:first path:paths[@"a"] identity:bookA[@"identity"] options:profile error:&error]&&
+            [catalog recordReadingPosition:posA path:paths[@"a"] identity:bookA[@"identity"] options:profile nonlinear:nil complete:NO error:&error]&&
+            [catalog recordReadingLength:100 chapter:first path:paths[@"b"] identity:bookB[@"identity"] options:profile error:&error]&&
+            [catalog recordReadingPosition:posB path:paths[@"b"] identity:bookB[@"identity"] options:profile nonlinear:supplements complete:NO error:&error];
         NSArray *keys=keyA&&keyB?@[keyA,keyB]:@[];
         NSDictionary *activities=[store libraryActivitiesForBooks:keys error:&error]?:@{};
+        NSArray *partial=RBCatalogRows([catalog scanInventory:inventory statistics:nil error:&error],activities,nil);
+        NSDictionary *pending=RBFind(partial,paths[@"a"]);
+        RBCheck(checks,@"sectionOnlyWhileMeasuring",indexed&&![pending[@"readingKnown"] boolValue]&&
+            [pending[@"readingText"] containsString:@"2/2"]&&![pending[@"readingText"] containsString:@"%"]);
+        RBCheck(checks,@"profileAndEditionIsolated",
+            ![catalog measuredChaptersForPath:paths[@"a"] identity:bookA[@"identity"] options:other].count&&
+            ![catalog measuredChaptersForPath:paths[@"a"] identity:bookB[@"identity"] options:profile].count);
+        RBCheck(checks,@"measureUnequalSections",[catalog recordReadingLength:128 chapter:second path:paths[@"a"] identity:bookA[@"identity"] options:profile error:&error]);
+        catalog=nil;catalog=[[RBLibraryCatalog alloc] initWithPath:catalogPath error:&error];
+        NSArray *updated=[catalog scanInventory:inventory statistics:nil error:&error]?:@[];
+        RBCheck(checks,@"measurementsReopen",[catalog measuredChaptersForPath:paths[@"a"] identity:bookA[@"identity"] options:profile].count==2);
         NSArray *rows=RBCatalogRows(updated,activities,paths[@"a"]);
         NSDictionary *a=RBFind(rows,paths[@"a"]),*b=RBFind(rows,paths[@"b"]);
-        RBCheck(checks,@"independentProgress",[a[@"readingProgress"] doubleValue]==1.0&&fabs([a[@"listeningProgress"] doubleValue]-.25)<.00001&&[a[@"listeningExact"] boolValue]&&[a[@"readingText"] containsString:@"2/2"]&&[a[@"listeningText"] containsString:@"0:00:02"]);
-        RBCheck(checks,@"textOnlyProgress",[b[@"readingProgress"] doubleValue]==.5&&[b[@"listeningProgress"] doubleValue]==0&&[b[@"listeningText"] containsString:@"No timed sections"]);
+        RBCheck(checks,@"independentProgress",[a[@"readingKnown"] boolValue]&&fabs([a[@"readingProgress"] doubleValue]-.6)<.00001&&fabs([a[@"listeningProgress"] doubleValue]-.25)<.00001&&[a[@"listeningExact"] boolValue]&&[a[@"readingText"] containsString:@"2/2"]&&[a[@"listeningText"] containsString:@"0:00:02"]);
+        RBCheck(checks,@"textOnlyProgress",[b[@"readingProgress"] doubleValue]==0&&[b[@"listeningProgress"] doubleValue]==0&&[b[@"listeningText"] containsString:@"No timed sections"]);
+        RBCheck(checks,@"singleSectionStartsAtZero",[b[@"readingKnown"] boolValue]&&[b[@"readingProgress"] doubleValue]==0&&
+            [b[@"readingText"] containsString:@"0%"]&&[b[@"readingText"] containsString:@"1/1"]&&![b[@"readingComplete"] boolValue]);
+        NSDictionary *mid=@{@"chapter":first,@"textAnchor":@36},*extra=@{@"chapter":second,@"textAnchor":@97};
+        BOOL visited=[catalog recordReadingPosition:mid path:paths[@"b"] identity:bookB[@"identity"] options:profile nonlinear:supplements complete:NO error:&error]&&
+            [catalog recordReadingPosition:extra path:paths[@"b"] identity:bookB[@"identity"] options:profile nonlinear:supplements complete:NO error:&error];
+        NSDictionary *supplementActivities=keyB?@{keyB:@{@"position":extra}}:@{};
+        NSDictionary *supplement=RBFind(RBCatalogRows([catalog scanInventory:inventory statistics:nil error:&error],supplementActivities,nil),paths[@"b"]);
+        RBCheck(checks,@"supplementKeepsLinearProgress",visited&&[supplement[@"readingText"] containsString:@"Supplement"]&&
+            fabs([supplement[@"readingProgress"] doubleValue]-.36)<.00001);
+        BOOL marked=[catalog recordReadingPosition:posB path:paths[@"b"] identity:bookB[@"identity"] options:profile nonlinear:supplements complete:YES error:&error]&&
+            [catalog recordReadingPosition:posB path:paths[@"b"] identity:bookB[@"identity"] options:other nonlinear:supplements complete:NO error:&error];
+        catalog=nil;catalog=[[RBLibraryCatalog alloc] initWithPath:catalogPath error:&error];
+        NSArray *reopened=[catalog scanInventory:inventory statistics:nil error:&error];
+        NSDictionary *finished=RBFind(RBCatalogRows(reopened,activities,nil),paths[@"b"]);
+        RBCheck(checks,@"explicitFinishSurvivesReflowAndReopen",marked&&[finished[@"readingComplete"] boolValue]&&[finished[@"readingProgress"] doubleValue]==1);
+        NSDictionary *moved=RBFind(RBCatalogRows(reopened,keyB?@{keyB:@{@"position":mid}}:@{},nil),paths[@"b"]);
+        RBCheck(checks,@"staleCompletionIgnored",moved&&![moved[@"readingKnown"] boolValue]&&![moved[@"readingComplete"] boolValue]);
         RBCheck(checks,@"recentSort",[[RBCatalogFilterAndSort(rows,@"recent",@"") firstObject][@"path"] isEqual:paths[@"a"]]);
         RBCheck(checks,@"titleSort",[[RBCatalogFilterAndSort(rows,@"title",@"") firstObject][@"path"] isEqual:paths[@"b"]]);
         RBCheck(checks,@"authorSort",[[RBCatalogFilterAndSort(rows,@"author",@"") firstObject][@"path"] isEqual:paths[@"a"]]);
@@ -119,6 +207,7 @@ void RBRunLibraryValidation(UIViewController *host){
         if(keyA)staleActivities[keyA]=@{@"position":stale,@"updated":@1};
         NSDictionary *staleRow=RBFind(RBCatalogRows(updated,staleActivities,nil),paths[@"a"]);
         RBCheck(checks,@"staleSummaryNotClaimed",![staleRow[@"listeningExact"] boolValue]&&[staleRow[@"listeningText"] containsString:@"Timed section"]);
+        RBCheckReadingRelocation(root,paths[@"b"],checks);
         NSData *oldCover=bookA[@"cover"];
         BOOL replaced=[fm removeItemAtPath:paths[@"a"] error:&error]&&[fm copyItemAtPath:paths[@"changed"] toPath:paths[@"a"] error:&error];
         BOOL removed=[fm removeItemAtPath:paths[@"b"] error:&error];
@@ -128,8 +217,11 @@ void RBRunLibraryValidation(UIViewController *host){
         NSDictionary *replacement=RBFind(changed,paths[@"a"]),*none=RBFind(changed,paths[@"none"]);
         RBCheck(checks,@"replacementInvalidation",replaced&&![replacement[@"identity"] isEqual:bookA[@"identity"]]&&[replacement[@"title"] isEqual:@"Beta Revised"]&&[replacement[@"cover"] length]>0&&![replacement[@"cover"] isEqual:oldCover]);
         RBCheck(checks,@"incrementalAddedChangedRemoved",removed&&[changedStats[@"metadataScans"] integerValue]==2&&[changedStats[@"cacheHits"] integerValue]==3&&[changedStats[@"invalidated"] integerValue]==1&&[changedStats[@"removed"] integerValue]==1);
+        RBCheck(checks,@"incompatibleMetadataKept",[none[@"packageStatus"] integerValue]==RBPackageUnsupported&&
+            [none[@"packageReason"] length]>0&&[none[@"title"] isEqual:@"No Cover Catalog"]&&[bookA[@"packageStatus"] isEqual:@(RBPackageSupported)]);
         RBCheck(checks,@"noCoverPlaceholder",none&&[none[@"metadataOK"] boolValue]&&![none[@"cover"] length]&&[none[@"coverStatus"] isEqual:@"No cover"]);
-        NSDictionary *newRow=RBFind(RBCatalogRows(changed,activities,nil),paths[@"a"]);
+        NSArray *changedRows=RBCatalogRows(changed,activities,nil);
+        NSDictionary *newRow=RBFind(changedRows,paths[@"a"]),*incompatibleRow=RBFind(changedRows,paths[@"none"]);
         RBCheck(checks,@"oldPositionNotAppliedToReplacement",[newRow[@"readingProgress"] doubleValue]==0&&![newRow[@"listeningExact"] boolValue]);
         [catalog scanInventory:changedInventory statistics:&againStats error:&error];report[@"finalWarm"]=againStats?:@{};
         RBCheck(checks,@"secondWarmNoReads",[againStats[@"metadataScans"] integerValue]==0&&[againStats[@"memberReadAttempts"] integerValue]==0);
@@ -150,11 +242,29 @@ void RBRunLibraryValidation(UIViewController *host){
             cell.frame=CGRectMake(0,0,540,list.tableView.rowHeight);[cell setNeedsLayout];[cell layoutIfNeeded];
             NSUInteger bars=0;BOOL image=NO,readingBar=NO,listeningBar=NO;
             for(UIView *v in cell.contentView.subviews){
-                if([v isKindOfClass:[UIProgressView class]]){bars++;float value=((UIProgressView *)v).progress;if(fabs(value-1)<.01)readingBar=YES;if(fabs(value-.25)<.01)listeningBar=YES;}
+                if([v isKindOfClass:[UIProgressView class]]){bars++;float value=((UIProgressView *)v).progress;if(!v.hidden&&fabs(value-.6)<.01)readingBar=YES;if(fabs(value-.25)<.01)listeningBar=YES;}
                 if([v isKindOfClass:[UIImageView class]]&&((UIImageView *)v).image)image=YES;
             }
             RBCheck(checks,@"nativeCellCoverAndProgress",sorted&&image&&bars==2&&readingBar&&listeningBar);
-            RBCheck(checks,@"accessibleCell",[cell.accessibilityLabel containsString:@"Zeta Catalog"]&&[cell.accessibilityLabel containsString:@"Reading"]&&[cell.accessibilityLabel containsString:@"Listening"]);
+            RBCheck(checks,@"accessibleCell",[cell.accessibilityLabel containsString:@"Zeta Catalog"]&&[cell.accessibilityLabel containsString:@"Reading"]&&[cell.accessibilityLabel containsString:@"60%"]&&[cell.accessibilityLabel containsString:@"Listening"]);
+            RBLibraryController *warnings=[[RBLibraryController alloc] initWithLoader:^(RBLibraryLoadCompletion done){
+                done(pending&&incompatibleRow?@[pending,incompatibleRow]:@[],nil,nil);
+            } selection:nil];
+            (void)warnings.view;
+            BOOL reasonSpoken=NO,unknownBarHidden=NO;
+            for(NSUInteger i=0;i<warnings.visibleRows.count;i++){
+                UITableViewCell *row=[warnings tableView:warnings.tableView cellForRowAtIndexPath:[NSIndexPath indexPathForRow:i inSection:0]];
+                if([row.accessibilityLabel containsString:@"Unsupported EPUB"])
+                    reasonSpoken=[none[@"packageReason"] length]&&[row.accessibilityLabel containsString:none[@"packageReason"]];
+                if([row.accessibilityLabel containsString:@"Zeta Catalog"]){
+                    unsigned visible=0;
+                    for(UIView *view in row.contentView.subviews)
+                        if([view isKindOfClass:[UIProgressView class]]&&!view.hidden)visible++;
+                    unknownBarHidden=visible==1&&![row.accessibilityLabel containsString:@"%"];
+                }
+            }
+            RBCheck(checks,@"compatibilityReasonAccessible",reasonSpoken);
+            RBCheck(checks,@"pendingReadingBarHiddenListeningRetained",unknownBarHidden);
             list.sortMode=@"title";RBCheck(checks,@"nativeTitleSort",[list.visibleRows.firstObject[@"path"] isEqual:paths[@"b"]]);
             list.sortMode=@"author";RBCheck(checks,@"nativeAuthorSort",[list.visibleRows.firstObject[@"path"] isEqual:paths[@"a"]]);
             list.sortMode=@"recent";

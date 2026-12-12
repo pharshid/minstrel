@@ -38,10 +38,12 @@ typedef void (^RBAssetLoader)(NSString *member,RBAssetCompletion completion);
 @property(nonatomic,readonly) NSSet *protectedResources;
 // Test instrumentation only. Remove an installed tap before seek/reset/stop.
 // It is nil for the compatibility backend and until an engine graph is built.
+#if !RB_IOS6
 @property(nonatomic,readonly) AVAudioPlayerNode *diagnosticPlayerNode;
 // Post-effect, pre-volume output for explicit device pitch/tempo measurement.
 // Nil for AVAudioPlayer, which has no public output capture API.
 @property(nonatomic,readonly) AVAudioNode *diagnosticOutputNode;
+#endif
 // Pitch preserving; does not seek or change persisted source/chapter positions.
 @property(nonatomic) double playbackRate;
 // Optional tap-delivery drain for measurement only; default0, clamped to0...1s.

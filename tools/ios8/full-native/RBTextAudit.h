@@ -24,8 +24,14 @@
 // Set/capture on the publication's serial worker before rendering. Supported keys:
 // fontFamily, fontSize, lineHeightMultiple, theme, maximumImageWidth/Height.
 @property(nonatomic,copy) NSDictionary *renderOptions;
+// Called on the serial publication worker. Never retain chapter text in the catalog.
+@property(nonatomic,copy) void (^didMeasureText)(NSString *chapter, NSUInteger length, NSDictionary *options);
+// Current published generation, for repair diagnostics only. Live readers use their leased cache.
++ (NSString *)currentCacheDirectory;
 - (BOOL)prepareBookAtPath:(NSString *)path error:(NSError **)error;
 - (NSDictionary *)renderChapter:(NSString *)chapter error:(NSError **)error;
+// Idle indexing uses the same text pipeline but never renders images or touches their cache.
+- (void)measureChapterIfTextOnly:(NSString *)chapter;
 // Local note popup, including XHTML resources outside the linear spine.
 - (NSDictionary *)footnoteForChapter:(NSString *)chapter fragment:(NSString *)fragment error:(NSError **)error;
 - (NSString *)extractAudio:(NSString *)member error:(NSError **)error;

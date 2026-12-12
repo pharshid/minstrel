@@ -1,4 +1,5 @@
 #import "RBReadingPositionValidation.h"
+#import "RBClassicFoundation.h"
 #import "RBReadingPositionCoordinator.h"
 #import "RBReadingStore.h"
 #import "RBBookIdentity.h"
@@ -123,7 +124,7 @@
         store=[[RBReadingStore alloc] initWithPath:path error:&error];
         checks[@"durableRecordNotOverwrittenOnReopen"]=@(stableSaved&&[[store positionForBook:stable error:nil] isEqual:updated]);
         NSString *suite=[@"local.dev.minstreltext.identity-test." stringByAppendingString:runID];
-        NSUserDefaults *defaults=[[NSUserDefaults alloc] initWithSuiteName:suite];
+        NSUserDefaults *defaults=RBDefaultsForTests(suite);
         NSDictionary *legacyOptions=RBValidatedReadingOptions(@{@"fontSize":@29,@"theme":@"night",@"horizontalMargin":@64});
         [defaults setObject:legacyOptions forKey:[@"RBBookAppearance.v1." stringByAppendingString:a]];
         RBBookAppearanceStore *appearance=[[RBBookAppearanceStore alloc] initWithDefaults:defaults fallback:nil];

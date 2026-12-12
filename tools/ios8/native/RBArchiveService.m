@@ -1,4 +1,5 @@
 #import "RBArchiveService.h"
+#include "RBArchiveService.limits.h"
 #import "unzip.h"
 #import <sys/stat.h>
 #import <fcntl.h>
@@ -7,8 +8,6 @@
 
 static const NSUInteger RBMaxEntries=20000;
 static const uint64_t RBMaxMemberBytes=256ULL*1024*1024;
-static const uint64_t RBMaxBatchBytes=2ULL*1024*1024*1024;
-static const uint64_t RBFreeReserve=64ULL*1024*1024;
 static const NSUInteger RBChunkBytes=64*1024;
 
 static BOOL RBArchiveFail(NSError **error,NSString *reason) {
@@ -177,7 +176,8 @@ static BOOL RBSafeDirectory(NSString *path,NSError **error) {
     }
     return result;
 }
-- (BOOL)extractMember:(RBArchiveMember *)member file:(unzFile)file folder:(NSString *)folder buffer:(void *)buffer error:(NSError **)error {
+- (BOOL)extractMember:(RBArchiveMember *)member file:(unzFile)file folder:(NSString *)folder buffer:(void *)buffer
+                 sync:(BOOL)syncMember error:(NSError **)error {
     if([member.name hasSuffix:@"/"])return YES;
     NSArray *parts=[member.name componentsSeparatedByString:@"/"];
     NSString *parent=folder;
@@ -211,10 +211,15 @@ static BOOL RBSafeDirectory(NSString *path,NSError **error) {
         }
     }
     int crcStatus=unzCloseCurrentFile(file);
+    if(ok&&syncMember&&fsync(fd)!=0)ok=NO;
     if(fd>=0&&close(fd)!=0)ok=NO;
     ok=ok&&crcStatus==UNZ_OK&&total==member.size;
     if(ok)ok=rename(temporary.fileSystemRepresentation,destination.fileSystemRepresentation)==0;
-    if(!ok){if(fd>=0)unlink(temporary.fileSystemRepresentation);return RBArchiveFail(error,@"Archive member failed length, CRC, or write validation");}
+    if(!ok){
+        if(fd>=0)unlink(temporary.fileSystemRepresentation);
+        if(crcStatus==UNZ_CRCERROR)return RBArchiveFail(error,@"Archive member failed CRC validation");
+        return RBArchiveFail(error,@"Archive member failed length or write validation");
+    }
     return YES;
 }
 - (NSArray *)extractArchive:(NSString *)path intoFolder:(NSString *)folder mode:(NSString *)mode options:(NSDictionary *)options error:(NSError **)error {
@@ -246,23 +251,35 @@ static BOOL RBSafeDirectory(NSString *path,NSError **error) {
         NSString *root=folder.stringByResolvingSymlinksInPath;
         if(!RBSafeDirectory(root,error))return nil;
         NSDictionary *disk=[fm attributesOfFileSystemForPath:root error:error];
-        if(!disk||[disk[NSFileSystemFreeSize] unsignedLongLongValue]<total+RBFreeReserve){
+        if(!disk||!RBArchiveSpaceAvailable([disk[NSFileSystemFreeSize] unsignedLongLongValue],total)){
             RBArchiveFail(error,@"Insufficient free space for bounded extraction");return nil;
         }
         buffer=malloc(RBChunkBytes);
         if(!buffer){RBArchiveFail(error,@"Cannot allocate archive buffer");return nil;}
         extracted=[NSMutableArray array];
+        BOOL structure=[mode isEqual:@"allStructure"];
+        uint64_t bytesSinceCheck=0;
         for(RBArchiveMember *member in selected){
             if([member.name hasSuffix:@"/"])continue;
             BOOL ok=NO;
             NSError *memberFailure=nil;
             @autoreleasepool {
                 NSError *localError=nil;
-                ok=[self extractMember:member file:file folder:root buffer:buffer error:&localError];
+                ok=[self extractMember:member file:file folder:root buffer:buffer sync:structure error:&localError];
                 memberFailure=localError;
             }
             if(!ok){if(error)*error=memberFailure;return nil;}
             [extracted addObject:member.name];
+            total-=member.size;bytesSinceCheck+=member.size;
+            // Another writer may be consuming storage. The final check also
+            // catches filesystem allocation overhead on many tiny members.
+            if(structure&&(bytesSinceCheck>=8ULL*1024*1024||!total||extracted.count%64==0)){
+                disk=[fm attributesOfFileSystemForPath:root error:error];
+                if(!disk||!RBArchiveSpaceAvailable([disk[NSFileSystemFreeSize] unsignedLongLongValue],total)){
+                    RBArchiveFail(error,@"Free space fell below the extraction reserve");return nil;
+                }
+                bytesSinceCheck=0;
+            }
         }
     } @finally {
         free(buffer);unzClose(file);

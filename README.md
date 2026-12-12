@@ -1,10 +1,12 @@
 # Minstrel
 
-## Minstrel Text native iOS 8 development
+## Minstrel Text native iPad development
 
-The `ios8-modernization` branch contains **Minstrel Text**, a native Objective-C/Core Text reader for iPad mini 1 (ARMv7, iOS 8.4.1).
+The `ios8-modernization` branch contains **Minstrel Text**, a native Objective-C/Core Text reader for iPad mini 1 (ARMv7).
 
-**[Minstrel Text 0.36, build 36](tools/ios8/full-native/MILESTONE-0.36.md) is installed.** The playback More drawer and Reading place / Resume audio buttons are removed. Sleep and Follow are primary dock controls. Follow Off restores the saved manual reading anchor without pausing audio; Follow On reveals listening without autoplay; Play starts/resumes independently. The dock is 48 pt on iPad widths and 88 pt below 700 points, retaining 44-point targets. Reader 119/119, appearance 38/38, playback controls 32/32, storage 42/42, four focused playback gates, 13 host suites and 159-object reproducibility passed. The ordinary 0.35 database and all three saved positions survived the in-place upgrade and two paused launches; the validation app was removed. See [0.36 evidence](tools/ios8/full-native/tests/evidence/0.36-device-results.json).
+**[Minstrel Text 0.37, build 37](tools/ios8/full-native/MILESTONE-0.37.md) is a development candidate.** The [R1 implementation](tools/ios8/full-native/IMPLEMENTATION-PLAN.md) adds shared EPUB checks, recoverable extraction, reading progress based on manual text positions and a searchable [offline guide](tools/ios8/full-native/USER-GUIDE.md). Use `--ios6` for the ARMv7 iOS 6.1.3 reader. The default build still targets iOS 8. See the [build instructions](tools/ios8/full-native/SOURCE-PACKAGE.md) and [device checklist](tools/ios8/full-native/VERIFICATION.md).
+
+**[0.36 baseline on iOS 8.4.1](tools/ios8/full-native/MILESTONE-0.36.md).** The playback More drawer and Reading place / Resume audio buttons are removed. Sleep and Follow are primary dock controls. Follow Off restores the saved manual reading anchor without pausing audio; Follow On reveals listening without autoplay; Play starts/resumes independently. The dock is 48 pt on iPad widths and 88 pt below 700 points, retaining 44-point targets. Reader 119/119, appearance 38/38, playback controls 32/32, storage 42/42, four focused playback gates, 13 host suites and 159-object reproducibility passed. The ordinary 0.35 database and all three saved positions survived the in-place upgrade and two paused launches; the validation app was removed. See [0.36 evidence](tools/ios8/full-native/tests/evidence/0.36-device-results.json).
 
 The [0.33 milestone](tools/ios8/full-native/MILESTONE-0.33.md) added bounded forward/reverse section continuation, mirrored thumb controls and an idle-collapsing dock. Its acceptance results are historical; see 0.36 for current device evidence.
 

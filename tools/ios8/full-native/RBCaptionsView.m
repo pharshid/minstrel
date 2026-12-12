@@ -28,14 +28,19 @@
         _chapterLabel.accessibilityTraits=UIAccessibilityTraitHeader;
         [self addSubview:_chapterLabel];
         _textView=[[UITextView alloc] initWithFrame:CGRectZero];
-        _textView.editable=NO;_textView.selectable=YES;
+        _textView.editable=NO;
         _textView.scrollEnabled=YES;_textView.alwaysBounceVertical=NO;
         _textView.dataDetectorTypes=UIDataDetectorTypeNone;
+#ifdef RB_IOS6
+        _textView.contentInset=UIEdgeInsetsMake(0,0,16,0);
+#else
+        _textView.selectable=YES;
         _textView.textContainer.lineFragmentPadding=0;
         // A caption is one bounded fragment. Contiguous TextKit layout avoids
         // iOS 8 estimating its scroll height from a distant visible range.
         _textView.layoutManager.allowsNonContiguousLayout=NO;
         _textView.textContainerInset=UIEdgeInsetsMake(0,0,16,0);
+#endif
         _textView.accessibilityLabel=@"Read-along text";
         _textView.accessibilityHint=@"Pause narration to select, copy or define text.";
         [self addSubview:_textView];
@@ -113,7 +118,12 @@
     if(!self.displayingMessage&&[self.cueIdentifier isEqualToString:safeIdentifier]&&[self.captionText isEqualToString:text])return titleChanged;
     [self.textView resignFirstResponder];
     self.captionText=text;self.cueIdentifier=safeIdentifier;self.message=@"";self.displayingMessage=NO;
+#ifdef RB_IOS6
+    // Native read-only text is selectable when interaction is enabled.
+    self.textView.userInteractionEnabled=YES;
+#else
     self.textView.selectable=YES;
+#endif
     self.textView.accessibilityLabel=@"Read-along text";
     self.textView.accessibilityHint=@"Pause narration to select, copy or define text.";
     self.textView.selectedRange=NSMakeRange(0,0);
@@ -130,7 +140,11 @@
     if(self.displayingMessage&&[self.message isEqualToString:safeMessage])return titleChanged;
     [self.textView resignFirstResponder];
     self.captionText=@"";self.cueIdentifier=@"";self.message=safeMessage;self.displayingMessage=YES;
+#ifdef RB_IOS6
+    self.textView.userInteractionEnabled=NO;
+#else
     self.textView.selectable=NO;
+#endif
     self.textView.accessibilityLabel=@"Read-along status";
     self.textView.accessibilityHint=nil;
     self.textView.selectedRange=NSMakeRange(0,0);
@@ -164,9 +178,11 @@
     // overscrolled view; native drags/deceleration retain their own behavior.
     [self.textView layoutIfNeeded];
     if(textWidth>0){
+#ifndef RB_IOS6
         // layoutIfNeeded alone does not force pending text layout on iOS 8.
         // Resolve glyph/line geometry before reading the native scroll size.
         [self.textView.layoutManager ensureLayoutForTextContainer:self.textView.textContainer];
+#endif
         [self.textView setNeedsLayout];[self.textView layoutIfNeeded];
     }
     if(!self.textView.dragging&&!self.textView.decelerating){

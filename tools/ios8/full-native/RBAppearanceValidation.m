@@ -1,4 +1,5 @@
 #import "RBAppearanceValidation.h"
+#import "RBClassicFoundation.h"
 #import "RBBookAppearance.h"
 #import "RBLocalLibrary.h"
 #import "RBReadingUI.h"
@@ -102,6 +103,20 @@ static UIView *RBFindControl(UIView *root,Class cls,NSString *label){
         NSArray *traits=@[@0,@(UIFontDescriptorTraitBold),@(UIFontDescriptorTraitItalic),@(UIFontDescriptorTraitBold|UIFontDescriptorTraitItalic)];
         BOOL allFaces=YES;for(NSUInteger i=0;i<faces.count;i++){UIFont *font=RBReadingFont(@"Libron",22,[traits[i] unsignedIntegerValue]);allFaces=allFaces&&[font.fontName isEqual:faces[i]]&&RBNear(font.pointSize,22);}
         if(![self check:allFaces name:@"libronFourRegisteredFaces"])return;
+#ifdef RB_IOS6
+        BOOL preserved=YES;
+        for(NSString *family in RBReadingFontFamilies())for(NSNumber *mask in traits){
+            UIFont *face=RBReadingFont(family,22,mask.unsignedIntegerValue);
+            NSUInteger actual=RBClassicFontTraits(face)&(UIFontDescriptorTraitBold|UIFontDescriptorTraitItalic);
+            preserved=preserved&&actual==mask.unsignedIntegerValue&&RBNear(face.pointSize,22);
+        }
+        if(![self check:preserved name:@"classicReadingFontTraits"])return;
+        if(![self check:RBNear([UIFont preferredFontForTextStyle:UIFontTextStyleBody].pointSize,17)&&
+            RBNear([UIFont preferredFontForTextStyle:UIFontTextStyleFootnote].pointSize,13)&&
+            RBNear([UIFont preferredFontForTextStyle:UIFontTextStyleSubheadline].pointSize,15)&&
+            (RBClassicFontTraits([UIFont preferredFontForTextStyle:UIFontTextStyleHeadline])&UIFontDescriptorTraitBold)
+            name:@"classicInterfaceFonts"])return;
+#endif
         NSAttributedString *sample=[text attributedString];__block BOOL regular=NO,italic=NO,bold=NO;
         [sample enumerateAttribute:NSFontAttributeName inRange:NSMakeRange(0,sample.length) options:0 usingBlock:^(UIFont *font,NSRange range,BOOL *stop){if(![font isKindOfClass:[UIFont class]])return;regular|=[font.fontName isEqual:@"Libron-Regular"];italic|=[font.fontName isEqual:@"Libron-Italic"];bold|=[font.fontName isEqual:@"Libron-Bold"];}];
         if(![self check:regular&&italic&&bold name:@"libronRenderedTextUsesRealFaces"])return;
@@ -249,7 +264,7 @@ static UIView *RBFindControl(UIView *root,Class cls,NSString *label){
         if(![self check:[options isEqual:self.bookAOptions]&&[positions.readingPosition isEqual:self.savedReading]&&[self pageContains:self.anchor] name:@"reopenedBookAppearanceAndAnchor"])return;
         if(![self check:[[store optionsForBook:self.bookBKey][@"horizontalMargin"] doubleValue]==24&&[[store optionsForBook:self.bookAKey][@"horizontalMargin"] doubleValue]==80 name:@"perBookIsolation"])return;
         // A fresh defaults object must see the same saved per-book settings.
-        NSUserDefaults *preferences=[[NSUserDefaults alloc] initWithSuiteName:@"local.dev.minstreltext.appearance-test"];
+        NSUserDefaults *preferences=RBDefaultsForTests(@"local.dev.minstreltext.appearance-test");
         [preferences synchronize];
         RBBookAppearanceStore *reopened=[[RBBookAppearanceStore alloc] initWithDefaults:preferences fallback:self.defaults];
         if(![self check:[[reopened optionsForBook:self.bookAKey] isEqual:self.bookAOptions]&&[[reopened optionsForBook:self.bookBKey][@"horizontalMargin"] doubleValue]==24 name:@"persistentAppearanceRepository"])return;

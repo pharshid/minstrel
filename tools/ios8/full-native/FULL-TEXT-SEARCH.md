@@ -1,6 +1,8 @@
 # Find in Book
 
-Open **Contents → Find in Book**, enter a query, choose **Current chapter** or **Book**, and tap Search. Book search visits prepared spine entries in order, including supported nonlinear sections. Rows show a rendered excerpt, chapter title and one-based UTF-16 position. Select a row to display and highlight that occurrence. Stop keeps completed batches available. Editing the query clears previous results.
+In an open EPUB, tap **More (•••) → Search this book**. VoiceOver names the More button **Reading tools**. In **Find in Book**, enter a word or phrase, choose **This chapter** or **Whole book**, then tap **Search** on the keyboard.
+
+Each result shows an excerpt and a chapter title. Tap a result to open that occurrence and highlight it temporarily. **Stop** keeps completed batches available. Editing the search clears previous results. A limit or skipped-section message means the list may be incomplete. Whole-book search visits prepared spine entries in order, including supported nonlinear sections.
 
 Search captures the publication, prepared paths, opening chapter and render options. Each serial-worker task checks one cached XHTML member and calls the ordinary chapter renderer with the captured options. It restores the previous worker options and releases that render before the next task. The scanner compares Foundation strings case- and diacritic-insensitively and advances by the returned UTF-16 match range. A hit stores that range and SHA-256 of every UTF-16LE code unit in the chapter. Selection validates the bounded range and fingerprint on the staged display text before committing manual reading. Narration can continue independently. The blue match overlay clears on page changes and reflow.
 

@@ -1,6 +1,8 @@
 #import "RBPlaybackSession.h"
 #import "RBAudioPlayerBackend.h"
+#if !RB_IOS6
 #import "RBScheduledPlaybackBackend.h"
+#endif
 #import <math.h>
 
 @interface RBPlaybackSession ()
@@ -35,8 +37,10 @@
 - (double)lastHandoffSeconds { return self.backend.lastHandoffSeconds; }
 - (BOOL)lastHandoffPrepared { return self.backend.lastHandoffPrepared; }
 - (NSString *)backendName { return self.backend?self.backend.backendName:@"Unopened"; }
+#if !RB_IOS6
 - (AVAudioPlayerNode *)diagnosticPlayerNode { return self.backend.diagnosticPlayerNode; }
 - (AVAudioNode *)diagnosticOutputNode { return self.backend.diagnosticOutputNode; }
+#endif
 - (NSSet *)protectedResources { return self.backend.protectedResources?:[NSSet set]; }
 - (NSDictionary *)diagnostics {
     NSMutableDictionary *result=[(self.backend.diagnostics?:@{}) mutableCopy];
@@ -70,7 +74,12 @@
 }
 - (void)installAudioPlayer:(BOOL)legacy {
     [self detachBackend];
+#if RB_IOS6
+    // The scheduler requires iOS 8, including for standby preparation.
+    self.backend=[RBAudioPlayerBackend new];
+#else
     self.backend=legacy?(id<RBPlaybackBackend>)[RBAudioPlayerBackend new]:(id<RBPlaybackBackend>)[RBScheduledPlaybackBackend new];
+#endif
     self.installedPreference=self.backendPreference;self.backend.muted=self.muted;
     self.backend.playbackRate=self.playbackRate;
     self.backend.diagnosticTailDrainSeconds=self.diagnosticTailDrainSeconds;

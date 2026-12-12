@@ -31,7 +31,11 @@
     return self;
 }
 - (void)viewDidLoad {
-    [super viewDidLoad];self.edgesForExtendedLayout=UIRectEdgeNone;self.view.backgroundColor=[UIColor blackColor];RBStyleNavigationController(self.navigationController);
+    [super viewDidLoad];
+#if !RB_IOS6
+    self.edgesForExtendedLayout=UIRectEdgeNone;
+#endif
+    self.view.backgroundColor=[UIColor blackColor];RBStyleNavigationController(self.navigationController);
     self.navigationItem.rightBarButtonItem=[[UIBarButtonItem alloc] initWithTitle:@"Fit" style:UIBarButtonItemStylePlain target:self action:@selector(fitPage)];
     self.navigationItem.rightBarButtonItem.accessibilityLabel=@"Fit comic page to screen";
     [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(typeSizeChanged:) name:UIContentSizeCategoryDidChangeNotification object:nil];

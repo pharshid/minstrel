@@ -18,7 +18,15 @@ UIImage *RBReaderIcon(NSString *name,CGFloat side) {
     NSString *key=[NSString stringWithFormat:@"%@-%.2f",name,side];UIImage *cached=[cache objectForKey:key];if(cached)return cached;
     UIGraphicsBeginImageContextWithOptions(CGSizeMake(side,side),NO,0);
     CGContextRef context=UIGraphicsGetCurrentContext();if(!context){UIGraphicsEndImageContext();return nil;}
-    CGContextScaleCTM(context,side/24.0,side/24.0);[[UIColor blackColor] set];
+    CGContextScaleCTM(context,side/24.0,side/24.0);
+#ifdef RB_IOS6
+    // Classic UIImage has no template rendering. This blue contrasts against
+    // paper, sepia and night surfaces, including icons replaced during play.
+    UIColor *ink=[UIColor colorWithRed:.13 green:.45 blue:.67 alpha:1];
+#else
+    UIColor *ink=[UIColor blackColor];
+#endif
+    [ink set];
     UIBezierPath *path=[UIBezierPath bezierPath];path.lineWidth=1.75;path.lineCapStyle=kCGLineCapRound;path.lineJoinStyle=kCGLineJoinRound;BOOL recognized=YES;
     if([name isEqual:@"library"]){
         [path appendPath:[UIBezierPath bezierPathWithRoundedRect:CGRectMake(3,4,5,16) cornerRadius:1]];
@@ -28,11 +36,21 @@ UIImage *RBReaderIcon(NSString *name,CGFloat side) {
     }else if([name isEqual:@"contents"]){
         for(NSUInteger i=0;i<3;i++){CGFloat y=6+i*6;RBIconLine(path,8,y,21,y);[[UIBezierPath bezierPathWithOvalInRect:CGRectMake(2.5,y-1,2,2)] fill];}
     }else if([name isEqual:@"appearance"]){
-        NSDictionary *attributes=@{NSFontAttributeName:[UIFont fontWithName:@"Georgia" size:18]?:[UIFont systemFontOfSize:18],NSForegroundColorAttributeName:[UIColor blackColor]};
+        UIFont *font=[UIFont fontWithName:@"Georgia" size:18]?:[UIFont systemFontOfSize:18];
+#ifdef RB_IOS6
+        CGSize size=[@"Aa" sizeWithFont:font];
+        [@"Aa" drawAtPoint:CGPointMake((24-size.width)/2,(24-size.height)/2) withFont:font];
+#else
+        NSDictionary *attributes=@{NSFontAttributeName:font,NSForegroundColorAttributeName:ink};
         CGSize size=[@"Aa" sizeWithAttributes:attributes];[@"Aa" drawAtPoint:CGPointMake((24-size.width)/2,(24-size.height)/2) withAttributes:attributes];
+#endif
     }else if([name isEqual:@"help"]){
         [path appendPath:[UIBezierPath bezierPathWithOvalInRect:CGRectMake(3,3,18,18)]];
-        [@"?" drawAtPoint:CGPointMake(8,3) withAttributes:@{NSFontAttributeName:[UIFont boldSystemFontOfSize:14],NSForegroundColorAttributeName:[UIColor blackColor]}];
+#ifdef RB_IOS6
+        [@"?" drawAtPoint:CGPointMake(8,3) withFont:[UIFont boldSystemFontOfSize:14]];
+#else
+        [@"?" drawAtPoint:CGPointMake(8,3) withAttributes:@{NSFontAttributeName:[UIFont boldSystemFontOfSize:14],NSForegroundColorAttributeName:ink}];
+#endif
     }else if([name isEqual:@"more"]){
         for(NSUInteger i=0;i<3;i++)[[UIBezierPath bezierPathWithOvalInRect:CGRectMake(4+i*7,10.5,3,3)] fill];
     }else if([name isEqual:@"back"]||[name isEqual:@"forward"]){
@@ -49,8 +67,13 @@ UIImage *RBReaderIcon(NSString *name,CGFloat side) {
         [path moveToPoint:CGPointMake(8,1)];[path addLineToPoint:CGPointMake(12,5)];[path addLineToPoint:CGPointMake(8,9)];[path stroke];[path removeAllPoints];
         if(!forward){CGContextTranslateCTM(context,24,0);CGContextScaleCTM(context,-1,1);}
         NSString *number=forward?@"30":@"15";
+#ifdef RB_IOS6
+        [number drawInRect:CGRectMake(5,8,14,12) withFont:[UIFont boldSystemFontOfSize:8.5]
+            lineBreakMode:NSLineBreakByClipping alignment:NSTextAlignmentCenter];
+#else
         NSMutableParagraphStyle *style=[NSMutableParagraphStyle new];style.alignment=NSTextAlignmentCenter;
-        [number drawInRect:CGRectMake(5,8.5,14,10) withAttributes:@{NSFontAttributeName:[UIFont boldSystemFontOfSize:8.5],NSForegroundColorAttributeName:[UIColor blackColor],NSParagraphStyleAttributeName:style}];
+        [number drawInRect:CGRectMake(5,8.5,14,10) withAttributes:@{NSFontAttributeName:[UIFont boldSystemFontOfSize:8.5],NSForegroundColorAttributeName:ink,NSParagraphStyleAttributeName:style}];
+#endif
     }else if([name isEqual:@"bookmark"]){
         [path moveToPoint:CGPointMake(6,3)];[path addLineToPoint:CGPointMake(18,3)];[path addLineToPoint:CGPointMake(18,21)];[path addLineToPoint:CGPointMake(12,17)];[path addLineToPoint:CGPointMake(6,21)];[path closePath];
     }else if([name isEqual:@"search"]){
@@ -90,11 +113,18 @@ UIImage *RBReaderIcon(NSString *name,CGFloat side) {
         [path addCurveToPoint:CGPointMake(3.2,12) controlPoint1:CGPointMake(13.5,24.5) controlPoint2:CGPointMake(3.2,20.2)];[path addCurveToPoint:CGPointMake(16.7,3.8) controlPoint1:CGPointMake(3.2,4.7) controlPoint2:CGPointMake(10.3,0.2)];[path closePath];
     }else recognized=NO;
     [path stroke];UIImage *image=recognized?UIGraphicsGetImageFromCurrentImageContext():nil;UIGraphicsEndImageContext();
-    image=[image imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate];if(image)[cache setObject:image forKey:key];return image;
+#ifndef RB_IOS6
+    image=[image imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate];
+#endif
+    if(image)[cache setObject:image forKey:key];return image;
 }
 void RBStyleActionButton(UIButton *button,NSString *iconName,NSString *visibleTitle,NSString *accessibilityLabel) {
     [button setImage:RBReaderIcon(iconName,24) forState:UIControlStateNormal];[button setTitle:visibleTitle forState:UIControlStateNormal];
     button.titleLabel.font=[UIFont systemFontOfSize:16];button.titleLabel.numberOfLines=1;button.titleLabel.adjustsFontSizeToFitWidth=YES;button.titleLabel.minimumScaleFactor=0.9;
+#ifdef RB_IOS6
+    // A custom button would otherwise default to white text on a light panel.
+    [button setTitleColor:RBReaderAccent(nil) forState:UIControlStateNormal];
+#endif
     button.imageView.contentMode=UIViewContentModeCenter;
     BOOL paired=iconName.length&&visibleTitle.length;
     button.contentEdgeInsets=UIEdgeInsetsMake(0,paired?8:4,0,paired?8:4);
@@ -117,21 +147,30 @@ static UIImage *RBReaderPlate(UIColor *fill,UIColor *stroke,BOOL primary) {
     UIBezierPath *path=[UIBezierPath bezierPathWithRoundedRect:rect cornerRadius:primary?15:7];
     [fill setFill];[path fill];
     [stroke setStroke];path.lineWidth=weight;[path stroke];
-    UIImage *image=[[UIGraphicsGetImageFromCurrentImageContext() imageWithRenderingMode:UIImageRenderingModeAlwaysOriginal]
-        resizableImageWithCapInsets:UIEdgeInsetsMake(20,20,20,20) resizingMode:UIImageResizingModeStretch];
+    UIImage *image=UIGraphicsGetImageFromCurrentImageContext();
+#ifndef RB_IOS6
+    image=[image imageWithRenderingMode:UIImageRenderingModeAlwaysOriginal];
+#endif
+    image=[image resizableImageWithCapInsets:UIEdgeInsetsMake(20,20,20,20) resizingMode:UIImageResizingModeStretch];
     UIGraphicsEndImageContext();if(image)[cache setObject:image forKey:key];return image;
 }
 static void RBSetReaderButtonStates(UIButton *button, RBReaderButtonStyle style, BOOL toggle, BOOL selected, NSDictionary *options) {
     if(!button)return;
     UIColor *accent=RBReaderAccent(options),*secondary=RBReaderSecondary(options),*rule=RBReaderSeparator(options),*clear=[UIColor clearColor];
     BOOL primary=style==RBReaderButtonPrimary,chip=style==RBReaderButtonChip;
-    UIColor *offFill=chip?[accent colorWithAlphaComponent:.025]:clear;
+    UIColor *plate=accent;
+#ifdef RB_IOS6
+    // A light overlaid fill would obscure an untinted glyph on night paper.
+    // Keep the edge bright to distinguish selection and touch feedback.
+    if(RBNightAppearance(options))plate=[UIColor colorWithRed:.15 green:.22 blue:.32 alpha:1];
+#endif
+    UIColor *offFill=chip?[plate colorWithAlphaComponent:.025]:clear;
     UIColor *offStroke=chip?[rule colorWithAlphaComponent:.65]:clear;
-    UIColor *onFill=[accent colorWithAlphaComponent:primary?.20:.13];
+    UIColor *onFill=[plate colorWithAlphaComponent:primary?.20:.13];
     UIColor *onStroke=[accent colorWithAlphaComponent:primary?.42:.58];
     UIImage *normal=RBReaderPlate(primary||selected?onFill:offFill,primary||selected?onStroke:offStroke,primary);
-    UIImage *active=RBReaderPlate([accent colorWithAlphaComponent:primary?.28:.18],[accent colorWithAlphaComponent:.65],primary);
-    UIImage *pressed=RBReaderPlate([accent colorWithAlphaComponent:.28],[accent colorWithAlphaComponent:.78],primary);
+    UIImage *active=RBReaderPlate([plate colorWithAlphaComponent:primary?.28:.18],[accent colorWithAlphaComponent:.65],primary);
+    UIImage *pressed=RBReaderPlate([plate colorWithAlphaComponent:.28],[accent colorWithAlphaComponent:.78],primary);
     UIImage *disabled=RBReaderPlate(clear,chip?[rule colorWithAlphaComponent:.28]:clear,primary);
     NSArray *images=@[normal,active,pressed,pressed,disabled,disabled];
     NSArray *states=@[@(UIControlStateNormal),@(UIControlStateSelected),@(UIControlStateHighlighted),@(UIControlStateHighlighted|UIControlStateSelected),@(UIControlStateDisabled),@(UIControlStateDisabled|UIControlStateSelected)];
@@ -167,7 +206,10 @@ UIImage *RBReaderSliderThumb(NSDictionary *options,BOOL pressed) {
     CGFloat inset=pressed?3:5;
     UIBezierPath *path=[UIBezierPath bezierPathWithOvalInRect:CGRectInset(CGRectMake(0,0,24,24),inset,inset)];
     [accent setFill];[path fill];[background setStroke];path.lineWidth=1/[UIScreen mainScreen].scale;[path stroke];
-    image=[UIGraphicsGetImageFromCurrentImageContext() imageWithRenderingMode:UIImageRenderingModeAlwaysOriginal];
+    image=UIGraphicsGetImageFromCurrentImageContext();
+#ifndef RB_IOS6
+    image=[image imageWithRenderingMode:UIImageRenderingModeAlwaysOriginal];
+#endif
     UIGraphicsEndImageContext();if(image)[cache setObject:image forKey:key];return image;
 }
 UIColor *RBReaderNarrationHighlight(NSDictionary *options) {
@@ -183,20 +225,41 @@ void RBStyleToggleSwitch(UISwitch *toggle,NSDictionary *options) {
     toggle.thumbTintColor=[UIColor whiteColor];
 }
 void RBStyleNavigationController(UINavigationController *navigation) {
-    navigation.navigationBar.tintColor=RBReaderAccent(nil);navigation.navigationBar.barTintColor=[UIColor colorWithWhite:0.98 alpha:1];navigation.navigationBar.translucent=NO;
+    navigation.navigationBar.translucent=NO;navigation.toolbar.translucent=NO;
+#ifdef RB_IOS6
+    // The classic tint colors the bar itself. UIKit uses the alpha channel
+    // of bar-button symbols to draw their light foreground on a dark bar.
+    navigation.navigationBar.barStyle=UIBarStyleBlack;
+    navigation.toolbar.barStyle=UIBarStyleBlack;
+    navigation.navigationBar.tintColor=RBReaderAccent(nil);
+    navigation.toolbar.tintColor=RBReaderAccent(nil);
+    navigation.navigationBar.titleTextAttributes=@{UITextAttributeTextColor:[UIColor whiteColor],
+        UITextAttributeFont:[UIFont boldSystemFontOfSize:17]};
+#else
+    navigation.navigationBar.tintColor=RBReaderAccent(nil);navigation.navigationBar.barTintColor=[UIColor colorWithWhite:0.98 alpha:1];
     navigation.navigationBar.titleTextAttributes=@{NSForegroundColorAttributeName:[UIColor colorWithWhite:0.13 alpha:1],NSFontAttributeName:[UIFont boldSystemFontOfSize:17]};
-    navigation.toolbar.tintColor=RBReaderAccent(nil);navigation.toolbar.translucent=NO;
+    navigation.toolbar.tintColor=RBReaderAccent(nil);
+#endif
 }
 void RBStyleTableView(UITableView *table) {
-    table.tintColor=RBReaderAccent(nil);table.backgroundColor=[UIColor colorWithWhite:0.97 alpha:1];table.separatorColor=RBReaderSeparator(nil);
-    table.separatorInset=UIEdgeInsetsMake(0,20,0,20);table.rowHeight=56;table.estimatedRowHeight=56;
+    table.backgroundColor=[UIColor colorWithWhite:0.97 alpha:1];table.separatorColor=RBReaderSeparator(nil);
+    table.rowHeight=56;
+#ifdef RB_IOS6
+    table.backgroundView=nil;
+#else
+    table.tintColor=RBReaderAccent(nil);
+    table.separatorInset=UIEdgeInsetsMake(0,20,0,20);table.estimatedRowHeight=56;
     table.layoutMargins=UIEdgeInsetsMake(0,20,0,20);
+#endif
     if(!table.tableFooterView)table.tableFooterView=[UIView new];
 }
 void RBStyleCell(UITableViewCell *cell) {
     cell.textLabel.font=[UIFont preferredFontForTextStyle:UIFontTextStyleBody];cell.textLabel.textColor=[UIColor colorWithWhite:0.13 alpha:1];
     cell.detailTextLabel.font=[UIFont preferredFontForTextStyle:UIFontTextStyleFootnote];cell.detailTextLabel.textColor=RBReaderSecondary(nil);
-    cell.tintColor=RBReaderAccent(nil);cell.backgroundColor=[UIColor whiteColor];
+    cell.backgroundColor=[UIColor whiteColor];
+#ifndef RB_IOS6
+    cell.tintColor=RBReaderAccent(nil);
     cell.separatorInset=UIEdgeInsetsMake(0,20,0,20);cell.preservesSuperviewLayoutMargins=NO;cell.layoutMargins=UIEdgeInsetsMake(0,20,0,20);
+#endif
     UIView *selected=[UIView new];selected.backgroundColor=[RBReaderAccent(nil) colorWithAlphaComponent:.09];cell.selectedBackgroundView=selected;
 }

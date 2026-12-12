@@ -95,11 +95,16 @@ static CGFloat RBMenuTextHeight(NSString *text,UIFont *font,CGFloat width) {
     if(chapters||bookmarks||self.entries.count>12){
         self.searchBar=[[UISearchBar alloc] initWithFrame:CGRectMake(0,0,self.tableView.bounds.size.width,56)];
         self.searchBar.placeholder=chapters?@"Find a chapter":bookmarks?@"Find a bookmark":@"Search this list";
-        self.searchBar.accessibilityLabel=self.searchBar.placeholder;self.searchBar.searchBarStyle=UISearchBarStyleMinimal;
+        self.searchBar.accessibilityLabel=self.searchBar.placeholder;
+#ifndef RB_IOS6
+    self.searchBar.searchBarStyle=UISearchBarStyleMinimal;
+#endif
         self.searchBar.autocorrectionType=UITextAutocorrectionTypeNo;self.searchBar.delegate=self;
         self.tableView.tableHeaderView=self.searchBar;
     }
+#ifndef RB_IOS6
     self.tableView.keyboardDismissMode=UIScrollViewKeyboardDismissModeOnDrag;
+#endif
     self.emptyLabel=[UILabel new];self.emptyLabel.font=[UIFont preferredFontForTextStyle:UIFontTextStyleBody];
     self.emptyLabel.textColor=RBReaderSecondary(nil);self.emptyLabel.textAlignment=NSTextAlignmentCenter;self.emptyLabel.numberOfLines=0;
     self.emptyLabel.isAccessibilityElement=YES;
@@ -152,7 +157,9 @@ static CGFloat RBMenuTextHeight(NSString *text,UIFont *font,CGFloat width) {
     cell.textLabel.lineBreakMode=NSLineBreakByWordWrapping;cell.detailTextLabel.lineBreakMode=NSLineBreakByWordWrapping;
     cell.imageView.image=RBReaderIcon(entry[@"icon"],24);cell.imageView.tintColor=RBReaderAccent(nil);
     cell.accessoryType=selected?UITableViewCellAccessoryCheckmark:[entry[@"disclosure"] boolValue]?UITableViewCellAccessoryDisclosureIndicator:UITableViewCellAccessoryNone;
+#ifndef RB_IOS6
     cell.separatorInset=UIEdgeInsetsMake(0,self.reserveIcon?56:20,0,20);
+#endif
     cell.userInteractionEnabled=enabled;cell.selectionStyle=enabled?UITableViewCellSelectionStyleDefault:UITableViewCellSelectionStyleNone;
     cell.textLabel.textColor=enabled?[UIColor colorWithWhite:0.13 alpha:1]:RBReaderSecondary(nil);
     cell.isAccessibilityElement=YES;cell.accessibilityLabel=[entry[@"detail"] length]?[NSString stringWithFormat:@"%@. %@",entry[@"title"]?:@"",entry[@"detail"]]:entry[@"title"];

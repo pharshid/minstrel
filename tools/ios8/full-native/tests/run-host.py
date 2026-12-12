@@ -12,6 +12,7 @@ import tempfile
 native = Path(__file__).resolve().parents[1]
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--build", type=Path, metavar="OUTPUT", help="build the IPA in OUTPUT")
+parser.add_argument("--ios6", action="store_true", help="target the classic reader in optional builds")
 parser.add_argument("--repro", action="store_true", help="compare two independent builds")
 parser.add_argument("--refs", type=Path, default=Path.home() / "tools/minstrel-ios8-build/audit/full-native")
 for option in ("sdk", "toolchain", "signer"):
@@ -43,6 +44,10 @@ def verify():
         ("test-smil", [], [*xml, "-lm"], []),
         ("test-book-search", ["RBBookSearch.c"], xml, []),
         ("test-package-properties", [], xml, []),
+        ("test-package-inspection", [], xml, []),
+        ("test-classic-base64", [], [], []),
+        ("test-reading-progress", [], [], []),
+        ("test-cache-generation", ["RBCacheGeneration.c"], [], []),
         ("bookmark-sql", [], sqlite, []),
         ("test-find-limits", [], [], []),
         ("test-audiobook-time", [], ["-lm"], []),
@@ -70,12 +75,18 @@ def verify():
     subprocess.run([sys.executable, "-B", "-m", "unittest", "discover", "-v",
                     "-s", native.parents[1] / "opds"], check=True)
 
+    for script in ("verify-store-recovery.py", "test-reliability-fixtures.py", "test-user-guide.py"):
+        print("Running", script, flush=True)
+        subprocess.run([sys.executable, "-B", native / "tests" / script], check=True)
+
     if args.build or args.repro:
         refs = args.refs.resolve()
         for checkout in ("DTCoreText-1.6.27", "DTFoundation-1.7.5"):
             if not (refs / checkout).is_dir():
                 raise SystemExit(f"Missing local dependency checkout: {refs / checkout}")
         options = ["--refs", refs]
+        if args.ios6:
+            options.append("--ios6")
         for option in ("sdk", "toolchain", "signer"):
             path = getattr(args, option)
             if path:

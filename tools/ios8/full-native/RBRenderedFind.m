@@ -71,10 +71,13 @@ NSArray *RBFindMatches(NSString *text,NSString *query,NSUInteger limit,NSOperati
 - (void)viewDidLoad {
     [super viewDidLoad];self.title=@"Find in Book";RBStyleTableView(self.tableView);RBStyleNavigationController(self.navigationController);
     self.tableView.rowHeight=MAX((CGFloat)78,[UIFont preferredFontForTextStyle:UIFontTextStyleBody].lineHeight*2+[UIFont preferredFontForTextStyle:UIFontTextStyleFootnote].lineHeight+20);
-    self.tableView.keyboardDismissMode=UIScrollViewKeyboardDismissModeOnDrag;
     self.navigationItem.leftBarButtonItem=[[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemDone target:self action:@selector(done)];
     _bar=[UISearchBar new];_bar.delegate=self;_bar.placeholder=@"Find text";
-    _bar.searchBarStyle=UISearchBarStyleMinimal;_bar.accessibilityLabel=@"Find text in this book";
+#if !RB_IOS6
+    self.tableView.keyboardDismissMode=UIScrollViewKeyboardDismissModeOnDrag;
+    _bar.searchBarStyle=UISearchBarStyleMinimal;
+#endif
+    _bar.accessibilityLabel=@"Find text in this book";
     _bar.scopeButtonTitles=@[@"This chapter",@"Whole book"];_bar.showsScopeBar=YES;
     [_bar sizeToFit];self.tableView.tableHeaderView=_bar;
     _empty=[UILabel new];_empty.font=[UIFont preferredFontForTextStyle:UIFontTextStyleBody];_empty.textColor=RBReaderSecondary(nil);
@@ -96,6 +99,11 @@ NSArray *RBFindMatches(NSString *text,NSString *query,NSUInteger limit,NSOperati
     self.navigationItem.prompt=nil;self.navigationItem.rightBarButtonItem=nil;
     [self emptyMessage:_bar.text.length?@"Tap Search to find this text.":@"Find a word or phrase\nSearch this chapter or the whole book."];
 }
+#if RB_IOS6
+- (void)scrollViewWillBeginDragging:(UIScrollView *)scrollView {
+    [_bar resignFirstResponder];
+}
+#endif
 - (void)searchBar:(UISearchBar *)bar textDidChange:(NSString *)text {[self reset];}
 - (void)searchBar:(UISearchBar *)bar selectedScopeButtonIndexDidChange:(NSInteger)scope {
     if(bar.text.length)[self searchBarSearchButtonClicked:bar];else [self reset];

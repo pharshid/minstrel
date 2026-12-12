@@ -20,10 +20,14 @@ UIFont *RBReadingFont(NSString *family,CGFloat size,UIFontDescriptorSymbolicTrai
         UIFont *font=[UIFont fontWithName:face size:size];if(font)return font;
         family=@"Georgia";
     }
+#ifdef RB_IOS6
+    return RBClassicFamilyFont(family,size,traits);
+#else
     UIFont *font=[UIFont fontWithName:family size:size]?:[UIFont systemFontOfSize:size];
     if(!bold&&!italic)return font;
     UIFontDescriptor *descriptor=[font.fontDescriptor fontDescriptorWithSymbolicTraits:(traits&(UIFontDescriptorTraitBold|UIFontDescriptorTraitItalic))];
     return descriptor?([UIFont fontWithDescriptor:descriptor size:size]?:font):font;
+#endif
 }
 NSDictionary *RBValidatedReadingOptions(NSDictionary *options) {
     if(![options isKindOfClass:[NSDictionary class]])options=@{};
@@ -268,7 +272,10 @@ UIColor *RBReadingForeground(NSDictionary *options) {
     unichar character=[text.string characterAtIndex:index];
     if(character==0xFFFC||[[NSCharacterSet whitespaceAndNewlineCharacterSet] characterIsMember:character])return NSNotFound;
     NSDictionary *attributes=[text attributesAtIndex:index effectiveRange:NULL];
-    if(attributes[DTLinkAttribute]||attributes[NSLinkAttributeName])return NSNotFound;
+    if(attributes[DTLinkAttribute])return NSNotFound;
+#ifndef RB_IOS6
+    if(attributes[NSLinkAttributeName])return NSNotFound;
+#endif
     return index;
 }
 - (BOOL)isAccessibilityElement {return NO;}
@@ -310,10 +317,12 @@ NSUInteger RBNarrationCueAtTextIndex(NSUInteger index,NSArray *cues,NSDictionary
 }
 
 @implementation RBReadingParagraphElement
+#ifndef RB_IOS6
 - (UIAccessibilityCustomAction *)narrationAction {
     return [[UIAccessibilityCustomAction alloc] initWithName:@"Play narration from here" target:self selector:@selector(playNarration:)];
 }
 - (BOOL)playNarration:(UIAccessibilityCustomAction *)action {return self.playFromHere?self.playFromHere():NO;}
+#endif
 @end
 
 @interface RBReadingSettingsController ()
@@ -479,9 +488,15 @@ NSUInteger RBNarrationCueAtTextIndex(NSUInteger index,NSArray *cues,NSDictionary
     self.view.backgroundColor=RBReadingBackground(self.options);
     self.textView=[[UITextView alloc] initWithFrame:self.view.bounds];
     self.textView.autoresizingMask=UIViewAutoresizingFlexibleWidth|UIViewAutoresizingFlexibleHeight;
-    self.textView.editable=NO;self.textView.selectable=YES;self.textView.dataDetectorTypes=UIDataDetectorTypeNone;
+    self.textView.editable=NO;self.textView.dataDetectorTypes=UIDataDetectorTypeNone;
     self.textView.backgroundColor=self.view.backgroundColor;self.textView.textColor=RBReadingForeground(self.options);
+#ifdef RB_IOS6
+    // Read-only text views already support selection before TextKit.
+    self.textView.frame=UIEdgeInsetsInsetRect(self.view.bounds,UIEdgeInsetsMake(12,16,16,16));
+#else
+    self.textView.selectable=YES;
     self.textView.textContainerInset=UIEdgeInsetsMake(20,24,24,24);
+#endif
     NSMutableParagraphStyle *paragraph=[NSMutableParagraphStyle new];paragraph.lineHeightMultiple=[self.options[@"lineHeightMultiple"] doubleValue];paragraph.paragraphSpacing=12;
     UIFont *font=RBReadingFont(self.options[@"fontFamily"],[self.options[@"fontSize"] doubleValue],0);
     self.textView.attributedText=[[NSAttributedString alloc] initWithString:self.readingText attributes:@{NSFontAttributeName:font,NSForegroundColorAttributeName:RBReadingForeground(self.options),NSParagraphStyleAttributeName:paragraph}];
@@ -646,8 +661,11 @@ static CGFloat RBTableFieldsHeight(NSArray *fields,CGFloat width,NSDictionary *o
     [super viewDidLoad];
     self.navigationItem.rightBarButtonItem=[[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemDone target:self action:@selector(done)];
     self.view.backgroundColor=RBReadingBackground(self.options);self.tableView.backgroundColor=self.view.backgroundColor;
-    self.tableView.separatorStyle=UITableViewCellSeparatorStyleNone;self.tableView.rowHeight=UITableViewAutomaticDimension;
+    self.tableView.separatorStyle=UITableViewCellSeparatorStyleNone;
+#ifndef RB_IOS6
+    self.tableView.rowHeight=UITableViewAutomaticDimension;
     self.tableView.estimatedRowHeight=104;self.tableView.tintColor=RBReaderAccent(self.options);
+#endif
     NSMutableArray *notices=[NSMutableArray array];
     if([self.tableData[@"complex"] boolValue])[notices addObject:@"Merged cells are repeated under each affected column."];
     if([self.tableData[@"truncated"] boolValue])[notices addObject:@"This table exceeds the native detail limit; only the first portion is shown."];
@@ -731,7 +749,11 @@ static CGFloat RBTableFieldsHeight(NSArray *fields,CGFloat width,NSDictionary *o
 }
 - (void)viewDidLayoutSubviews {
     [super viewDidLayoutSubviews];
-    CGFloat top=self.topLayoutGuide.length;CGFloat width=self.view.bounds.size.width,height=MAX(60,self.view.bounds.size.height-top-80);
+    CGFloat top=0;
+#ifndef RB_IOS6
+    top=self.topLayoutGuide.length;
+#endif
+    CGFloat width=self.view.bounds.size.width,height=MAX(60,self.view.bounds.size.height-top-80);
     self.scrollView.frame=CGRectMake(0,top,width,height);self.caption.frame=CGRectMake(20,top+height,width-40,72);
     if(!CGSizeEqualToSize(self.lastViewport,self.scrollView.bounds.size)){
         self.lastViewport=self.scrollView.bounds.size;self.scrollView.zoomScale=1;

@@ -1,0 +1,82 @@
+{
+  "architecture": "armv7",
+  "artifacts": {
+    "ios6-checks": {
+      "bundle": "local.dev.minstreltext.validation",
+      "bytes": 1907009,
+      "epubFixtureCount": 8,
+      "executableSHA256": "379a9bfe3113c37fb29ddbe0087a1e079298532ca045da81b1a79010e7a72607",
+      "guideTopics": 9,
+      "minimumOS": "6.1",
+      "objectsCompared": 167,
+      "reproducibleSignedAndUnsigned": true,
+      "sha256": "36a2ebb65d0ef5cc739c850d5ee102a818f3a6c200cef2d85197675f7a0e471e"
+    },
+    "ios6-reader": {
+      "bundle": "local.dev.minstreltext",
+      "bytes": 1896359,
+      "epubFixtureCount": 0,
+      "executableSHA256": "379a9bfe3113c37fb29ddbe0087a1e079298532ca045da81b1a79010e7a72607",
+      "guideTopics": 9,
+      "minimumOS": "6.1",
+      "objectsCompared": 167,
+      "reproducibleSignedAndUnsigned": true,
+      "sha256": "52d848e8ebc39979a1e72ace50d0dc2731844c198c0e036d3d63e17141144baf"
+    },
+    "reader": {
+      "bundle": "local.dev.minstreltext",
+      "bytes": 1909230,
+      "epubFixtureCount": 0,
+      "executableSHA256": "542d8ba6cecce47b47e1a6a3c6f20d272cea5fdb075a73f4808eb700d6fab287",
+      "guideTopics": 9,
+      "minimumOS": "8.0",
+      "objectsCompared": 164,
+      "reproducibleSignedAndUnsigned": true,
+      "sha256": "baf3c33cca058b9192124e021d4fd8c4c70bdf2345750b236d34739231b1d160"
+    },
+    "validation": {
+      "bundle": "local.dev.minstreltext.validation",
+      "bytes": 1919880,
+      "epubFixtureCount": 8,
+      "executableSHA256": "542d8ba6cecce47b47e1a6a3c6f20d272cea5fdb075a73f4808eb700d6fab287",
+      "guideTopics": 9,
+      "minimumOS": "8.0",
+      "objectsCompared": 164,
+      "reproducibleSignedAndUnsigned": true,
+      "sha256": "8d69c0aa277e085f586ae87705a76a477ff8ae327361772404a9e94e66b99c74"
+    }
+  },
+  "build": 37,
+  "date": "2026-12-12",
+  "device": {
+    "build": "10B329",
+    "interactive": "pending",
+    "ios8": "pending",
+    "model": "iPad2,6",
+    "ordinaryInstalled": false,
+    "os": "6.1.3",
+    "reliability": "pending Home Screen launch and report",
+    "validationInstalled": true,
+    "validationSHA256": "36a2ebb65d0ef5cc739c850d5ee102a818f3a6c200cef2d85197675f7a0e471e"
+  },
+  "host": {
+    "cSuites": 16,
+    "cordovaMigration": 4,
+    "guide": 3,
+    "offlineOPDS": 2,
+    "reliabilityFixtures": 3,
+    "sanitizers": [
+      "address",
+      "undefined"
+    ],
+    "schema5Restore": "Synthetic data and a copy of 0.36 data passed integrity, row comparison and two reopens. The real copy contained three reading and listening rows. Annotation and bookmark coverage was synthetic."
+  },
+  "limits": [
+    "iOS 6 uses AVAudioPlayer, fixed interface sizes and system HTTPS trust. No custom VoiceOver actions or Dynamic Type.",
+    "Actual device regression, upgrade, audio, VoiceOver and live networking require separate confirmation.",
+    "The cross-linker reports old deployment target and SDK stub warnings. The builder retries linker crashes."
+  ],
+  "sdk": "10.3",
+  "status": "development candidate",
+  "version": "0.37"
+}

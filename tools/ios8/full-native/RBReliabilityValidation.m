@@ -1,0 +1,115 @@
+#import "RBReliabilityValidation.h"
+#import "RBPackageInspection.h"
+#import "RBOPDSCatalog.h"
+#import "RBTextAudit.h"
+#import "RBLibraryCatalog.h"
+#import "RBLocalLibrary.h"
+#import "RBReadingUI.h"
+#import <math.h>
+
+// Read through the same metadata, manual position and presentation paths used
+// in the library. Only the derived test catalog is written.
+static NSDictionary *Progress(RBLibraryCatalog *catalog,RBTextAudit *book,
+                              NSString *chapter,NSUInteger anchor,BOOL finished) {
+    NSString *path=book.bookPath,*identity=book.publicationIdentity;
+    NSString *key=[RBLocalLibrary readingKeyForPath:path identity:identity];
+    if(!key||!chapter)return nil;
+    NSDictionary *point=@{@"chapter":chapter,@"textAnchor":@(anchor)};
+    if(![catalog recordReadingPosition:point path:path identity:identity options:book.renderOptions
+                             nonlinear:book.nonlinearChapters complete:finished error:nil])return nil;
+    NSDictionary *entry=@{@"path":path,@"identity":identity,@"title":@"R1 fixture",@"detail":@"Test"};
+    NSArray *rows=[catalog scanInventory:@[entry] statistics:nil error:nil];
+    return RBCatalogRows(rows,@{key:@{@"position":point}},path).firstObject;
+}
+
+static BOOL AtFraction(NSDictionary *row,double expected) {
+    return [row[@"readingKnown"] boolValue] && fabs([row[@"readingProgress"] doubleValue]-expected)<0.00001;
+}
+
+static void CheckProgress(RBTextAudit *book,NSString *name,RBLibraryCatalog *catalog,NSMutableDictionary *checks) {
+    NSString *path=book.bookPath,*identity=book.publicationIdentity;
+    book.renderOptions=RBValidatedReadingOptions(nil);
+    __block BOOL recorded=YES;
+    book.didMeasureText=^(NSString *chapter,NSUInteger length,NSDictionary *options){
+        if(![catalog recordReadingLength:length chapter:chapter path:path identity:identity options:options error:nil])recorded=NO;
+    };
+    NSString *first=book.chapterPaths.firstObject,*last=book.chapterPaths.lastObject;
+    if(!first||!last){checks[@"missingChapters"]=@NO;return;}
+    NSUInteger a=[[book renderChapter:first error:nil][@"text"] length];
+    NSDictionary *start=Progress(catalog,book,first,0,NO);
+    if([name isEqual:@"single"]){
+        checks[@"oneSectionStartsAtZero"]=@(a>1&&AtFraction(start,0)&&![start[@"readingComplete"] boolValue]);
+        checks[@"oneSectionMidpoint"]=@(a>1&&AtFraction(Progress(catalog,book,first,a/2,NO),(double)(a/2)/a));
+        NSDictionary *end=Progress(catalog,book,first,a-1,YES);
+        checks[@"explicitCompletion"]=@(AtFraction(end,1)&&[end[@"readingComplete"] boolValue]);
+        checks[@"rereadingClearsCompletion"]=@(AtFraction(Progress(catalog,book,first,0,NO),0));
+    }else{
+        checks[@"partialMeasurementHidden"]=@(start&&![start[@"readingKnown"] boolValue]);
+        [book measureChapterIfTextOnly:last];
+        NSDictionary *idle=Progress(catalog,book,last,0,NO);
+        NSUInteger b=[[book renderChapter:last error:nil][@"text"] length];
+        double expected=a&&b?(double)a/(a+b):-1;
+        checks[@"idleMatchesVisibleRender"]=@(a&&b&&AtFraction(idle,expected));
+        checks[@"unequalSectionsWeighted"]=@(a&&b>a&&expected<0.1&&AtFraction(Progress(catalog,book,last,0,NO),expected));
+        NSString *aside=book.nonlinearChapters.anyObject;
+        checks[@"supplementKeepsPlace"]=@(aside&&AtFraction(Progress(catalog,book,aside,10,NO),expected));
+        NSMutableDictionary *changed=[book.renderOptions mutableCopy];changed[@"fontSize"]=@29;
+        book.renderOptions=changed;
+        NSDictionary *row=Progress(catalog,book,last,0,NO);
+        checks[@"reflowDoesNotReuseDifferentProfile"]=@(row&&![row[@"readingKnown"] boolValue]);
+    }
+    checks[[name stringByAppendingString:@"LengthsStored"]]=@(recorded&&a>0);
+}
+
+NSDictionary *RBRunReliabilityValidation(void) {
+    NSBundle *bundle=[NSBundle mainBundle];
+    if(![bundle.bundleIdentifier isEqual:@"local.dev.minstreltext.validation"])return @{@"ok":@NO};
+    NSString *run=[NSUUID UUID].UUIDString;
+    NSString *scratch=[NSTemporaryDirectory() stringByAppendingPathComponent:run];
+    NSFileManager *fm=[NSFileManager defaultManager];
+    NSMutableDictionary *checks=[NSMutableDictionary dictionary],*failures=[NSMutableDictionary dictionary];
+    BOOL made=[fm createDirectoryAtPath:scratch withIntermediateDirectories:NO attributes:nil error:nil];
+    RBLibraryCatalog *catalog=made?[[RBLibraryCatalog alloc] initWithPath:[scratch stringByAppendingPathComponent:@"catalog.sqlite"] error:nil]:nil;
+    checks[@"isolatedCatalog"]=@(catalog!=nil);
+    NSString *folder=[bundle.resourcePath stringByAppendingPathComponent:@"R1"];
+    // Always prime a known good generation before attempting the damaged ZIP.
+    NSArray *cases=@[@"single",@"late-crc",@"package-fxl",@"spine-fxl",@"encryption",@"dangling-id",@"multiple",@"unequal"];
+    for(NSString *name in cases)@autoreleasepool {
+        NSString *file=[NSString stringWithFormat:@"Minstrel-R1-%@.epub",name];
+        NSString *path=[folder stringByAppendingPathComponent:file];
+        BOOL crc=[name isEqual:@"late-crc"],multiple=[name isEqual:@"multiple"];
+        BOOL linear=[name isEqual:@"single"]||[name isEqual:@"unequal"];
+        RBPackageStatus expected=(linear||crc)?RBPackageSupported:multiple?RBPackageNeedsInspection:
+            [name isEqual:@"dangling-id"]?RBPackageCorrupt:RBPackageUnsupported;
+        NSString *reason=nil;
+        RBPackageStatus status=RBInspectEPUBAtPath(path,&reason);
+        checks[[name stringByAppendingString:@"Preflight"]]=@(status==expected&&(status==RBPackageSupported||reason.length>0));
+        NSError *problem=nil;
+        BOOL download=RBOPDSValidateDownload(path,RBOPDSEPUB,&problem);
+        checks[[name stringByAppendingString:@"Admission"]]=@(download==(expected==RBPackageSupported)&&(download||problem!=nil));
+        NSString *before=[RBTextAudit currentCacheDirectory];
+        RBTextAudit *book=[RBTextAudit new];problem=nil;
+        BOOL opened=[book prepareBookAtPath:path error:&problem];
+        NSString *failure=crc?@"Archive member failed CRC validation":reason;
+        BOOL readerOK=(linear||multiple)?opened:(!opened&&failure.length&&[problem.localizedDescription isEqual:failure]);
+        checks[[name stringByAppendingString:@"Reader"]]=@(readerOK);
+        if(!readerOK)failures[name]=problem.localizedDescription?:@"Unexpected reader outcome";
+        if(!opened){
+            checks[[name stringByAppendingString:@"PreservesCache"]]=@([before isEqual:[RBTextAudit currentCacheDirectory]]);
+            if(crc){
+                RBTextAudit *reopen=[RBTextAudit new];
+                BOOL restored=[reopen prepareBookAtPath:[folder stringByAppendingPathComponent:@"Minstrel-R1-single.epub"] error:nil];
+                checks[@"failedCRCLeavesReadableWarmGeneration"]=@(restored&&reopen.structureCacheHit&&
+                    [[reopen renderChapter:reopen.chapterPaths.firstObject error:nil][@"text"] length]>0);
+            }
+        }else if(linear)CheckProgress(book,name,catalog,checks);
+        else if(multiple)checks[@"firstPackageOnly"]=@([book.bookTitle isEqual:@"R1 multiple"]);
+    }
+    catalog=nil;
+    checks[@"cleanup"]=@(made&&[fm removeItemAtPath:scratch error:nil]);
+    NSUInteger passed=0;
+    for(NSNumber *flag in checks.allValues)if(flag.boolValue)passed++;
+    return @{@"runID":run,@"mode":@"reliability",@"ok":@(passed==checks.count),
+             @"checks":checks,@"failures":failures,@"passed":@(passed),@"finishedAt":[NSDate date],
+             @"version":[bundle objectForInfoDictionaryKey:@"CFBundleShortVersionString"]?:@""};
+}

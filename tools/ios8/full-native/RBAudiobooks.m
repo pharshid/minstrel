@@ -1,4 +1,5 @@
 #import "RBAudiobooks.h"
+#import "RBClassicText.h"
 #import "RBAudiobookTime.h"
 #import "RBStandaloneAudioSession.h"
 #import "RBPlaybackControls.h"
@@ -30,7 +31,7 @@ static BOOL RBAudioReadableFile(NSString *path) {
 @property(nonatomic,strong) NSArray *rows,*shownChapters;
 @property(nonatomic,strong) RBAudioPositionSlider *position;
 @property(nonatomic,strong) UILabel *timeLabel,*playbackHint;
-@property(nonatomic,strong) UIView *playerHeader;
+@property(nonatomic,strong) RBOrderedAccessibilityView *playerHeader;
 @property(nonatomic,strong) UIButton *playButton,*backButton,*forwardButton,*rateButton,*sleepButton;
 @property(nonatomic,strong) UIBarButtonItem *closeItem,*retryItem;
 @property(nonatomic) NSUInteger activeChapter,loadGeneration;
@@ -58,7 +59,7 @@ static BOOL RBAudioReadableFile(NSString *path) {
         self.closeItem=[[UIBarButtonItem alloc] initWithTitle:@"Close audio" style:UIBarButtonItemStylePlain target:self action:@selector(closeAudio)];
         self.closeItem.accessibilityLabel=@"Stop and close this audiobook";
         self.retryItem=[[UIBarButtonItem alloc] initWithTitle:@"Retry" style:UIBarButtonItemStylePlain target:self action:@selector(retryAudio)];
-        self.playerHeader=[[UIView alloc] initWithFrame:CGRectMake(0,0,self.tableView.bounds.size.width,240)];self.playerHeader.backgroundColor=[UIColor whiteColor];
+        self.playerHeader=[[RBOrderedAccessibilityView alloc] initWithFrame:CGRectMake(0,0,self.tableView.bounds.size.width,240)];self.playerHeader.backgroundColor=[UIColor whiteColor];
         self.position=[RBAudioPositionSlider new];self.position.minimumValue=0;self.position.maximumValue=1;self.position.continuous=YES;
         self.position.tintColor=RBReaderAccent(nil);self.position.accessibilityLabel=@"Audiobook position";
         self.position.accessibilityHint=@"Swipe up or down to move fifteen seconds";
@@ -223,7 +224,11 @@ static BOOL RBAudioReadableFile(NSString *path) {
     }
     [sheet addAction:[UIAlertAction actionWithTitle:@"End of this track" style:UIAlertActionStyleDefault handler:^(UIAlertAction *a){RBAudiobooks *s=weakSelf;if([s.session.resumeKey isEqual:key])[s.session configureSleepMode:RBSleepSectionEnd duration:0];}]];
     [sheet addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:nil]];
-    sheet.popoverPresentationController.sourceView=self.sleepButton;sheet.popoverPresentationController.sourceRect=self.sleepButton.bounds;[self presentViewController:sheet animated:YES completion:nil];
+#ifndef RB_IOS6
+    sheet.popoverPresentationController.sourceView=self.sleepButton;
+    sheet.popoverPresentationController.sourceRect=self.sleepButton.bounds;
+#endif
+    [self presentViewController:sheet animated:YES completion:nil];
 }
 - (void)finishBrowsing {
     if(self.departed)return;self.departed=YES;self.loadGeneration++;[self.session savePosition];

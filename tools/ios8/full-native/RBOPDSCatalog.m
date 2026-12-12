@@ -1,6 +1,5 @@
 #import "RBOPDSCatalog.h"
-#import "RBArchiveService.h"
-#import "RBPackageProperties.h"
+#import "RBPackageInspection.h"
 #import <AVFoundation/AVFoundation.h>
 #import <libxml/parser.h>
 #import <math.h>
@@ -209,58 +208,28 @@ NSDictionary *RBOPDSParseCatalog(NSData *data,NSURL *source,NSError **error) {
     return @{@"title":title,@"rows":rows,@"partial":@(partial),@"URL":source};
 }
 NSString *RBOPDSEPUBPackagePath(NSData *container) {
-    if(!container.length||container.length>64*1024)return nil;
-    xmlDocPtr doc=RBOPDSReadXML(container.bytes,container.length,NULL);if(!doc)return nil;
-    NSString *path=nil;
-    xmlNodePtr root=xmlDocGetRootElement(doc);
-    for(xmlNodePtr group=root->children;group&&!path;group=group->next)
-        for(xmlNodePtr node=group->children;node&&!path;node=node->next)
-            if(RBContainerRootfile(node)&&[XMLProperty(node,"media-type") isEqual:@"application/oebps-package+xml"])
-                path=XMLProperty(node,"full-path");
-    xmlFreeDoc(doc);
-    if(!path.length||[path hasPrefix:@"/"]||[path rangeOfString:@"\\"].location!=NSNotFound||
-       [path rangeOfString:@":"].location!=NSNotFound||
-       [path rangeOfCharacterFromSet:[NSCharacterSet controlCharacterSet]].location!=NSNotFound)return nil;
-    for(NSString *part in [path componentsSeparatedByString:@"/"])
-        if(!part.length||[part isEqual:@"."]||[part isEqual:@".."])return nil;
+    if(container.length>64*1024)return nil;
+    xmlDocPtr doc=RBOPDSReadXML(container.bytes,container.length,NULL);
+    xmlChar *first=NULL;
+    RBInspectContainerDocument(doc,&first);
+    NSString *path=first?[NSString stringWithUTF8String:(const char *)first]:nil;
+    xmlFree(first);xmlFreeDoc(doc);
     return path;
 }
 BOOL RBOPDSIsPackageDocument(NSData *package) {
-    xmlDocPtr doc=RBOPDSReadXML(package.bytes,package.length,NULL);if(!doc)return NO;
-    xmlNodePtr root=xmlDocGetRootElement(doc),manifest=NULL,spine=NULL;
-    BOOL metadata=NO,valid=RBPackageRootIsValid(root);
-    for(xmlNodePtr node=root->children;node;node=node->next){
-        if(RBPackageSection(node,"metadata"))metadata=YES;
-        if(RBPackageSection(node,"manifest"))manifest=node;
-        if(RBPackageSection(node,"spine"))spine=node;
-    }
-    NSMutableSet *identifiers=[NSMutableSet set];
-    for(xmlNodePtr item=manifest?manifest->children:NULL;item;item=item->next){
-        if(!RBPackageChild(item,"manifest")||!xmlStrEqual(item->name,BAD_CAST "item"))continue;
-        NSString *identifier=XMLProperty(item,"id"),*href=XMLProperty(item,"href");
-        if(!identifier.length||!href.length||[identifiers containsObject:identifier]){valid=NO;break;}
-        [identifiers addObject:identifier];
-    }
-    NSUInteger count=0;
-    for(xmlNodePtr item=spine?spine->children:NULL;item;item=item->next){
-        if(!RBPackageChild(item,"spine")||!xmlStrEqual(item->name,BAD_CAST "itemref"))continue;
-        NSString *identifier=XMLProperty(item,"idref");
-        if(!identifier||![identifiers containsObject:identifier]){valid=NO;break;}
-        count++;
-    }
-    BOOL supported=valid&&metadata&&manifest&&spine&&count>0;
-    xmlFreeDoc(doc);return supported;
+    if(package.length>RBOPDSFeedLimit)return NO;
+    xmlDocPtr doc=RBOPDSReadXML(package.bytes,package.length,NULL);
+    RBPackageInspection result=RBInspectPackageDocument(doc,false);
+    xmlFreeDoc(doc);
+    return result.status==RBPackageSupported;
 }
 BOOL RBOPDSValidateDownload(NSString *path,RBOPDSKind kind,NSError **error) {
     if(kind==RBOPDSEPUB){
-        RBArchiveService *archive=[RBArchiveService new];
-        NSData *mime=[archive dataForMember:@"mimetype" archive:path maximumBytes:64 error:nil];
-        NSData *container=[archive dataForMember:@"META-INF/container.xml" archive:path maximumBytes:64*1024 error:nil];
-        NSString *packagePath=RBOPDSEPUBPackagePath(container);
-        NSData *package=packagePath?[archive dataForMember:packagePath archive:path maximumBytes:RBOPDSFeedLimit error:nil]:nil;
-        BOOL valid=[mime isEqual:[@"application/epub+zip" dataUsingEncoding:NSUTF8StringEncoding]]&&RBOPDSIsPackageDocument(package);
-        if(!valid&&error)*error=OPDSError(@"The downloaded EPUB has an invalid or unsupported container or package document.");
-        return valid;
+        NSString *reason=nil;
+        RBPackageStatus status=RBInspectEPUBDownload(path,&reason);
+        if(status==RBPackageSupported)return YES;
+        if(error)*error=OPDSError(reason?:@"The EPUB package could not be verified.");
+        return NO;
     }
     if(kind==RBOPDSMP3||kind==RBOPDSM4B){
         AVAudioPlayer *probe=[[AVAudioPlayer alloc] initWithContentsOfURL:[NSURL fileURLWithPath:path] error:nil];

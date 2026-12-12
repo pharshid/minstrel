@@ -95,7 +95,10 @@ static NSDictionary *KeychainQuery(NSURL *origin) {
     return @{(__bridge id)kSecClass:(__bridge id)kSecClassGenericPassword,
         (__bridge id)kSecAttrService:[bundle stringByAppendingString:@".storyteller.session.v1"],
         (__bridge id)kSecAttrAccount:canonical.absoluteString,
-        (__bridge id)kSecAttrSynchronizable:@NO};
+#ifndef RB_IOS6
+        (__bridge id)kSecAttrSynchronizable:@NO
+#endif
+    };
 }
 static NSDictionary *SessionRecord(NSURL *origin,id input) {
     if(![input isKindOfClass:[NSDictionary class]])return nil;
@@ -604,7 +607,11 @@ NSDictionary *RBStorytellerKeychainNativeValidation(void) {
     NSDictionary *record=@{@"version":@1,@"origin":origin.absoluteString,@"token":@"fixture-keychain-token-a",@"userID":identity[@"id"],@"username":identity[@"username"]};
     checks[@"keychainRecordRequiresExactOriginAndValidSchema"]=@(SessionRecord(origin,record)&&!SessionRecord(other,record)&&!SessionRecord(origin,@{@"token":@"bad"}));
     NSDictionary *query=KeychainQuery(origin);
-    checks[@"keychainScopeUsesBundleAndNonsynchronizingOrigin"]=@([query[(__bridge id)kSecAttrService] hasPrefix:[NSBundle mainBundle].bundleIdentifier]&&[query[(__bridge id)kSecAttrAccount] isEqual:origin.absoluteString]&&[query[(__bridge id)kSecAttrSynchronizable] isEqual:@NO]);
+    checks[@"keychainScopeUsesBundleAndNonsynchronizingOrigin"]=@([query[(__bridge id)kSecAttrService] hasPrefix:[NSBundle mainBundle].bundleIdentifier]&&[query[(__bridge id)kSecAttrAccount] isEqual:origin.absoluteString]
+#ifndef RB_IOS6
+        &&[query[(__bridge id)kSecAttrSynchronizable] isEqual:@NO]
+#endif
+    );
     checks[@"sessionOnlySignOutNeverRequiresKeychain"]=@(old.isValid&&[old forgetAndInvalidate]&&!old.isValid);
     old=[[RBStorytellerSession alloc] initWithOrigin:origin token:@"fixture-keychain-token-a" identity:identity];
     // Actual Security.framework mutations are limited to the separate

@@ -153,7 +153,7 @@ static NSString *RBAudiobookArgument(NSString *prefix) {
     if(![self check:returned!=nil name:@"currentPlayerCanBeReopened"])return;
     [self.navigation pushViewController:returned animated:NO];
     if(![self check:self.session.playing&&[self.session.path isEqual:self.loadedPath] name:@"reopeningPlayerScreenPreservesLiveSession"])return;
-    if(![self check:[self.media pause:nil]==MPRemoteCommandHandlerStatusSuccess name:@"syntheticRemotePauseDispatchAccepted"])return;
+    if(![self check:[self.media pause:nil]==RBRemoteSuccess name:@"syntheticRemotePauseDispatchAccepted"])return;
     self.clockMark=self.session.currentTime;[self advance:7 name:@"checking-remote-pause" timeout:4];
 }
 - (void)closeForFinalRelease {
@@ -353,14 +353,14 @@ static NSString *RBAudiobookArgument(NSString *prefix) {
     case 7:
         if(now-self.began<.5)break;
         if(![self check:!s.playing&&fabs(s.currentTime-self.clockMark)<.1 name:@"syntheticRemotePauseStopsTimeWithoutAutoplay"])return;
-        if(![self check:[self.media play:nil]==MPRemoteCommandHandlerStatusSuccess name:@"syntheticRemotePlayDispatchAccepted"])return;
+        if(![self check:[self.media play:nil]==RBRemoteSuccess name:@"syntheticRemotePlayDispatchAccepted"])return;
         [self advance:8 name:@"checking-remote-play-and-skip" timeout:8];break;
     case 8:
         if(!s.playing||s.currentTime-self.clockMark<.25)break;
         {double before=s.currentTime;
-         if(![self check:[self.media forward:nil]==MPRemoteCommandHandlerStatusSuccess&&fabs(s.currentTime-before-30)<.25 name:@"syntheticRemoteForwardMovesThirtySeconds"])return;
+         if(![self check:[self.media forward:nil]==RBRemoteSuccess&&fabs(s.currentTime-before-30)<.25 name:@"syntheticRemoteForwardMovesThirtySeconds"])return;
          before=s.currentTime;
-         if(![self check:[self.media backward:nil]==MPRemoteCommandHandlerStatusSuccess&&fabs(s.currentTime-before+15)<.25 name:@"syntheticRemoteBackMovesFifteenSeconds"])return;}
+         if(![self check:[self.media backward:nil]==RBRemoteSuccess&&fabs(s.currentTime-before+15)<.25 name:@"syntheticRemoteBackMovesFifteenSeconds"])return;}
         [s seekTo:10];s.playbackRate=1;
         [self simulateRoute:AVAudioSessionRouteChangeReasonNewDeviceAvailable];
         [self advance:9 name:@"checking-synthetic-new-route" timeout:4];break;

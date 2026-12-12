@@ -1,5 +1,5 @@
 #import <UIKit/UIKit.h>
-#import <MediaPlayer/MediaPlayer.h>
+#import "RBMediaControls.h"
 
 // Diagnostic-only observation. startWithReader: is inert unless the process
 // has --observe-native-hardware. Records evidence, never a manual-test PASS.
@@ -12,7 +12,7 @@
 - (void)rotationWillChangeToSize:(CGSize)size;
 - (void)rotationDidChange;
 // A nonnil OS event does not distinguish an accessory from Control Center.
-- (void)recordRemoteCommand:(NSString *)name event:(MPRemoteCommandEvent *)event;
+- (void)recordRemoteCommand:(NSString *)name event:(RBRemoteControlEvent *)event;
 // Records a handler invocation and current VoiceOver state, not its gesture origin.
 - (void)recordAccessibilityAction:(NSString *)name target:(NSString *)target;
 - (void)recordEvent:(NSString *)name details:(NSDictionary *)details;

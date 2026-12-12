@@ -2,7 +2,6 @@
 #import "RBPlaybackSession.h"
 #import "RBReadingPositionCoordinator.h"
 #import "RBPageMap.h"
-#import "RBReadingUI.h"
 #import <AVFoundation/AVFoundation.h>
 #import <dispatch/dispatch.h>
 #import <math.h>
@@ -15,7 +14,7 @@
 - (NSString *)listeningChapterPath;
 - (NSUInteger)pageIndex;
 - (RBPageMap *)pageMap;
-- (RBAccessibleTextView *)reader;
+- (UIScrollView *)reader;
 - (RBReadingPositionCoordinator *)positionCoordinator;
 - (RBPlaybackSession *)playback;
 @end
@@ -109,7 +108,7 @@ static NSArray *RBHardwareOutputTypes(AVAudioSessionRouteDescription *route) {
     self.reportPath=[[NSSearchPathForDirectoriesInDomains(NSDocumentDirectory,NSUserDomainMask,YES) firstObject] stringByAppendingPathComponent:@"native-hardware-observation.plist"];
     self.events=[NSMutableArray array];self.sequence=0;self.droppedEvents=0;self.writeFailureCount=0;self.pendingRotation=nil;self.lastDeviceOrientationUptime=0;
     NSDictionary *bundle=[NSBundle mainBundle].infoDictionary?:@{};
-    self.report=[@{@"schema":@1,@"mode":@"native-hardware-observation",@"runID":self.runID,@"startedAt":[NSDate date],@"appVersion":bundle[@"CFBundleShortVersionString"]?:@"",@"appBuild":bundle[@"CFBundleVersion"]?:@"",@"bundleIdentifier":[NSBundle mainBundle].bundleIdentifier?:@"",@"deviceModel":[UIDevice currentDevice].model?:@"",@"systemVersion":[UIDevice currentDevice].systemVersion?:@"",@"eventLimit":@200,@"manualVerificationRequired":@YES,@"verificationStatus":@"Observation only; physical and accessibility outcomes require the user's report",@"manualChecks":@{@"physicalRotation":@"pending user observation",@"headphoneControls":@"pending identified accessory and user observation",@"voiceOverGesturesAndSpeech":@"pending user observation"},@"interpretation":@[@"Device-orientation notifications and interface transitions are recorded separately.",@"A real MPRemoteCommandEvent does not identify a headphone, Bluetooth accessory or Control Center origin.",@"Accessibility handler calls and VoiceOver status do not prove a physical gesture or correct speech.",@"This opt-in observer writes diagnostic evidence and is not an uninstrumented performance measurement."]} mutableCopy];
+    self.report=[@{@"schema":@1,@"mode":@"native-hardware-observation",@"runID":self.runID,@"startedAt":[NSDate date],@"appVersion":bundle[@"CFBundleShortVersionString"]?:@"",@"appBuild":bundle[@"CFBundleVersion"]?:@"",@"bundleIdentifier":[NSBundle mainBundle].bundleIdentifier?:@"",@"deviceModel":[UIDevice currentDevice].model?:@"",@"systemVersion":[UIDevice currentDevice].systemVersion?:@"",@"eventLimit":@200,@"manualVerificationRequired":@YES,@"verificationStatus":@"Observation only; physical and accessibility outcomes require the user's report",@"manualChecks":@{@"physicalRotation":@"pending user observation",@"headphoneControls":@"pending identified accessory and user observation",@"voiceOverGesturesAndSpeech":@"pending user observation"},@"interpretation":@[@"Device-orientation notifications and interface transitions are recorded separately.",@"A system remote event alone cannot establish the input device.",@"Accessibility handler calls and VoiceOver status do not prove a physical gesture or correct speech.",@"This opt-in observer writes diagnostic evidence and is not an uninstrumented performance measurement."]} mutableCopy];
     self.active=YES;
     NSNotificationCenter *center=[NSNotificationCenter defaultCenter];
     [center addObserver:self selector:@selector(deviceOrientationChanged:) name:UIDeviceOrientationDidChangeNotification object:nil];
@@ -128,7 +127,7 @@ static NSArray *RBHardwareOutputTypes(AVAudioSessionRouteDescription *route) {
     NSUInteger pageIndex=[reader respondsToSelector:@selector(pageIndex)]?[reader pageIndex]:0;
     RBPageMap *map=[reader respondsToSelector:@selector(pageMap)]?[reader pageMap]:nil;
     NSDictionary *page=[map pageAtIndex:pageIndex]?:@{};
-    RBAccessibleTextView *text=[reader respondsToSelector:@selector(reader)]?[reader reader]:nil;
+    UIScrollView *text=[reader respondsToSelector:@selector(reader)]?[reader reader]:nil;
     RBReadingPositionCoordinator *positions=[reader respondsToSelector:@selector(positionCoordinator)]?[reader positionCoordinator]:nil;
     CGRect bounds=reader.isViewLoaded?reader.view.bounds:CGRectZero;
     NSMutableDictionary *snapshot=[@{@"uptime":@([NSProcessInfo processInfo].systemUptime),@"applicationState":RBHardwareApplicationState(),@"deviceOrientation":RBHardwareDeviceOrientation([UIDevice currentDevice].orientation),@"interfaceOrientation":RBHardwareInterfaceOrientation(reader.interfaceOrientation),@"viewWidth":@(bounds.size.width),@"viewHeight":@(bounds.size.height),@"voiceOverRunning":@(UIAccessibilityIsVoiceOverRunning()),@"displayedChapter":[reader respondsToSelector:@selector(chapterPath)]?RBHardwareString([reader chapterPath],512):@"",@"listeningChapter":[reader respondsToSelector:@selector(listeningChapterPath)]?RBHardwareString([reader listeningChapterPath],512):@"",@"visibleTextAnchor":@(visible),@"stableTextAnchor":@(stable),@"preservesReflowAnchor":@(retains),@"pageIndex":@(pageIndex),@"pageStart":page[@"start"]?:@0,@"pageEnd":page[@"end"]?:@0,@"paginated":@(map!=nil&&text!=nil&&!text.scrollEnabled),@"following":@(positions.followsPlayback),@"outputPortTypes":RBHardwareOutputTypes([AVAudioSession sharedInstance].currentRoute)} mutableCopy];
@@ -180,15 +179,23 @@ static NSArray *RBHardwareOutputTypes(AVAudioSessionRouteDescription *route) {
     details[@"physicalCauseVerified"]=@NO;
     [self recordEvent:@"interfaceRotationDidChange" details:details];self.pendingRotation=nil;
 }
-- (void)recordRemoteCommand:(NSString *)name event:(MPRemoteCommandEvent *)event {
+- (void)recordRemoteCommand:(NSString *)name event:(RBRemoteControlEvent *)event {
     if(![NSThread isMainThread]){__weak RBHardwareValidationObserver *weakSelf=self;NSString *copiedName=[name copy];dispatch_async(dispatch_get_main_queue(),^{[weakSelf recordRemoteCommand:copiedName event:event];});return;}
     if(!self.active)return;
+#if RB_IOS6
+    BOOL systemEvent=[event isKindOfClass:[UIEvent class]]&&event.type==UIEventTypeRemoteControl;
+#else
     BOOL systemEvent=[event isKindOfClass:[MPRemoteCommandEvent class]];
+#endif
     NSString *commandID=[NSUUID UUID].UUIDString;
     NSMutableDictionary *details=[@{@"commandID":commandID,@"command":RBHardwareString(name,80),@"eventPresent":@(event!=nil),@"eventClass":event?NSStringFromClass([event class]):@"nil",@"isSystemRemoteCommandEvent":@(systemEvent),@"origin":systemEvent?@"OS remote event; accessory versus Control Center origin unverified":event?@"Unexpected event object; origin unverified":@"Direct handler invocation without an OS event"} mutableCopy];
-    if([event isKindOfClass:[MPRemoteCommandEvent class]]&&isfinite(event.timestamp))details[@"eventTimestamp"]=@(event.timestamp);
+    if(systemEvent&&isfinite(event.timestamp))details[@"eventTimestamp"]=@(event.timestamp);
+#if RB_IOS6
+    if(systemEvent)details[@"remoteControlSubtype"]=@(event.subtype);
+#else
     if([event isKindOfClass:[MPSkipIntervalCommandEvent class]])details[@"skipInterval"]=@([(MPSkipIntervalCommandEvent *)event interval]);
     if([event isKindOfClass:[MPChangePlaybackRateCommandEvent class]])details[@"requestedRate"]=@([(MPChangePlaybackRateCommandEvent *)event playbackRate]);
+#endif
     [self recordEvent:@"remoteCommandHandler" details:details];
     __weak RBHardwareValidationObserver *weakSelf=self;NSString *observedRun=self.runID;
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW,(int64_t)(0.35*NSEC_PER_SEC)),dispatch_get_main_queue(),^{

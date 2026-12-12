@@ -36,7 +36,10 @@ static NSString *RBAnnotationPreview(NSString *quote) {
 @end
 @implementation RBNoteEditorController
 - (void)viewDidLoad {
-    [super viewDidLoad];self.title=@"Edit note";self.edgesForExtendedLayout=UIRectEdgeNone;
+    [super viewDidLoad];self.title=@"Edit note";
+#if !RB_IOS6
+    self.edgesForExtendedLayout=UIRectEdgeNone;
+#endif
     self.view.backgroundColor=[UIColor colorWithWhite:.97 alpha:1];
     self.navigationItem.leftBarButtonItem=[[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemCancel target:self action:@selector(cancel)];
     self.navigationItem.rightBarButtonItem=[[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemSave target:self action:@selector(save)];
@@ -45,7 +48,9 @@ static NSString *RBAnnotationPreview(NSString *quote) {
     self.quoteLabel.accessibilityLabel=[@"Highlighted passage. " stringByAppendingString:self.quoteLabel.text?:@""];
     self.editor=[UITextView new];self.editor.font=[UIFont preferredFontForTextStyle:UIFontTextStyleBody];
     self.editor.delegate=self;self.editor.text=self.initialNote?:@"";self.editor.backgroundColor=[UIColor whiteColor];
+#if !RB_IOS6
     self.editor.tintColor=RBReaderAccent(nil);self.editor.textContainerInset=UIEdgeInsetsMake(12,8,12,8);
+#endif
     self.editor.accessibilityLabel=@"Note";self.editor.accessibilityHint=@"Optional. Up to 4,096 characters.";
     self.placeholder=[UILabel new];self.placeholder.text=@"Add a note…";self.placeholder.textColor=RBReaderSecondary(nil);
     self.placeholder.font=self.editor.font;self.placeholder.userInteractionEnabled=NO;self.placeholder.isAccessibilityElement=NO;
@@ -76,7 +81,12 @@ static NSString *RBAnnotationPreview(NSString *quote) {
     self.quoteLabel.frame=CGRectMake(16,12,MAX(0,width-32),quoteHeight);
     CGFloat top=quoteHeight+24;
     self.editor.frame=CGRectMake(12,top,MAX(0,width-24),MAX(minimumEditorHeight,height-top-statusHeight-12));
+#if RB_IOS6
+    // UITextView has fixed internal margins before TextKit.
+    self.placeholder.frame=CGRectMake(20,top+8,MAX(0,width-40),ceil(self.editor.font.lineHeight));
+#else
     self.placeholder.frame=CGRectMake(25,top+12,MAX(0,width-50),ceil(self.editor.font.lineHeight));
+#endif
     self.statusLabel.frame=CGRectMake(16,CGRectGetMaxY(self.editor.frame)+4,MAX(0,width-32),statusHeight);
 }
 - (BOOL)textView:(UITextView *)view shouldChangeTextInRange:(NSRange)range replacementText:(NSString *)text {
@@ -135,15 +145,35 @@ static void RBNoteEditor(UIViewController *owner,NSString *quote,NSString *note,
     self.textView.accessibilityHint=@"Select a passage and choose Highlight to save it with an optional note, or select a word and choose Define.";
     NSString *fingerprint=RBAnnotationFingerprint(self.textView.text);
     NSError *error=nil;
+    NSMutableArray *ranges=[NSMutableArray array];
     for(NSDictionary *row in [self.store annotationsForBook:self.book error:&error]){
         NSRange range=RBStoredAnnotationRange(row);
         if([self.chapter isEqual:row[@"chapter"]] && [fingerprint isEqual:row[@"fingerprint"]] &&
-           RBAnnotationMatches(self.textView.text,range,row[@"quote"]))[self markRange:range];
+           RBAnnotationMatches(self.textView.text,range,row[@"quote"]))[ranges addObject:[NSValue valueWithRange:range]];
     }
+    [self markRanges:ranges];
     if(error)self.navigationItem.prompt=error.localizedDescription;
 }
-- (void)markRange:(NSRange)range {
-    [self.textView.textStorage addAttributes:@{NSBackgroundColorAttributeName:[UIColor colorWithRed:1 green:0.91 blue:0.54 alpha:1],NSForegroundColorAttributeName:[UIColor blackColor]} range:range];
+- (void)markRanges:(NSArray *)ranges {
+    if(!ranges.count)return;
+#if RB_IOS6
+    // Replace the attributed text once per batch. iOS 6 has no textStorage,
+    // and assigning attributedText can reset the selection and scroll offset.
+    NSRange selection=self.textView.selectedRange;
+    CGPoint offset=self.textView.contentOffset;
+    NSMutableAttributedString *text=[self.textView.attributedText mutableCopy];
+#else
+    NSMutableAttributedString *text=self.textView.textStorage;
+#endif
+    NSDictionary *colors=@{NSBackgroundColorAttributeName:[UIColor colorWithRed:1 green:0.91 blue:0.54 alpha:1],
+                           NSForegroundColorAttributeName:[UIColor blackColor]};
+    for(NSValue *entry in ranges)[text addAttributes:colors range:entry.rangeValue];
+#if RB_IOS6
+    self.textView.attributedText=text;
+    if(selection.location<=text.length&&selection.length<=text.length-selection.location)
+        self.textView.selectedRange=selection;
+    self.textView.contentOffset=offset;
+#endif
 }
 - (void)viewDidAppear:(BOOL)animated {
     CGPoint offset=self.textView.contentOffset;
@@ -169,7 +199,7 @@ static void RBNoteEditor(UIViewController *owner,NSString *quote,NSString *note,
     RBNoteEditor(self,quote,@"",^(NSString *note){
         NSError *error=nil;
         BOOL saved=[self.store addAnnotationForBook:self.book chapter:self.chapter text:text range:range quote:quote note:note error:&error];
-        if(saved){[self markRange:range];self.navigationItem.prompt=@"Highlight saved";}
+        if(saved){[self markRanges:@[[NSValue valueWithRange:range]]];self.navigationItem.prompt=@"Highlight saved";}
         else self.navigationItem.prompt=error.localizedDescription?:@"Could not save this highlight";
         return saved;
     });
@@ -187,6 +217,11 @@ static void RBNoteEditor(UIViewController *owner,NSString *quote,NSString *note,
 @end
 
 @interface RBAnnotationListController ()
+#if RB_IOS6
+    <UIPopoverControllerDelegate>
+@property(nonatomic,strong) UIPopoverController *exportPopover;
+@property(nonatomic,strong) NSURL *exportURL;
+#endif
 @property(nonatomic,strong) NSArray *records;
 - (BOOL)change:(NSDictionary *)row note:(NSString *)note;
 @end
@@ -199,7 +234,37 @@ static void RBNoteEditor(UIViewController *owner,NSString *quote,NSString *note,
     [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(typeSizeChanged:) name:UIContentSizeCategoryDidChangeNotification object:nil];
     [self reloadNotes];
 }
-- (void)dealloc {[[NSNotificationCenter defaultCenter] removeObserver:self];}
+- (void)dealloc {
+    [[NSNotificationCenter defaultCenter] removeObserver:self];
+#if RB_IOS6
+    _exportPopover.delegate=nil;
+    [_exportPopover dismissPopoverAnimated:NO];
+    if(_exportURL)[[NSFileManager defaultManager] removeItemAtURL:_exportURL error:nil];
+#endif
+}
+#if RB_IOS6
+- (void)finishExport:(NSURL *)url completed:(BOOL)completed {
+    // The delegate and activity completion can both fire. A late callback
+    // for a previous share must not touch the next popover or its attachment.
+    if(!url||![url isEqual:self.exportURL])return;
+    self.exportURL=nil;
+    UIPopoverController *popover=self.exportPopover;
+    self.exportPopover=nil;
+    popover.delegate=nil;
+    if(popover.popoverVisible)[popover dismissPopoverAnimated:NO];
+    [[NSFileManager defaultManager] removeItemAtURL:url error:nil];
+    self.navigationItem.leftBarButtonItem.enabled=self.records.count>0;
+    self.navigationItem.prompt=completed?@"Notes exported":@"Export canceled";
+}
+- (void)popoverControllerDidDismissPopover:(UIPopoverController *)popover {
+    if(popover==self.exportPopover)[self finishExport:self.exportURL completed:NO];
+}
+- (void)viewDidDisappear:(BOOL)animated {
+    [super viewDidDisappear:animated];
+    if(self.isBeingDismissed||self.isMovingFromParentViewController||self.navigationController.isBeingDismissed)
+        [self finishExport:self.exportURL completed:NO];
+}
+#endif
 - (void)typeSizeChanged:(NSNotification *)note {
     self.tableView.rowHeight=MAX((CGFloat)92,[UIFont preferredFontForTextStyle:UIFontTextStyleBody].lineHeight*2+[UIFont preferredFontForTextStyle:UIFontTextStyleFootnote].lineHeight*2+20);
     if([self.tableView.backgroundView isKindOfClass:[UILabel class]])((UILabel *)self.tableView.backgroundView).font=[UIFont preferredFontForTextStyle:UIFontTextStyleBody];
@@ -218,6 +283,9 @@ static void RBNoteEditor(UIViewController *owner,NSString *quote,NSString *note,
 }
 - (void)exportNotes {
     if(self.presentedViewController||!self.view.window)return;
+#if RB_IOS6
+    if(self.exportURL)return;
+#endif
     NSError *error=nil;
     NSArray *records=[self.store annotationsForBook:self.book error:&error];
     NSData *data=records?RBAnnotationExportData(self.book,self.bookTitle,records,&error):nil;
@@ -227,17 +295,37 @@ static void RBNoteEditor(UIViewController *owner,NSString *quote,NSString *note,
         self.navigationItem.prompt=error.localizedDescription?:@"Could not export these notes";return;
     }
     UIActivityViewController *activity=[[UIActivityViewController alloc] initWithActivityItems:@[url] applicationActivities:nil];
+    if(!activity){
+        [[NSFileManager defaultManager] removeItemAtURL:url error:nil];
+        self.navigationItem.prompt=@"Sharing is unavailable";return;
+    }
+    __weak RBAnnotationListController *weakSelf=self;
+#if RB_IOS6
+    self.exportURL=url;
+    self.navigationItem.leftBarButtonItem.enabled=NO;
+    activity.completionHandler=^(NSString *type,BOOL completed){
+        dispatch_async(dispatch_get_main_queue(),^{[weakSelf finishExport:url completed:completed];});
+    };
+    if(UI_USER_INTERFACE_IDIOM()==UIUserInterfaceIdiomPad){
+        self.exportPopover=[[UIPopoverController alloc] initWithContentViewController:activity];
+        if(!self.exportPopover){[self finishExport:url completed:NO];self.navigationItem.prompt=@"Sharing is unavailable";return;}
+        self.exportPopover.delegate=self;
+        [self.exportPopover presentPopoverFromBarButtonItem:self.navigationItem.leftBarButtonItem
+                                  permittedArrowDirections:UIPopoverArrowDirectionAny animated:YES];
+        return;
+    }
+#else
     if(UI_USER_INTERFACE_IDIOM()==UIUserInterfaceIdiomPad){
         activity.modalPresentationStyle=UIModalPresentationPopover;
         activity.popoverPresentationController.barButtonItem=self.navigationItem.leftBarButtonItem;
     }
-    __weak RBAnnotationListController *weakSelf=self;
     activity.completionWithItemsHandler=^(NSString *type,BOOL completed,NSArray *items,NSError *failure){
         [[NSFileManager defaultManager] removeItemAtURL:url error:nil];
         dispatch_async(dispatch_get_main_queue(),^{
             weakSelf.navigationItem.prompt=failure.localizedDescription?:(completed?@"Notes exported":@"Export canceled");
         });
     };
+#endif
     [self presentViewController:activity animated:YES completion:nil];
 }
 - (NSInteger)tableView:(UITableView *)table numberOfRowsInSection:(NSInteger)section {return self.records.count;}
@@ -357,6 +445,36 @@ NSDictionary *RBNoteEditorUIValidation(void) {
         [details addObject:@{@"width":@(width),@"height":@(height),@"keyboard":@(keyboard),@"quote":RBNoteValidationFrame(layout.quoteLabel.frame),@"editor":RBNoteValidationFrame(layout.editor.frame),@"status":RBNoteValidationFrame(layout.statusLabel.frame),@"placeholder":RBNoteValidationFrame(layout.placeholder.frame)}];
     }
     checks[@"noteLargeTypeLayoutKeepsEditorAndStatusAboveKeyboard"]=@(fits);
+#if RB_IOS6
+    // Exercise both close paths without showing a share sheet or touching a
+    // reader's files. A delayed callback must not remove the next attachment.
+    NSFileManager *fm=[NSFileManager defaultManager];
+    NSString *scratch=[NSTemporaryDirectory() stringByAppendingPathComponent:[NSUUID UUID].UUIDString];
+    BOOL made=[fm createDirectoryAtPath:scratch withIntermediateDirectories:NO attributes:nil error:nil];
+    BOOL cancelled=NO,completed=NO;
+    if(made){
+        NSURL *a=[NSURL fileURLWithPath:[scratch stringByAppendingPathComponent:@"a.json"]];
+        NSURL *b=[NSURL fileURLWithPath:[scratch stringByAppendingPathComponent:@"b.json"]];
+        NSData *synthetic=[@"[]" dataUsingEncoding:NSUTF8StringEncoding];
+        RBAnnotationListController *owner=[RBAnnotationListController new];
+        if([synthetic writeToURL:a atomically:YES]&&[synthetic writeToURL:b atomically:YES]){
+            owner.exportURL=a;
+            if(UI_USER_INTERFACE_IDIOM()==UIUserInterfaceIdiomPad){
+                owner.exportPopover=[[UIPopoverController alloc] initWithContentViewController:[UIViewController new]];
+                [owner popoverControllerDidDismissPopover:owner.exportPopover];
+            }else [owner finishExport:a completed:NO];
+            cancelled=!owner.exportURL&&!owner.exportPopover&&![fm fileExistsAtPath:a.path];
+            owner.exportURL=b;
+            [owner finishExport:a completed:YES];
+            BOOL preserved=[fm fileExistsAtPath:b.path]&&[owner.exportURL isEqual:b];
+            [owner finishExport:b completed:YES];
+            completed=preserved&&!owner.exportURL&&![fm fileExistsAtPath:b.path];
+        }
+    }
+    checks[@"noteExportDismissalRemovesOnlyOwnAttachment"]=@(cancelled);
+    checks[@"noteExportCompletionIgnoresStaleCallback"]=@(completed);
+    checks[@"noteExportTemporaryFolderRemoved"]=@(made&&[fm removeItemAtPath:scratch error:nil]);
+#endif
     BOOL ok=YES;for(NSNumber *value in checks.allValues)ok=ok&&value.boolValue;
-    return @{@"ok":@(ok),@"checks":checks,@"layoutDetails":details,@"scope":@"Synthetic note data; production actions and delegate; presentation captured without showing UI or accessing storage."};
+    return @{@"ok":@(ok),@"checks":checks,@"layoutDetails":details,@"scope":@"Synthetic note data and production actions. No share sheet was shown and no reader database was used."};
 }

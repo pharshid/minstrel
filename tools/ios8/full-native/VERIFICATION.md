@@ -12,10 +12,20 @@ CFLAGS='-O2 -Wall -Wextra -Werror' \
   --build /path/to/dedicated-output --repro
 ```
 
-- Require all twelve native C suites and both offline OPDS Python tests to pass. C coverage includes listening policy, SMIL, source search, package structure, persistent bookmark/annotation SQL, rendered-find bounds, audiobook time bounds, catalog fields, OPDS policy/publication, Storyteller position/locator rules, comic ordering/image limits and ABZ playlists/path/order/budgets.
+- Require sixteen native C suites, two offline OPDS tests, six reliability fixture and guide tests and the synthetic SQLite recovery check. The new C coverage includes shared package inspection, progress, cache recovery and classic Base64 decoding. C coverage includes listening policy, SMIL, source search, package structure, persistent bookmark/annotation SQL, rendered-find bounds, audiobook time bounds, catalog fields, OPDS policy/publication, Storyteller position/locator rules, comic ordering/image limits and ABZ playlists/path/order/budgets.
 - Use Python 3.7+, a host C99 compiler, and host libxml2 and SQLite development headers/libraries. The runner uses local pkg-config metadata. Nonstandard paths can be supplied through `CC`, `CPPFLAGS`, `CFLAGS`, `LDFLAGS` and `SQLITE_FLAGS`; the last accepts both include and link flags. Do not mix the full Apple SDK include tree into a host C build.
 - The builder replaces its stage, so choose a dedicated output directory. It requires the ARMv7 toolchain, iPhoneOS SDK, signer, and clean pinned DTCoreText 1.6.27 / DTFoundation 1.7.5 checkouts. Use `--refs DIR`, `--sdk`, `--toolchain` or `--signer` for alternative locations.
 - `--repro` compares every object and both signed and unsigned IPAs across two fresh staging paths. Record the exact source commit, bundle version, candidate path/size/SHA-256 and complete test/build result. Compilation does not execute UIKit, Foundation or AVFoundation device assertions.
+
+## 0.37 import, reading and recovery checks
+
+Run the [ordinary and validation builds](SOURCE-PACKAGE.md) separately for each platform. Record the deployment load command and Info.plist version, check both IPAs with the ZIP reader and verify that only Minstrel Checks contains the R1 folder. Keep the two device results separate.
+
+1. Back up the entire ordinary app container before upgrades. Include Documents, preferences, the reading database and `Library/Application Support/Minstrel/library-v1.sqlite` with its SQLite sidecars. It now stores explicit completion and the most recent linear anchor. Run `python3 -B tools/ios8/full-native/tests/verify-store-recovery.py --backup /path/to/offline-copy.sqlite` on a consistent copy of the reading database.
+2. Follow [the eight EPUB checks](R1-FIXTURES.md). Verify early rejection and recovery after a late CRC failure. Check idle measurement with an unequal-length book and repeat after backgrounding, a memory warning, rotation and a font change. Keep section-only progress until every linear length is known. Ensure listening with Follow on or off leaves the manual place unchanged.
+3. Regenerate catalog fixtures with `python3 -B tools/ios8/full-native/tests/make-catalog-fixtures.py NEW_DIRECTORY`. Transfer that fresh set to the isolated app before `--verify-native-catalog`. Older inputs lack the new compatibility and relocation cases. For the classic Home Screen launch, use the mode file described in the fixture guide with the value `verify-native-catalog`.
+4. Check text pages, day and night controls, VoiceOver reading order, large book text, note export and cancellation, offline help, rotation and continuous scrolling. On iOS 6 test real headset play, pause and skip events with AVAudioPlayer. On iOS 8 repeat the engine and fallback tests. Check a trusted HTTPS catalog and a failure on an unsupported TLS server. Retain the original trust settings.
+5. On a backed-up test library verify a cold launch, a second paused launch, a move of the original file, cache-only eviction and a return to the saved manual place. Compare reading, listening, bookmarks, notes, highlights, settings and explicit completion. Record any missing fixture types before signing off.
 
 ## Dedicated native fixtures
 

@@ -44,7 +44,9 @@ NSUInteger RBNarrationCueAtTextIndex(NSUInteger index,NSArray *cues,NSDictionary
 
 @interface RBReadingParagraphElement : UIAccessibilityElement
 @property(nonatomic,copy) BOOL (^playFromHere)(void);
+#ifndef RB_IOS6
 - (UIAccessibilityCustomAction *)narrationAction;
+#endif
 @end
 
 @interface RBReadingSettingsController : UITableViewController
