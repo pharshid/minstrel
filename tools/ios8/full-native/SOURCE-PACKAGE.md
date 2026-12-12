@@ -23,7 +23,7 @@ Include the following paths, using an explicit file allowlist:
 | `cordova/src_plugins/readbeyond-plugin-unzipper/src/ios/MiniZip/` | `crypt.h`, `ioapi.c`, `ioapi.h`, `unzip.c`, `unzip.h`, `zip.c`, `zip.h`, with their source notices intact. |
 | `tools/opds/` | `README.md`, `catalog.py`, `test_catalog.py`, `fixtures/feed.json`, `fixtures/feed.xml`. Both fixtures are required by the standard host runner. |
 | `graphics/icon/ios/` | The six original Minstrel PNGs listed below, without image conversion. |
-| Repository root | `LICENSE`. The builder packages it as `Minstrel-LICENSE.txt`. |
+| Repository root | `README.md` and `LICENSE`. The builder packages the license as `Minstrel-LICENSE.txt`. |
 
 Exclude `__pycache__`, bytecode, object files, executables, IPA packages, build directories, raw device reports, device backups, account/session data and private publication/audio files. Do not include `tests/evidence/` recursively. The release archive may additionally include an explicit selection of sanitized acceptance summaries for the exported version from that directory; record those exact files in the export manifest. Keep each historical summary with the release it tested. Collect fresh evidence for 0.39.1. Historical evidence links in the documentation may refer to files omitted from the source archive.
 
@@ -114,7 +114,7 @@ CFLAGS='-O2 -Wall -Wextra -Werror' \
   python3 tools/ios8/full-native/tests/run-host.py
 ```
 
-This runs 21 native C suites, 83 offline Python tests and a synthetic SQLite recovery check. It needs no iOS SDK, signer, device or external DT source checkout.
+This runs 23 native C suites, 107 offline Python tests and a synthetic SQLite recovery check. It needs no iOS SDK, signer, device or external DT source checkout.
 
 For host checks, a build and two-path reproducibility verification together:
 

@@ -14,7 +14,7 @@ Sources: [pinned source revision][source-revision], [official tag comparison][so
 
 ### Deployment status, separate from API compatibility
 
-Server deployment is tracked separately in `/home/pharshid/workspace/storyteller-dev/VERSION.json` and that directory's operations README. This API source assessment does not establish server startup, authenticated live behavior, successful account onboarding, network access from an iPad, or physical-device execution. Use the deployment's current health evidence for runtime status.
+See [the current Windows deployment](STORYTELLER-DEV.md) for dev operations and [Minstrel Text 0.39.1](MILESTONE-0.39.1.md) for iPad HTTPS, catalog, reading and transfer evidence. The source assessment below records the original integration contract and historical milestones.
 
 No Storyteller account, user identity, or book binding was assumed during this review. Initial admin onboarding at /init requires email, full name, username, and password. That identity selection remains a separate setup action. The original assessment preceded the 0.15 implementation; the installed 0.14 reader remains anonymous-only.
 

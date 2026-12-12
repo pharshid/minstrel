@@ -1,4 +1,28 @@
-# Storyteller on dev — deployed and verified
+# Storyteller on dev for the iOS 6 reader
+
+## Windows deployment on 12 December 2026
+
+Storyteller 2.14.23 runs natively on Windows. The live library, SQLite database, media tools, supervisor and iPad HTTPS gateway are under `%LOCALAPPDATA%\StorytellerMinstrelDev\native`. The operations guide in that directory covers startup, service health, backups, certificate renewal and rollback. Keep its private material on dev. The former WSL and Docker services are retired. Starting the old service can conflict with the live server and leave two different copies of the library.
+
+1. Sign in to Windows on dev and keep the PC awake. The Startup shortcut starts Storyteller. Turn on Mobile Hotspot and join it from the paired iPad.
+2. Keep the iPad on automatic DHCP. The gateway checks the selected tablet with Windows Mobile Hotspot for every new connection. A client IP change needs no adjustment to the reader. The server address stays `https://192.168.137.1:18443` on this hotspot.
+3. Open **Library → Storyteller**. For interactive approval, enter the iPad’s code on dev at [the local device page](http://127.0.0.1:18080/device). Keep the code private. [The browser library](http://127.0.0.1:18080) and the iPad gateway use the same Windows server.
+4. Tap a supported title to read online. Tap **Download** when you want to keep it. See [the reading guide](USER-GUIDE.md) for network, offline and position behavior.
+
+For a service check, run the following in Windows PowerShell.
+
+```powershell
+Set-Location "$env:LOCALAPPDATA\StorytellerMinstrelDev\native"
+python.exe -B ops\control.py status
+```
+
+Check that the supervisor is running, the service is healthy and the iPad listener is available. If Windows is healthy and the tablet cannot connect, check Mobile Hotspot, the selected device and certificate validity. Check certificate renewal before 7 June 2027. Do not disable HTTPS verification. The iPad passed the system trust check and the signed, read-only Moby Dick test in [0.39.1](MILESTONE-0.39.1.md).
+
+<details>
+<summary>Historical deployment and integration notes through 0.21</summary>
+
+The following records describe the earlier Linux deployment. Use the Windows guidance above for current operation.
+
 
 Recorded 9 December 2026 (Asia/Tehran). **Storyteller 2.14.23 is running and healthy on dev.** A controlled container restart preserved its initialized database, and a separate final check confirmed the deployed image, health, private port binding and resource limits. Initial administrator onboarding remains pending; no account or books were created.
 
@@ -147,4 +171,6 @@ The iPad at 192.168.137.94 reached https://192.168.137.1:18443 through a single-
 
 ## 0.21 live acceptance
 
-The [0.21 milestone](MILESTONE-0.21.md) records all eleven live assertions passing with the existing user-approved account and trusted private HTTPS endpoint. Independent server readback confirms one position row for Native Timed Plain Fixture, the accepted exact spoken-fragment locator and timestamp, and database integrity OK. The deliberately older proposal was rejected. The synthetic position was retained for evidence; no personal publication was changed. The isolated validation app was removed and the ordinary reader's database was preserved. Production pull/publish controls and secure session persistence remain outstanding.
+The [0.21 milestone](MILESTONE-0.21.md) records all eleven live assertions passing with the existing user-approved account and trusted private HTTPS endpoint. Independent server readback confirms one position row for Native Timed Plain Fixture, the accepted exact spoken-fragment locator and timestamp, and database integrity OK. The deliberately older proposal was rejected. The synthetic position was retained for evidence; no personal publication was changed. The isolated validation app was removed and the ordinary reader's database was preserved. Production pull/publish controls and secure session persistence remained outstanding at that milestone.
+
+</details>

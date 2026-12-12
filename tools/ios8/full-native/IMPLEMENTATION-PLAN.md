@@ -19,8 +19,8 @@ This checklist tracks the [27 original requests](../../../README.md#limitationsm
 | R3 | `[x]` | [Resumable search](FULL-TEXT-SEARCH.md), [vocabulary, notes, lookup and sharing](STUDY.md) | Search reports unavailable sections, including XHTML over 512 KiB. |
 | R4 | `[x]` | [Book details and illustrations](RBBookDetails.m), [ID3 metadata](ID3-AND-ANCHORS.md) | Share image previews or save verified JPEG, PNG and GIF originals in Documents. |
 | R5 | `[x]` | [Font import and per-book CSS](CUSTOM-CSS.md) with reversible sample preview | The regular reader supports a documented CSS subset. |
-| R6 | `[-]` | [Direct downloads, resume and OPDS](TRANSFERS-AND-STREAMS.md) | iOS 6 foreground transfers. Confirm rate selection, recovery and reading on the target device. |
-| R7 | `[-]` | [AVPlayer streaming](RBRemoteAudioSource.m) for public MP3 and M4B files | Synchronized EPUB audio still uses local files. |
+| R6 | `[-]` | [Direct downloads, resume and OPDS](TRANSFERS-AND-STREAMS.md) | The iPad verified adaptive rates, interrupted transfer recovery and live reading. Process restarts and account-write workflows have separate limits. |
+| R7 | `[-]` | [AVPlayer streaming](RBRemoteAudioSource.m) for public MP3 and M4B files | Online read-alongs fetch nearby narration tracks into a temporary cache. Direct stream recovery still needs wider testing. |
 | R8 | `[-]` | [Local and WebDAV snapshots](BACKUP-AND-RESTORE.md), [EPUB backups](RBBookBackupController.m), [study merge](RBStudyMerge.m) | Review and retry are manual. Test two-client convergence and conflict recovery. |
 | R9 | `[-]` | [Basic fixed pages](RBPublicationPage.m) and [facing spreads](RBSpread.h) | Complex positioning and timed narration in the workspace remain open. |
 | R10 | `[-]` | [Two panes, mappings and manual pairing](RBPublicationWorkspace.m) | Section search and workspace notes are separate from regular reader tools. |
@@ -33,7 +33,8 @@ Use a candidate-specific build ID, fixture, device, OS and run ID. Keep automate
 
 - [ ] **Layout.** Compare an image-backed page, SVG page, absolutely positioned XHTML page and a two-page spread against reference screenshots. Include one SMIL-timed text region. Check hit targets, orientation and memory pressure.
 - [ ] **Two panes.** Open unequal bilingual chapters, flip, resize, rotate and induce memory pressure with narration playing. Check the single-pane fallback and both retained locations.
-- [ ] **Connectivity.** Check actual server TLS compatibility, playback before a complete download, seeking, foreground transfer recovery and sign-in persistence with the target signing setup. Keep session-only sign-in and foreground resume available.
+- [x] **Online reading.** Build 41 passed the trusted HTTPS check and read the authorized Moby Dick edition from Storyteller on Windows. Checks verified illustrations, adjacent text, silent audio preparation, cached navigation and recovery from an interrupted Wi-Fi transfer. See [the build record](MILESTONE-0.39.1.md).
+- [ ] **Additional connectivity checks.** Exercise direct streaming, remote seeking, signed-in process death and sign-in persistence with the target signing setup.
 - [x] **Remote validation.** [Build 39](MILESTONE-0.38.md) ran via USB launch and repeated foreground requests. The [sanitized results](tests/evidence/0.38-device-results.json) separate verified reports and reviewed captures from the missing local edition, account-dependent tests, hardware checks and iOS 8 modes.
 
 ## Engineering rules shared by all increments
@@ -109,7 +110,9 @@ Use a candidate-specific build ID, fixture, device, OS and run ID. Keep automate
 
 - [x] Use the app-level [transfer manager](RBTransferManager.m) for catalog and direct EPUB, MP3 and M4B downloads. Expose progress, pause, resume, retry and cancel. Enforce file limits, free-space checks, content validation, collision-safe names and atomic publication.
 - [x] Restore [transfer records](RBTransferRecord.m) before orphan cleanup. Persist public query-free transfers with private partial files and verified byte counts. Resume only with a matching strong ETag, known size, valid prefix digest and exact range. Restart safely after a full or inconsistent response. Verify the final SHA-256. Signed-in and query-bearing jobs remain session-only.
-- [-] Pause active and queued transfers on background entry. Require explicit Resume in the foreground. iOS 6.1.3 has no background URL sessions. Exercise suspension, process death, restart, recovery and signed-in session loss on the target device.
+- [x] Read an eligible reflowable EPUB from the catalog without acquiring the full file. Prepare visible signed titles, fetch nearby text and audio, reuse small styled chapters, repair damaged cache entries and hand off to a verified local copy.
+- [x] Sample one, two and three concurrent requests using real file data and reuse verified bytes after a broken connection. The paired iPad validated both ordinary and interrupted Wi-Fi transfers.
+- [-] Checkpoint active transfers on background entry and resume eligible jobs when the same process returns. A manual pause or surviving public record after restart requires **Resume**. iOS 6.1.3 lacks background URL sessions. Test process termination and signed-in session loss separately.
 - [-] Support saved public catalogs, bounded search templates, navigation history, localized labels, facets and paging for the OPDS 1.2 and 2.0 subset. Explain unsupported purchase, loan, indirect and protected links. Extended acquisition chains and testing against slow, cyclic, partial and malformed live feeds remain open.
 - [ ] Run the complete production UI path with an authorized Storyteller 2.14.23 test account and a multi-chapter fixture. Sign in, acquire, reopen, preview server position, apply each anchor independently, publish, check from a second client, resolve conflict, change edition and sign out. Verify Keychain readback across restart on the target build. Use explicit session-only mode if persistent sign-in is unavailable.
 
@@ -121,7 +124,7 @@ Use a candidate-specific build ID, fixture, device, OS and run ID. Keep automate
 
 - [x] Introduce a source descriptor and player interface. Retain the local AVAudioPlayer path. Implement a remote AVPlayer adapter for supported direct MP3 and M4B resources. Keep one playback owner across remote, local, ABZ and EPUB sources.
 - [-] Offer **Stream** and **Download** for eligible public files. Surface buffering, retry and seek availability. Share standalone speed, sleep, interruption and Now Playing controls. Resume requires explicit Play. AVPlayer controls buffering. Confirm buffer pressure, network loss and background behavior on hardware.
-- [-] Require a matching strong ETag, known length and duration before resuming a saved stream. A package or signed-in acquisition needs a download first. Synchronized EPUB streaming remains pending until cue and source-time equivalence is demonstrated.
+- [-] Require a matching strong ETag, known length and duration before resuming a saved stream. Standalone AVPlayer streams require public URLs. For online synchronized EPUBs, range requests retrieve the relevant narration tracks into a bounded cache for AVAudioPlayer. The paired iPad prepared the first two Moby Dick chapter tracks silently and matched 106 and 64 cues. Audible live playback under changing network conditions still needs verification.
 
 **Pass when** sound begins before a large file finishes downloading, seeking works against a range-capable server, unsupported seeking is visible, and connection loss, lock, interruption, sleep and handoff do not produce duplicate playback or move the manual reading anchor.
 
