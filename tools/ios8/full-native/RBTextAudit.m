@@ -1,4 +1,5 @@
 #import "RBTextAudit.h"
+#import "RBRemotePublication.h"
 #import "RBCSSOverlay.h"
 #import "RBReadingUI.h"
 #include "RBPackageInspection.h"
@@ -163,7 +164,7 @@ static NSString *RBReadableChecked(xmlNodePtr node,BOOL *truncated){
     return [lines componentsJoinedByString:@"\n\n"];
 }
 static NSString *RBEPUBTypes(xmlNodePtr node){xmlChar *raw=xmlGetNsProp(node,(const xmlChar *)"type",(const xmlChar *)"http://www.idpf.org/2007/ops");NSString *types=RBString(raw);if(raw)xmlFree(raw);return types?:@"";}
-static NSDictionary *RBLinkMetadata(xmlNodePtr node,NSString *chapter,NSString *cache){
+static NSDictionary *RBLinkMetadata(xmlNodePtr node,NSString *chapter,NSString *cache,RBRemotePublication *online){
     NSString *href=RBProperty(node,"href");if(!href.length||href.length>8192)return nil;
     NSString *title=RBNorm(RBContent(node));if(!title.length)title=RBProperty(node,"aria-label")?:RBProperty(node,"title")?:href;
     NSArray *types=[RBEPUBTypes(node) componentsSeparatedByCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
@@ -177,7 +178,7 @@ static NSDictionary *RBLinkMetadata(xmlNodePtr node,NSString *chapter,NSString *
     NSString *member=[parts[0] length]?RBResolve(chapter,parts[0]):chapter;
     NSString *fragment=parts.count>1?[parts[1] stringByRemovingPercentEncoding]:@"";
     if(!member||!fragment||fragment.length>4096||!RBSafeCachedMember(member)||![@[@"xhtml",@"html"] containsObject:member.pathExtension.lowercaseString])return nil;
-    NSString *local=[cache stringByAppendingPathComponent:member];if(![[NSFileManager defaultManager] isReadableFileAtPath:local])return nil;
+    NSString *local=[cache stringByAppendingPathComponent:member];if(![[NSFileManager defaultManager] isReadableFileAtPath:local]&&![online.members containsObject:member])return nil;
     NSURLComponents *url=[NSURLComponents componentsWithURL:[NSURL fileURLWithPath:local] resolvingAgainstBaseURL:NO];if(fragment.length)url.fragment=fragment;
     return @{@"href":href,@"url":url.URL.absoluteString,@"title":title,@"chapter":member,@"fragment":fragment,@"footnote":@(note),@"external":@NO};
 }
@@ -380,8 +381,9 @@ static NSAttributedString *RBTableBreaks(NSAttributedString *source) {
     // slot and cannot evict a prepared decoder. No audio session is started.
     NSError *problem=nil;
     @try {
-        NSArray *extracted=[self.archive extractArchive:self.bookPath intoFolder:folder mode:@"selected"
-                                  options:@{@"entries":@[member],@"maximumMemberBytes":@(limit)} error:&problem];
+        NSString *source=self.online?[self.online audioArchive:member error:&problem]:self.bookPath;
+        NSArray *extracted=source?[self.archive extractArchive:source intoFolder:folder mode:@"selected"
+                                  options:@{@"entries":@[member],@"maximumMemberBytes":@(limit)} error:&problem]:nil;
         if(extracted){
             NSString *filePath=[folder stringByAppendingPathComponent:member];
             NSDictionary *attributes=[fm attributesOfItemAtPath:filePath error:&problem];
@@ -447,7 +449,7 @@ static NSString *RBPublicationCacheRoot(void) {
         if(!readers)readers=[NSHashTable weakObjectsHashTable];
         if([readers containsObject:self])return RBFail(error,@"Open a new publication before replacing a live cache");
         RBCacheGeneration g;
-        NSString *root=RBPublicationCacheRoot();
+        NSString *root=self.online?self.online.structurePath.stringByDeletingLastPathComponent:RBPublicationCacheRoot();
         if(!root||![[NSFileManager defaultManager] createDirectoryAtPath:root withIntermediateDirectories:YES attributes:nil error:error])return NO;
         if(!RBCacheOpen(&g,root.fileSystemRepresentation))return RBFail(error,@"Could not read the publication cache record");
         unsigned leased=0;
@@ -513,12 +515,21 @@ static NSString *RBPublicationCacheRoot(void) {
         if(!RBCacheStage(generation,leased))return RBFail(error,@"No free publication cache slot. Close other books or check storage.");
         self.cache=[NSString stringWithUTF8String:generation->directory[generation->stage]];
         marker=[self.cache stringByAppendingPathComponent:@".structure-staging"];
-        members=[self.archive extractArchive:self.bookPath intoFolder:self.cache mode:@"allStructure" options:@{@"extensions":@[@".xml",@".opf",@".ncx",@".xhtml",@".html",@".smil",@".css",@".jpg",@".jpeg",@".png",@".gif",@".svg"]} error:error];
+        if(self.online){
+            // These are disposable, CRC-checked cache files. The archive and
+            // digest receipt let us repair them without flushing 300 tiny
+            // temporary files individually to flash before the first page.
+            NSArray *entries=[self.archive entriesForArchive:self.bookPath error:error];
+            if(!entries)return NO;
+            members=[self.archive extractArchive:self.bookPath intoFolder:self.cache mode:@"selected"
+                options:@{@"entries":entries} error:error];
+        }else members=[self.archive extractArchive:self.bookPath intoFolder:self.cache mode:@"allStructure" options:@{@"extensions":@[@".xml",@".opf",@".ncx",@".xhtml",@".html",@".smil",@".css",@".jpg",@".jpeg",@".png",@".gif",@".svg"]} error:error];
         if(!members)return NO;
         NSMutableDictionary *verified=[NSMutableDictionary dictionary];
         BOOL valid=YES;
         for(NSString *member in members){
             @autoreleasepool {
+                if(self.online.cancelled)return RBFail(error,@"Opening cancelled.");
                 NSString *hash=RBDigest([self.cache stringByAppendingPathComponent:member],256*1024*1024);
                 if(!RBSafeCachedMember(member)||!hash){valid=NO;break;}
                 verified[member]=hash;
@@ -529,7 +540,7 @@ static NSString *RBPublicationCacheRoot(void) {
         if(![@{@"identity":self.publicationIdentity,@"digests":verified} writeToFile:marker atomically:YES])
             return RBFail(error,@"Could not commit structure cache");
     }
-    NSSet *memberSet=[NSSet setWithArray:members];
+    NSSet *memberSet=[NSSet setWithArray:self.online.members?:members];
     // Preflight even a warm 0.36 index. Multiple renditions may open the
     // validated primary package locally. Other unverified reads have no DOM.
     NSString *opf=nil,*reason=nil;
@@ -586,13 +597,14 @@ static NSString *RBPublicationCacheRoot(void) {
         chapterOverlay[overlay]=chapter;[orderedOverlays addObject:overlay];
     }
     if(!chapters.count)return RBFail(error,@"No readable XHTML spine entries");
-    NSArray *archiveEntries=[self.archive entriesForArchive:self.bookPath error:error];
+    NSArray *archiveEntries=self.online.members?:[self.archive entriesForArchive:self.bookPath error:error];
     if(!archiveEntries)return NO;
     NSSet *archiveMembers=[NSSet setWithArray:archiveEntries];
     NSSet *declaredAssets=[NSSet setWithArray:manifest.allValues];
     NSMutableSet *requiresDuration=[NSMutableSet set];
     NSUInteger cueCount=0;
     for(NSString *member in orderedOverlays){
+        if(self.online.cancelled)return RBFail(error,@"Opening cancelled.");
         __block NSString *failure=nil;
         @autoreleasepool {
             xmlDocPtr smil=RBReadPublicationXML([NSData dataWithContentsOfFile:[self.cache stringByAppendingPathComponent:member]]);
@@ -664,6 +676,7 @@ static NSString *RBPublicationCacheRoot(void) {
         if(![byChapter[target] containsObject:entry])[byChapter[target] addObject:entry];
     };
     if(nav&&[memberSet containsObject:nav]){
+        [self.online materialize:nav inFolder:self.cache error:nil];
         xmlDocPtr toc=RBReadPublicationXML([NSData dataWithContentsOfFile:[self.cache stringByAppendingPathComponent:nav]]);
         if(toc){
             RBWalk(xmlDocGetRootElement(toc),^(xmlNodePtr n){
@@ -709,8 +722,42 @@ static NSString *RBPublicationCacheRoot(void) {
     [self commitIndexWithStructure:structure];
     return YES;
 }
+- (void)warmAroundChapter:(NSInteger)index {
+    if(!self.online||index<0||index>=(NSInteger)self.chapterPaths.count)return;
+    NSMutableArray *neighbors=[NSMutableArray array],*audio=[NSMutableArray array];
+    // Warm the next page first, then the previous one. During rapid navigation
+    // obsolete requests stop before starting the next resource.
+    for(NSNumber *delta in @[@0,@1,@(-1),@2]){
+        NSInteger n=index+delta.integerValue;
+        if(n<0||n>=(NSInteger)self.chapterPaths.count)continue;
+        NSString *chapter=self.chapterPaths[n];
+        if(n!=index)[neighbors addObject:chapter];
+        NSString *track=[self.cuesByChapter[chapter] firstObject][@"audio"];
+        if(track&&audio.count<3&&![audio containsObject:track])[audio addObject:track];
+    }
+    if(!self.online.warmArtwork){
+        __weak RBTextAudit *weakReader=self;
+        self.online.warmArtwork=^(NSString *section){
+            RBTextAudit *reader=weakReader;
+            if(!reader||reader.online.cancelled||!RBSafeCachedMember(section))return;
+            xmlDocPtr x=RBReadPublicationXML([NSData dataWithContentsOfFile:[reader.cache stringByAppendingPathComponent:section]]);
+            if(!x)return;
+            __block unsigned remaining=4;
+            RBWalk(xmlDocGetRootElement(x),^(xmlNodePtr node){
+                if(!remaining||!RBIs(node,"img")||reader.online.cancelled)return;
+                NSString *image=RBResolve(section,RBProperty(node,"src"));
+                if(RBSafeCachedMember(image)&&[@[@"png",@"jpg",@"jpeg",@"gif",@"svg"] containsObject:image.pathExtension.lowercaseString]){
+                    remaining--;[reader.online materialize:image inFolder:reader.cache error:nil];
+                }
+            });
+            xmlFreeDoc(x);
+        };
+    }
+    [self.online warmChapters:neighbors audio:audio inFolder:self.cache lease:self];
+}
 - (NSDictionary *)footnoteForChapter:(NSString *)chapter fragment:(NSString *)fragment error:(NSError **)error {
     if(!RBSafeCachedMember(chapter)||![@[@"xhtml",@"html"] containsObject:chapter.pathExtension.lowercaseString]||!fragment.length||fragment.length>4096){RBFail(error,@"This is not a local note target");return nil;}
+    if(self.online&&![self.online materialize:chapter inFolder:self.cache error:error])return nil;
     xmlDocPtr document=RBReadPublicationXML([NSData dataWithContentsOfFile:[self.cache stringByAppendingPathComponent:chapter]]);if(!document){RBFail(error,@"The note document is unavailable");return nil;}
     __block xmlNodePtr match=NULL;__block NSUInteger matches=0;
     RBWalk(xmlDocGetRootElement(document),^(xmlNodePtr node){if([RBProperty(node,"id") isEqual:fragment]){match=node;matches++;}});
@@ -737,6 +784,10 @@ static NSString *RBPublicationCacheRoot(void) {
     NSString *path=[self.cache stringByAppendingPathComponent:chapter];
     NSArray *cues=self.cuesByChapter[chapter];
     if(!cues){RBFail(error,@"Unknown publication chapter");return nil;}
+    if(self.online){
+        if(measuring&&![[NSFileManager defaultManager] isReadableFileAtPath:path])return nil;
+        if(!measuring&&![self.online materialize:chapter inFolder:self.cache error:error])return nil;
+    }
     NSMutableSet *wanted=[NSMutableSet set];
     for(NSDictionary *cue in cues)[wanted addObject:cue[@"fragment"]];
     for(NSDictionary *entry in self.navigationEntries)
@@ -762,10 +813,14 @@ static NSString *RBPublicationCacheRoot(void) {
         if(ref.length){
             NSString *local=RBResolve(chapter,ref);
             NSString *resource=local?[self.cache stringByAppendingPathComponent:local]:nil;
+            if(self.online&&!measuring&&RBSafeCachedMember(local)&&
+               ![[NSFileManager defaultManager] isReadableFileAtPath:resource]&&images.count<24){
+                [self.online materialize:local inFolder:self.cache error:nil];
+            }
             if(!local||!RBSafeCachedMember(local)||![[NSFileManager defaultManager] isReadableFileAtPath:resource])unsupported=YES;
         }
         if(RBIs(n,"a")&&RBProperty(n,"href")){
-            NSDictionary *link=RBLinkMetadata(n,chapter,self.cache);
+            NSDictionary *link=RBLinkMetadata(n,chapter,self.cache,self.online);
             if(link&&links.count<5000){NSString *index=[NSString stringWithFormat:@"%lu",(unsigned long)links.count];xmlSetProp(n,(const xmlChar *)"data-rb-link-index",(const xmlChar *)index.UTF8String);[links addObject:[link mutableCopy]];}
             else xmlUnsetProp(n,(const xmlChar *)"href");
         }
@@ -933,7 +988,9 @@ static NSString *RBPublicationCacheRoot(void) {
         if(digest&&[digest isEqual:self.audioReceipts[member]]){[self.verifiedAudio addObject:member];return path;}
         [self.audioReceipts removeObjectForKey:member];[self.verifiedAudio removeObject:member];
     }
-    if(![self.archive extractArchive:self.bookPath intoFolder:self.cache mode:@"selected" options:@{@"entries":@[member],@"maximumMemberBytes":@(RBAudioSlotLimit)} error:error])return nil;
+    NSString *source=self.online?[self.online audioArchive:member error:error]:self.bookPath;
+    RBArchiveService *service=self.online?[RBArchiveService new]:self.archive;
+    if(!source||![service extractArchive:source intoFolder:self.cache mode:@"selected" options:@{@"entries":@[member],@"maximumMemberBytes":@(RBAudioSlotLimit)} error:error])return nil;
     NSString *digest=RBDigest(path,RBAudioSlotLimit);
     if(!digest||![self.publicationIdentity isEqual:RBIdentity(self.bookPath)]){
         [fm removeItemAtPath:path error:nil];RBFail(error,@"Audio resource exceeds slot budget or failed validation");return nil;

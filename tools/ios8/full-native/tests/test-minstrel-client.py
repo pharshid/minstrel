@@ -33,7 +33,7 @@ class ReceiptTests(unittest.TestCase):
         valid = receipt(request, b"")
         verify = lambda status: client.verify_receipt(status, request, "first", SPECS["reader"]["report"])
         self.assertEqual(verify(valid), "minstrel-test-id.plist")
-        for field, wrong in {"id": "stale", "suite": "smil", "version": "0.37",
+        for field, wrong in {"id": "stale", "suite": "smil", "version": "0.38",
                              "session": "other", "state": "running", "report": "../wrong.plist",
                              "sourceReport": SPECS["text"]["report"]}.items():
             with self.subTest(field=field), self.assertRaises(RuntimeError):
@@ -143,7 +143,7 @@ class ClientTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await client.read_json(missing, client.STATUS), {})
 
     async def test_heartbeat_needs_two_advances_in_one_fresh_versioned_session(self):
-        ticks = [ready("old", i) for i in range(3)] + [ready("wrong", i, version="0.37") for i in range(3)]
+        ticks = [ready("old", i) for i in range(3)] + [ready("wrong", i, version="0.38") for i in range(3)]
         ticks += [ready("a", 1), ready("a", 2), ready("b", 20), ready("b", 21),
                   ready("b", 21), ready("b", 20), ready("b", 22)]
         reader = AsyncMock(side_effect=[json.dumps(tick).encode() for tick in ticks])

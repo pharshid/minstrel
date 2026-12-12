@@ -19,8 +19,8 @@ import minstrel_usb
 
 BUNDLE = "local.dev.minstreltext.validation.returner"
 NAME = "MinstrelReturner"
-APP = {"CFBundleIdentifier": BUNDLE, "CFBundleShortVersionString": "0.38",
-       "CFBundleVersion": "39", "CFBundleExecutable": NAME}
+APP = {"CFBundleIdentifier": BUNDLE, "CFBundleShortVersionString": minstrel_usb.VERSION,
+       "CFBundleVersion": minstrel_usb.BUILD, "CFBundleExecutable": NAME}
 LIMIT = 1024 * 1024
 
 
@@ -49,7 +49,7 @@ def verify(ipa, sha256):
                         CFBundleURLTypes=[{"CFBundleURLName": BUNDLE, "CFBundleURLSchemes": ["minstrel371-away"]}])
         require(all(info.get(k) == v for k, v in expected.items())
                 and not info.get("UIFileSharingEnabled") and not info.get("UIBackgroundModes"),
-                "Expected only the 0.38 (39) Minstrel Checks timer.")
+                f"Expected only the {minstrel_usb.VERSION} ({minstrel_usb.BUILD}) Minstrel Checks timer.")
         require(archive.read(root + NAME).startswith(bytes.fromhex("cefaedfe 0c000000 09000000 02000000")),
                 "Expected an ARMv7 companion executable.")
     return data

@@ -19,15 +19,20 @@ At first launch, tap **Next** to see four tips, **Back** to review one or **Skip
 2. Tap **Open Library** on the welcome screen or **Library** in the reader. Pull down to refresh if the new book is missing.
 3. Tap the book to open it. Next time, tap the same book to return to your saved place. If you have many titles, search by title, author, tag, language or series.
 
-To get a book online, open **Library → Sources → Online catalogs → Open catalog**. Paste your library’s OPDS feed address, tap **Open**, browse to a title and confirm **Download**. Choose **Save** to keep a public catalog handy. Use **Search** when the catalog offers it. Return to an earlier page with the back arrow.
+## Read online or save for later
 
-For a personal Storyteller server, choose **Connect Storyteller** from **Online catalogs**, enter the server’s HTTPS address, then follow the approval instructions. You can read a saved book offline.
+- **Storyteller.** Tap **Library → Storyteller**. Minstrel uses your last server address when available. If prompted, enter the HTTPS address and follow the sign-in instructions.
+- **Public catalog.** Open **Library → Sources → Online catalogs → Open catalog**, paste the HTTPS address of an OPDS feed and tap **Open**. Choose **Save** to keep the catalog address. Use **Search** when available.
+- **Read now.** Tap a supported EPUB title to start reading. Minstrel fetches the current chapter and prepares nearby text and narration as you go. While you browse Storyteller on Wi-Fi, Minstrel can prepare details and text for up to two visible read-along books at a time.
+- **Keep a copy.** Tap **Download** beside the title and continue browsing. Inside an online book, use **More → Download for offline reading**. Tap **Downloads** to check progress. Wait for **Saved** before going offline. The iPad may clear temporary reading data. Some servers and EPUB layouts require a complete download.
 
 ## Download books and stream audio
 
 Open **Library → Sources → Downloads & streams**. Choose **Download a file**, paste a direct link and select EPUB, MP3 or M4B. Files can be up to 2 GiB. You can leave the queue and keep reading. Completed books appear in the Library and audio files in Audiobooks.
 
-Tap a download to pause, resume, retry or cancel. Downloads pause when you switch apps. Return to the queue and tap **Resume**. If the file changed or the server cannot confirm which bytes you have, Minstrel starts the file again. Public addresses are stored on your iPad while a download is pending. Signed-in downloads and links with query parameters last only for this app session.
+Two books can download at once. For one large Storyteller read-along, Minstrel can fetch up to three parts at once and retry temporary connection failures. Leave Minstrel open while it verifies the finished file.
+
+Switching apps pauses downloads. They resume when you return to the same session. If you paused a download yourself or reopened the app after it quit, tap the job and choose **Resume**. Choose **Retry** after a failure or **Cancel download** to discard an unfinished copy. If the server cannot confirm the same file, the download starts over. Signed-in downloads and links with query parameters last only for this app session.
 
 Choose **Stream audio** to listen to a public MP3 or M4B link over the network. In a catalog, select an audio file and choose **Stream** or **Download**. Tap **Play** when ready. Seeking requires a server that supports byte ranges. If the connection drops, reconnect and tap **Retry**, then **Play**. Download for offline listening.
 
@@ -138,4 +143,4 @@ Swipe right or left to move focus and double-tap to choose a control. Look for *
 
 - **Different page after a font change.** New page breaks can move a passage to a different page number. Use the saved excerpt or a phrase from the passage to find it again.
 - **Saved passage unavailable.** The current text may differ from the saved copy. Your highlight and note stay in **Notes & highlights**. Export them before replacing a book or moving files.
-- **Storyteller position.** For a linked read-aloud edition, pause playback and use **More → Storyteller sync → Check server position**. Review the sentence. **Use for reading** changes only the reading place. **Use for listening** changes only the listening place. Saving either place to the server replaces the single shared position. Check which one you want before confirming.
+- **Storyteller position.** To share your place across devices, download the read-along from Storyteller and open the verified offline copy. Reading online only caches content. To sync your place manually, pause playback and use **More → Storyteller sync → Check server position**. Review the sentence. **Use for reading** changes only the reading place. **Use for listening** changes only the listening place. Saving either place to the server replaces the single shared position. Check which one you want before confirming.

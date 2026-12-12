@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check both Minstrel 0.38 iPad archives before deployment."""
+"""Check both Minstrel 0.39 iPad archives before deployment."""
 import argparse
 import hashlib
 import json
@@ -26,7 +26,7 @@ def check(path, validation):
             return ipa.read(prefix + name)
         info = plistlib.loads(member("Info.plist"))
         properties = dict(CFBundleIdentifier=bundle, CFBundleExecutable="NativeText",
-                          CFBundleVersion="39", CFBundleShortVersionString="0.38",
+                          CFBundleVersion="40", CFBundleShortVersionString="0.39",
                           MinimumOSVersion="6.1", UIDeviceFamily=[2], UIFileSharingEnabled=True)
         for key, expected in properties.items():
             require(info.get(key) == expected, "Unexpected " + key)

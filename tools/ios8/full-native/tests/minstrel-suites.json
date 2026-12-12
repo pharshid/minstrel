@@ -440,6 +440,14 @@
     "notes": "Record the local Wi-Fi IPv4 addresses from the device interfaces. This diagnostic makes no server request."
   },
   {
+    "name": "online-fixture",
+    "args": ["--verify-online-fixture"],
+    "report": "native-online-fixture.plist",
+    "timeout": 150,
+    "group": "external",
+    "notes": "Explicit dev hotspot test only. Requires the temporary paired TLS fixture server on dev. No Storyteller account or personal book."
+  },
+  {
     "name": "storyteller-health",
     "args": [
       "--verify-storyteller-health=<origin>"

@@ -3,6 +3,9 @@
 #import "RBRemoteAudioSource.h"
 #import "RBPackageInspection.h"
 #import "RBOPDSController.h"
+#import "RBRangeClient.h"
+#import "RBRemotePublication.h"
+#import "RBTransferManager.h"
 #import "RBStorytellerLogin.h"
 
 static NSDictionary *Parse(NSString *source) {
@@ -66,6 +69,10 @@ NSDictionary *RBOPDSNativeValidation(void) {
         !RBOPDSExpandSearch(@"/{searchTerms}",base,@"test")&&!RBOPDSExpandSearch(@"?q={q}&other={q}",base,@"test"));
     checks[@"opdsExplainsUnsupportedAcquisitions"]=@([atom[@"restricted"] boolValue]&&[json[@"restricted"] boolValue]);
     [checks addEntriesFromDictionary:RBTransferRecordValidation()];
+    [checks addEntriesFromDictionary:RBTransferQueueValidation()];
+    [checks addEntriesFromDictionary:RBOPDSCatalogUIValidation()];
+    [checks addEntriesFromDictionary:RBRangeClientValidation()];
+    [checks addEntriesFromDictionary:RBRemotePublicationValidation()];
     [checks addEntriesFromDictionary:RBRemoteAudioValidation()];
     [checks addEntriesFromDictionary:RBStorytellerLoginNativeValidation()];
     [checks addEntriesFromDictionary:RBOPDSTransferNativeValidation()];

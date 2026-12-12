@@ -144,7 +144,8 @@ class TransportTests(unittest.IsolatedAsyncioTestCase):
         path = self.temp / "candidate.ipa"
         async with usb.connect() as link:
             for overrides in [{"CFBundleIdentifier": "local.dev.minstreltext"}, {"MinimumOSVersion": "8.0"},
-                              {"CFBundleVersion": "37"}, {"UIDeviceFamily": [1]}, {"executable": b"other"}]:
+                              {"CFBundleVersion": "39"}, {"CFBundleShortVersionString": "0.38"},
+                              {"UIDeviceFamily": [1]}, {"executable": b"other"}]:
                 data = package(**overrides)
                 path.write_bytes(data)
                 with self.assertRaises(ValueError):
@@ -158,12 +159,18 @@ class TransportTests(unittest.IsolatedAsyncioTestCase):
                 usb._verify_ipa(data, digest, "11.0")
             self.assertFalse(self.device.installations)
             self.assertEqual((await link.install(path, digest))["command"], "Install")
-            self.device.apps = {usb.BUNDLE: {"CFBundleShortVersionString": "0.37", "CFBundleVersion": "37"}}
-            self.assertEqual((await link.install(path, digest, self.temp))["command"], "Upgrade")
-            self.assertEqual(self.device.installations, [("Install", data), ("Upgrade", data)])
-            self.device.apps[usb.BUNDLE]["CFBundleVersion"] = "500"
-            with self.assertRaises(ValueError):
-                await link.install(path, digest)
+            upgrades = [("0.37", "37"), ("0.37.1", "38"), ("0.38", "39"), ("0.39", "40")]
+            for version, build in upgrades:
+                self.device.apps = {usb.BUNDLE: {"CFBundleShortVersionString": version, "CFBundleVersion": build}}
+                result = await link.install(path, digest, self.temp)
+                self.assertEqual(result["command"], "Upgrade")
+                self.assertTrue(result["backup"])
+                self.assertEqual((result["after"]["version"], result["after"]["build"]), ("0.39", "40"))
+            for version, build in [("0.38", "40"), ("0.39", "39"), ("0.39", "500")]:
+                self.device.apps = {usb.BUNDLE: {"CFBundleShortVersionString": version, "CFBundleVersion": build}}
+                with self.assertRaises(ValueError):
+                    await link.install(path, digest)
+            self.assertEqual(self.device.installations, [("Install", data)] + [("Upgrade", data)] * len(upgrades))
 
     async def test_document_scope_request_publication_and_chunks(self):
         token = "minstrel-109a633d-fd71-4fdb-b820-a9485a05c5c6.tmp"

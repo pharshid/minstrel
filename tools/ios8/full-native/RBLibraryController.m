@@ -170,7 +170,9 @@ static CGFloat RBLibraryHeightForBook(NSDictionary *book,CGFloat rowWidth) {
     self.refreshItem.accessibilityLabel=@"Refresh library";
     self.sourcesItem=[[UIBarButtonItem alloc] initWithTitle:@"Sources" style:UIBarButtonItemStylePlain target:self action:@selector(openSources:)];
     self.sourcesItem.accessibilityHint=@"Audiobooks, comics and online catalogs";
-    self.navigationItem.rightBarButtonItems=@[self.sourcesItem,self.refreshItem];
+    UIBarButtonItem *online=[[UIBarButtonItem alloc] initWithTitle:@"Storyteller" style:UIBarButtonItemStylePlain target:self action:@selector(openStoryteller)];
+    online.accessibilityLabel=@"Storyteller library";online.accessibilityHint=@"Read online or download for offline use";
+    self.navigationItem.rightBarButtonItems=self.storytellerRequested?@[self.sourcesItem,online,self.refreshItem]:@[self.sourcesItem,self.refreshItem];
     self.tableView.rowHeight=RBLibraryRowHeight();
     self.headerView=[[UIView alloc] initWithFrame:CGRectMake(0,0,self.tableView.bounds.size.width,104)];
     self.headerView.backgroundColor=self.tableView.backgroundColor;
@@ -200,6 +202,7 @@ static CGFloat RBLibraryHeightForBook(NSDictionary *book,CGFloat rowWidth) {
     [self updateSortControl];[self refreshCatalog];
 }
 - (void)dealloc {[[NSNotificationCenter defaultCenter] removeObserver:self];}
+- (void)openStoryteller {if(self.storytellerRequested)self.storytellerRequested();}
 - (void)typeSizeChanged:(NSNotification *)note {
     self.tableView.rowHeight=RBLibraryRowHeight();self.status.font=[UIFont preferredFontForTextStyle:UIFontTextStyleFootnote];
     [self.tableView reloadData];[self.view setNeedsLayout];

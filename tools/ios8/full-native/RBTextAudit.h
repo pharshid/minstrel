@@ -1,6 +1,9 @@
 #import <Foundation/Foundation.h>
 
+@class RBRemotePublication;
 @interface RBTextAudit : NSObject
+@property(nonatomic,strong) RBRemotePublication *online;
+- (void)warmAroundChapter:(NSInteger)chapter;
 @property(nonatomic,readonly) NSString *cache;
 @property(nonatomic,readonly) NSString *bookPath;
 @property(nonatomic,readonly) NSString *packagePath;

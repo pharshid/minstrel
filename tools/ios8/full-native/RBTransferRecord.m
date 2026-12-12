@@ -1,5 +1,6 @@
 #import "RBTransferRecord.h"
 #import "RBTransferCore.h"
+#import "RBParallelDownload.h"
 #import <CommonCrypto/CommonDigest.h>
 #include <sys/stat.h>
 #include <fcntl.h>
@@ -136,7 +137,7 @@ static BOOL HashFile(NSString *path,uint64_t size,BOOL allowExcess,CC_SHA256_CTX
         RBTransferStrongTag(self.etag.UTF8String)&&HashFile(self.partial,self.bytes,YES,&_hash,cancel)&&
         [Digest(_hash) isEqual:self.digest];
     if(cancel&&cancel())return NO;
-    if(!usable){self.bytes=0;self.total=0;self.etag=nil;self.digest=nil;CC_SHA256_Init(&_hash);}
+    if(!usable){self.bytes=0;self.total=0;self.etag=nil;self.digest=nil;self.boundMetadata=nil;CC_SHA256_Init(&_hash);}
     return [self save:nil];
 }
 - (void)applyRange:(NSMutableURLRequest *)request {
@@ -149,13 +150,10 @@ static BOOL HashFile(NSString *path,uint64_t size,BOOL allowExcess,CC_SHA256_CTX
         RBTransferMatchesRange(RBTransferHeader(response,@"Content-Range").UTF8String,self.bytes,self.total,
         response.expectedContentLength,self.etag.UTF8String,RBTransferHeader(response,@"ETag").UTF8String);
 }
-- (int)openForResponse:(NSHTTPURLResponse *)response {
-    BOOL append=[self acceptsPartial:response];
-    if(!append&&response.statusCode!=200)return -1;
+- (int)openPrefix:(BOOL)append total:(uint64_t)total tag:(NSString *)tag {
     if(!append){
-        self.bytes=0;self.total=response.expectedContentLength>0?(uint64_t)response.expectedContentLength:0;
-        NSString *tag=RBTransferHeader(response,@"ETag");
-        self.etag=[response.URL.absoluteString isEqual:self.source.absoluteString]&&RBTransferStrongTag(tag.UTF8String)?tag:nil;
+        self.bytes=0;self.total=total;self.boundMetadata=nil;
+        self.etag=tag;
         self.digest=nil;CC_SHA256_Init(&_hash);
         if(![self save:nil])return -1;
         if(unlink(self.partial.fileSystemRepresentation)&&errno!=ENOENT)return -1;
@@ -167,6 +165,26 @@ static BOOL HashFile(NSString *path,uint64_t size,BOOL allowExcess,CC_SHA256_CTX
        ftruncate(fd,(off_t)self.bytes)||lseek(fd,(off_t)self.bytes,SEEK_SET)!=(off_t)self.bytes){
         close(fd);return -1;
     }return fd;
+}
+- (int)openForResponse:(NSHTTPURLResponse *)response {
+    BOOL append=[self acceptsPartial:response];
+    if(!append&&response.statusCode!=200)return -1;
+    NSString *tag=RBTransferHeader(response,@"ETag");
+    if(![response.URL.absoluteString isEqual:self.source.absoluteString]||!RBTransferStrongTag(tag.UTF8String))tag=nil;
+    return [self openPrefix:append total:response.expectedContentLength>0?(uint64_t)response.expectedContentLength:0 tag:tag];
+}
+- (int)openForSegments:(NSDictionary *)metadata total:(uint64_t)total {
+    NSString *tag=metadata[@"etag"];
+    if(self.persistent||self.kind!=RBOPDSEPUB||!RBTransferStrongTag(tag.UTF8String)||
+       total>RBOPDSDownloadLimit||self.bytes>=total)return -1;
+    if(self.bytes&&(self.total!=total||![self.etag isEqual:tag]||
+        ![self.boundMetadata isEqual:metadata]))return -1;
+    int fd=[self openPrefix:self.bytes!=0 total:total tag:tag];
+    if(fd>=0)self.boundMetadata=metadata;
+    return fd;
+}
+- (BOOL)matchesStreamDigest:(NSString *)sha256 {
+    return self.bytes==self.total&&self.bytes&&[Digest(_hash) isEqual:sha256];
 }
 - (void)append:(const void *)bytes length:(NSUInteger)length {
     CC_SHA256_Update(&_hash,bytes,(CC_LONG)length);self.bytes+=length;
@@ -183,7 +201,7 @@ static BOOL HashFile(NSString *path,uint64_t size,BOOL allowExcess,CC_SHA256_CTX
 - (void)discard {
     unlink(self.partial.fileSystemRepresentation);
     if(self.persistent)unlink(self.manifest.fileSystemRepresentation);
-    self.bytes=0;self.total=0;self.etag=nil;self.digest=nil;
+    self.bytes=0;self.total=0;self.etag=nil;self.digest=nil;self.boundMetadata=nil;
 }
 @end
 
@@ -213,7 +231,29 @@ NSDictionary *RBTransferRecordValidation(void) {
     complete=complete&&[restored verifyWithCancellation:nil]&&![restored verifyWithCancellation:^BOOL{return YES;}];
     BOOL changed=ok&&[@"badbytes" writeToFile:record.partial atomically:YES encoding:NSUTF8StringEncoding error:nil]&&
         ![restored verifyWithCancellation:nil]&&[record prepareWithCancellation:nil]&&!record.bytes;
-    [record discard];[[NSFileManager defaultManager] removeItemAtPath:folder error:nil];
-    return @{@"transferRestoreExactRange":@(range),@"transferFullDigestAndCancellation":@(complete),
-        @"transferCorruptPrefixRestarts":@(changed),@"transferSignedURLNotStored":@(!RBTransferPublicURL([NSURL URLWithString:@"https://catalog.example/f?key=private"]))};
+    [record discard];
+    RBTransferRecord *bound=[[RBTransferRecord alloc] initWithURL:[NSURL URLWithString:@"https://story.example/file"]
+        kind:RBOPDSEPUB title:@"Range fixture" sessionOnly:YES];
+    [bound useBase:[folder stringByAppendingPathComponent:[NSUUID UUID].UUIDString]];
+    NSDictionary *meta=@{@"etag":tag,@"sha256":@"9c56cc51b374c3ba189210d5b6d4bf57790d351c96c47c02190ecf1e430635ab"};
+    fd=[bound prepareWithCancellation:nil]?[bound openForSegments:meta total:8]:-1;
+    BOOL saved=fd>=0&&write(fd,"abcd",4)==4;
+    if(saved){[bound append:"abcd" length:4];saved=[bound checkpoint:fd];}
+    if(fd>=0)close(fd);
+    saved=saved&&[bound prepareWithCancellation:nil]&&bound.bytes==4&&[bound.boundMetadata isEqual:meta]&&
+        ![[NSFileManager defaultManager] fileExistsAtPath:bound.manifest];
+    int mismatch=[bound openForSegments:@{@"etag":tag,@"sha256":@"changed"} total:8];
+    if(mismatch>=0)close(mismatch);
+    fd=saved?[bound openForSegments:meta total:8]:-1;
+    BOOL joined=fd>=0&&write(fd,"efgh",4)==4;
+    if(joined)[bound append:"efgh" length:4];
+    if(fd>=0)close(fd);
+    joined=joined&&[bound matchesStreamDigest:meta[@"sha256"]]&&![bound matchesStreamDigest:@"changed"]&&
+        [bound verifyWithCancellation:nil];
+    [bound discard];[[NSFileManager defaultManager] removeItemAtPath:folder error:nil];
+    NSMutableDictionary *results=[RBParallelDownloadValidation() mutableCopy];
+    results[@"parallelSessionBoundPrefixResume"]=@(saved&&mismatch<0&&joined&&!bound.boundMetadata);
+    [results addEntriesFromDictionary:@{@"transferRestoreExactRange":@(range),@"transferFullDigestAndCancellation":@(complete),
+        @"transferCorruptPrefixRestarts":@(changed),@"transferSignedURLNotStored":@(!RBTransferPublicURL([NSURL URLWithString:@"https://catalog.example/f?key=private"]))}];
+    return results;
 }

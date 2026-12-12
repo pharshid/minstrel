@@ -1,6 +1,6 @@
-# Minstrel Text 0.38 source package
+# Minstrel Text 0.39 source package
 
-[Build 39](MILESTONE-0.38.md) targets the iPad mini on iOS 6.1.3. The installable reader and isolated tests have different bundle identifiers. Keep the validation bundle separate from the personal library.
+Build 40 targets the iPad mini on iOS 6.1.3. The installable reader and isolated tests have different bundle identifiers. Keep the validation bundle separate from the personal library.
 
 ## Earlier iOS 8 baseline
 
@@ -25,7 +25,7 @@ Include the following paths, using an explicit file allowlist:
 | `graphics/icon/ios/` | The six original Minstrel PNGs listed below, without image conversion. |
 | Repository root | `LICENSE`. The builder packages it as `Minstrel-LICENSE.txt`. |
 
-Exclude `__pycache__`, bytecode, object files, executables, IPA packages, build directories, raw device reports, device backups, account/session data and private publication/audio files. Do not include `tests/evidence/` recursively. The release archive may additionally include an explicit selection of sanitized acceptance summaries for the exported version from that directory; record those exact files in the export manifest. Earlier release summaries remain historical evidence and must not be relabelled as 0.38 results. Historical evidence links in the documentation may refer to files omitted from the source archive.
+Exclude `__pycache__`, bytecode, object files, executables, IPA packages, build directories, raw device reports, device backups, account/session data and private publication/audio files. Do not include `tests/evidence/` recursively. The release archive may additionally include an explicit selection of sanitized acceptance summaries for the exported version from that directory; record those exact files in the export manifest. Keep each historical summary with the release it tested. Collect fresh evidence for 0.39. Historical evidence links in the documentation may refer to files omitted from the source archive.
 
 Do not bundle proprietary Apple SDKs or downloaded toolchains. The old Cordova UI, the other native bridge files, `Objective-Zip/`, the vendored `ZLib/` tree and `tools/ios8/build.py` are not dependencies of this native reader. The native builder compiles MiniZip's `ioapi.c` and `unzip.c`, uses its headers, and links the SDK's zlib. Optional MiniZip AES and bzip2 modes are not enabled.
 

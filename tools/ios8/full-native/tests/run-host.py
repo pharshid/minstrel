@@ -58,6 +58,8 @@ def verify():
         ("test-id3", ["RBID3.c"], [], []),
         ("test-custom-css", ["RBCustomCSS.c"], [], []),
         ("transfer-core", [], [], []),
+        ("test-parallel-ranges", [], [], []),
+        ("test-remote-zip", ["RBRemoteZIP.c"], [], []),
         ("test-audiobook-time", [], ["-lm"], []),
         ("catalog-fields", ["RBCatalogFields.c"], xml,
          [native / "tests/catalog-fields.opf"]),

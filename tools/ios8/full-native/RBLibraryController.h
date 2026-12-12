@@ -9,5 +9,6 @@ typedef void (^RBLibraryLoader)(RBLibraryLoadCompletion completion);
 @property(nonatomic,copy) NSString *sortMode;
 @property(nonatomic,copy) void(^sortModeChanged)(NSString *mode);
 @property(nonatomic,copy) void(^sourcesRequested)(UIBarButtonItem *sender);
+@property(nonatomic,copy) void(^storytellerRequested)(void);
 - (void)refreshCatalog;
 @end

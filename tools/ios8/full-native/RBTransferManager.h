@@ -2,9 +2,15 @@
 #import "RBOPDSCatalog.h"
 @class RBStorytellerSession;
 
+// Job state changes and status lookups run on the main thread.
+extern NSString *const RBTransferQueueChangedNotification;
+NSDictionary *RBTransferQueueValidation(void);
 @interface RBTransferManager : NSObject
 + (instancetype)sharedManager;
 - (void)restore;
+- (NSString *)statusForURL:(NSURL *)url session:(RBStorytellerSession *)session;
+// In-memory snapshot of the most recent completed import for this exact session.
+- (NSString *)savedPathForURL:(NSURL *)url session:(RBStorytellerSession *)session;
 - (void)forgetSession:(RBStorytellerSession *)session;
 @end
 

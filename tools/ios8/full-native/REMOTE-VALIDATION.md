@@ -1,6 +1,6 @@
 # Running Minstrel Checks over USB
 
-**Minstrel Checks 0.38, build 39** supports USB launch, serial test runs and report collection on a paired iPad running iOS 6.1.3. If developer launch is unavailable, open Checks by hand and use foreground mode.
+**Minstrel Checks 0.39, build 40** supports USB launch, serial test runs and report collection on a paired iPad running iOS 6.1.3. If developer launch is unavailable, open Checks by hand and use foreground mode.
 
 The test app has its own identifier, `local.dev.minstreltext.validation`. The ordinary Minstrel Text reader has no test mailbox. Use the same revision of the host scripts, [suite list](tests/minstrel-suites.json) and installed test build.
 
@@ -34,7 +34,7 @@ CHECKS_SHA=$(sha256sum "$IPA" | cut -d ' ' -f1)
 "${checks[@]}" device status
 ```
 
-For a supplied IPA, use its trusted build digest. The installer checks the package identity, version, architecture and bundled R1 fixtures. It accepts a new installation or an upgrade from Checks 0.37 (37), 0.37.1 (38) or 0.38 (39). Before upgrading, it copies the validation app's Documents folder to the host. This backup excludes app preferences, private databases and caches.
+For a supplied IPA, use its trusted build digest. The installer checks the package identity, version, architecture and bundled R1 fixtures. It accepts a new installation, an upgrade from Checks 0.37 (37), 0.37.1 (38) or 0.38 (39), or a reinstall of 0.39 (40). It rejects mismatched version and build pairs. Before upgrading, it copies the validation app's Documents folder to the host. This backup excludes app preferences, private databases and caches.
 
 ## Launch and run one check
 

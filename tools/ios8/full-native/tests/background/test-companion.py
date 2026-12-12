@@ -111,8 +111,8 @@ class TimerTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(ValueError):
             await companion.run(self.args)
         for edits in (dict(CFBundleIdentifier="local.dev.minstreltext.validation"),
-                      dict(CFBundleVersion="37"), dict(CFBundleURLTypes=[]),
-                      dict(CFBundleShortVersionString="0.37"), dict(UIFileSharingEnabled=True)):
+                      dict(CFBundleVersion="39"), dict(CFBundleURLTypes=[]),
+                      dict(CFBundleShortVersionString="0.38"), dict(UIFileSharingEnabled=True)):
             self.package(**edits)
             with self.subTest(edits=edits), self.assertRaises(ValueError):
                 await companion.run(self.args)

@@ -11,6 +11,8 @@ NSDictionary *RBSTResumedMetadata(NSDictionary *details,NSHTTPURLResponse *respo
 // Exact single-byte range response from the pinned server. The server
 // calculates X-Storyteller-Hash over the complete file even for ranges.
 NSDictionary *RBSTRangeMetadata(NSDictionary *details,NSHTTPURLResponse *response);
+// Exact byte interval [offset, limit), including per-response edition headers.
+NSDictionary *RBSTSegmentMetadata(NSDictionary *details,NSHTTPURLResponse *response,uint64_t offset,uint64_t limit);
 NSDictionary *RBSTParseBoundedBookDetail(NSData *data);
 enum { RBSTBookDetailLimit=2*1024*1024 };
 // Store a private candidate after full file verification and publication.

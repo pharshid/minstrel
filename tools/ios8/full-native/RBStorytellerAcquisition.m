@@ -100,7 +100,7 @@ static NSDate *ModificationDate(NSString *value){
     NSDate *date=[formatter dateFromString:value];
     return date&&Exact([formatter stringFromDate:date],value)?date:nil;
 }
-static NSDictionary *ResponseMetadata(NSDictionary *details,NSHTTPURLResponse *response,BOOL range,uint64_t offset){
+static NSDictionary *ResponseMetadata(NSDictionary *details,NSHTTPURLResponse *response,BOOL range,uint64_t offset,uint64_t limit){
     NSURL *origin=RBStorytellerOrigin(details[@"origin"]);
     NSString *book=RBSTReadaloudBookUUID(origin,response.URL);
     if(response.statusCode!=(range?206:200)||!book||!Exact(book,details[@"bookUUID"]))return nil;
@@ -108,14 +108,11 @@ static NSDictionary *ResponseMetadata(NSDictionary *details,NSHTTPURLResponse *r
     NSString *encoding=Header(response,@"Content-Encoding",32),*contentRange=Header(response,@"Content-Range",128);
     NSNumber *expected=Integer(details[@"size"],1,2147483648.0);
     if(!expected||!Digits(size,10)||(encoding&&[encoding caseInsensitiveCompare:@"identity"]!=NSOrderedSame))return nil;
-    if(range&&offset){
+    if(range){
         uint64_t total=expected.unsignedLongLongValue;
-        if(offset>=total||[size longLongValue]!=(long long)(total-offset))return nil;
-        NSString *tail=[NSString stringWithFormat:@"bytes %llu-%llu/%llu",offset,total-1,total];
-        if(!Exact(contentRange,tail))return nil;
-    }else if(range){
-        NSString *exactRange=[NSString stringWithFormat:@"bytes 0-0/%lld",expected.longLongValue];
-        if(![size isEqual:@"1"]||!Exact(contentRange,exactRange))return nil;
+        if(offset>=limit||limit>total||[size longLongValue]!=(long long)(limit-offset))return nil;
+        NSString *exactRange=[NSString stringWithFormat:@"bytes %llu-%llu/%llu",offset,limit-1,total];
+        if(!Exact(contentRange,exactRange))return nil;
     }else if(![expected isEqual:@([size longLongValue])]||contentRange)return nil;
     NSDate *date=ModificationDate(modified);
     NSArray *stat=Fingerprint(details[@"fingerprint"]);
@@ -126,10 +123,13 @@ static NSDictionary *ResponseMetadata(NSDictionary *details,NSHTTPURLResponse *r
     m[@"etag"]=etag;m[@"sha256"]=sha;
     return CanonicalMetadata(m);
 }
-NSDictionary *RBSTAcquisitionMetadata(NSDictionary *details,NSHTTPURLResponse *response){return ResponseMetadata(details,response,NO,0);}
-NSDictionary *RBSTRangeMetadata(NSDictionary *details,NSHTTPURLResponse *response){return ResponseMetadata(details,response,YES,0);}
+NSDictionary *RBSTAcquisitionMetadata(NSDictionary *details,NSHTTPURLResponse *response){return ResponseMetadata(details,response,NO,0,0);}
+NSDictionary *RBSTRangeMetadata(NSDictionary *details,NSHTTPURLResponse *response){return ResponseMetadata(details,response,YES,0,1);}
 NSDictionary *RBSTResumedMetadata(NSDictionary *details,NSHTTPURLResponse *response,uint64_t offset){
-    return offset?ResponseMetadata(details,response,YES,offset):nil;
+    return offset?ResponseMetadata(details,response,YES,offset,[Integer(details[@"size"],1,2147483648.0) unsignedLongLongValue]):nil;
+}
+NSDictionary *RBSTSegmentMetadata(NSDictionary *details,NSHTTPURLResponse *response,uint64_t offset,uint64_t limit){
+    return ResponseMetadata(details,response,YES,offset,limit);
 }
 NSDictionary *RBSTParseBoundedBookDetail(NSData *data){
     if(!data.length||data.length>RBSTBookDetailLimit||!RBOPDSJSONWithinDepth(data.bytes,data.length))return nil;
@@ -208,6 +208,10 @@ NSDictionary *RBStorytellerAcquisitionNativeValidation(void){
     NSMutableDictionary *tail=[iso mutableCopy];tail[@"Content-Length"]=@"2";tail[@"Content-Range"]=@"bytes 1-2/3";
     checks[@"acquisitionExactTailRequiresFullHashAndOffset"]=@([RBSTResumedMetadata(details,response(tail,206),1) isEqual:metadata]&&
         !RBSTResumedMetadata(details,response(tail,206),2)&&!RBSTResumedMetadata(details,response(tail,200),1));
+    NSMutableDictionary *part=[iso mutableCopy];part[@"Content-Range"]=@"bytes 1-1/3";
+    checks[@"acquisitionExactMiddleSegment"]=@([RBSTSegmentMetadata(details,response(part,206),1,2) isEqual:metadata]&&
+        !RBSTSegmentMetadata(details,response(part,206),1,3)&&!RBSTSegmentMetadata(details,response(part,206),1,1)&&
+        !RBSTSegmentMetadata(details,response(part,206),0,1)&&!RBSTSegmentMetadata(details,response(part,200),1,2));
     [tail removeObjectForKey:@"X-Storyteller-Hash"];
     checks[@"acquisitionRejectsTailWithoutFullHash"]=@(!RBSTResumedMetadata(details,response(tail,206),1));
     BOOL rejectsDates=YES;

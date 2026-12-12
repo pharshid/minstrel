@@ -17,8 +17,8 @@ import uuid
 from zipfile import ZipFile
 
 BUNDLE = "local.dev.minstreltext.validation"
-VERSION = "0.38"
-BUILD = "39"
+VERSION = "0.39"
+BUILD = "40"
 CHUNK = 8192
 DOCS = "/Documents"
 REQUEST = "minstrel-request.json"
@@ -106,7 +106,7 @@ def _verify_ipa(data, digest, os_version):
                     "UIFileSharingEnabled": True}
         _check(all(info.get(k) == v for k, v in required.items())
                and _version(info.get("MinimumOSVersion")) <= _version(os_version) < (11, 0, 0),
-               "Expected a compatible Minstrel Checks 0.38 build 39 IPA")
+               f"Expected a compatible Minstrel Checks {VERSION} build {BUILD} IPA")
         # The classic build is a thin 32-bit ARMv7 Mach-O executable. iOS 11
         # and later cannot run it. Installation services enforce code signing.
         with archive.open(root + "NativeText") as executable:
@@ -227,7 +227,7 @@ class USB:
         _verify_ipa(data, expected_sha256, self.os)
         before = await self.info()
         previous = (before["version"], before["build"])
-        _check(previous in ((None, None), ("0.37", "37"), ("0.37.1", "38"), (VERSION, BUILD)),
+        _check(previous in ((None, None), ("0.37", "37"), ("0.37.1", "38"), ("0.38", "39"), (VERSION, BUILD)),
                "Refusing to replace an unexpected validation build")
         command = "Upgrade" if before["version"] else "Install"
         saved = await self.backup(backup_dir) if backup_dir and before["version"] else None
