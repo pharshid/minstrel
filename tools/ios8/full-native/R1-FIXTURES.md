@@ -33,7 +33,7 @@ Each filename has the form `Minstrel-R1-<case>.epub`. Transfer admission checks 
 ## Run on a test iPad
 
 1. Build the [isolated validation bundle](SOURCE-PACKAGE.md) with `--validation-bundle`. Install on an authorized device under `local.dev.minstreltext.validation`. Keep the ordinary reader and its library intact.
-2. Launch the validation bundle with `--verify-native-reliability`. For iOS 6.1.3, add `--ios6` when building and tap Minstrel Checks on the Home Screen. Its default mode runs this suite. It includes the generated fixtures. No Documents transfer is needed for this launch.
+2. Launch the validation bundle with `--verify-native-reliability`. For iOS 6.1.3, build with `--ios6`. From 0.37.1 onward, use [the USB tool](REMOTE-VALIDATION.md) with `test reliability` for one run or repeat it with a new request ID. The generated fixtures are bundled. On an iPad without developer launch services, tap Minstrel Checks once and use `--foreground-only`.
 3. Wait for the result. With a paired USB connection and the Python environment containing pymobiledevice3, export the fresh report from Documents.
 
 ```sh
@@ -47,7 +47,7 @@ Require a new run ID, a completion timestamp after launch, `ok=true` and passing
 
 ### Manual reading and acquisition
 
-Copy the eight EPUBs into the top level of the validation app's Documents folder. Launch with the explicit argument `--interactive-reading` to open the interactive reader. The default iOS 8 build starts the automated reader suite without arguments. On iOS 6.1.3, save the single line `interactive-reading` in the validation app’s Documents/validation-mode.txt and start a fresh process. To restore the bundled checks, replace that line with `verify-native-reliability` and relaunch. Only the classic validation app reads this file.
+Copy the eight EPUBs into the top level of the validation app's Documents folder. Launch with the explicit argument `--interactive-reading` to open the interactive reader. With no arguments or mode file, Minstrel Checks now waits for USB requests. On iOS 6.1.3, save the single line `interactive-reading` in the validation app’s Documents/validation-mode.txt and start a fresh process. To restore the bundled checks, replace that line with `verify-native-reliability` and relaunch. Only the classic validation app reads this file.
 
 - Open **R1 single**, check the Library, then use **Contents → Halfway**. Verify that progress increases but stays below 100%. Change text size, rotate and relaunch. Check that the selected passage remains visible.
 - In **R1 unequal**, navigate to **Last** through Contents. Allow the reader to measure the text while idle. Reopen Library. The start of Last should be near 4%, subject to layout and headings. During measurement only a section indicator is expected. Visit **Supplement** and confirm the last linear reading place still determines the percentage.

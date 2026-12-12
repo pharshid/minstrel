@@ -3,6 +3,24 @@
 #import "RBReaderStyle.h"
 #import <math.h>
 
+#ifdef RB_IOS6
+// Pre-TextKit UITextView accepts one alignment per caption. Ask Core Text
+// about its first letter, skipping any leading numbers or punctuation. Keep
+// the underlying text untouched so UIKit can lay out mixed-direction runs.
+static NSTextAlignment RBCaptionAlignment(NSString *text) {
+    NSRange first=[text rangeOfCharacterFromSet:[NSCharacterSet letterCharacterSet]];
+    if(first.location==NSNotFound)return NSTextAlignmentLeft;
+    NSString *letter=[text substringWithRange:[text rangeOfComposedCharacterSequenceAtIndex:first.location]];
+    NSAttributedString *sample=[[NSAttributedString alloc] initWithString:letter];
+    CTLineRef line=CTLineCreateWithAttributedString((__bridge CFAttributedStringRef)sample);
+    if(!line)return NSTextAlignmentLeft;
+    CFArrayRef runs=CTLineGetGlyphRuns(line);
+    BOOL rtl=CFArrayGetCount(runs)>0&&(CTRunGetStatus(CFArrayGetValueAtIndex(runs,0))&kCTRunStatusRightToLeft);
+    CFRelease(line);
+    return rtl?NSTextAlignmentRight:NSTextAlignmentLeft;
+}
+#endif
+
 @interface RBCaptionsView ()
 @property(nonatomic,readwrite,strong) UITextView *textView;
 @property(nonatomic,readwrite,copy) NSString *captionText;
@@ -23,7 +41,10 @@
         _readingOptions=RBValidatedReadingOptions(@{});
         _chapterLabel=[UILabel new];
         _chapterLabel.numberOfLines=2;
+#ifndef RB_IOS6
+        // UILabel on 6.1 raises an exception for NSTextAlignmentNatural.
         _chapterLabel.textAlignment=NSTextAlignmentNatural;
+#endif
         _chapterLabel.lineBreakMode=NSLineBreakByTruncatingTail;
         _chapterLabel.accessibilityTraits=UIAccessibilityTraitHeader;
         [self addSubview:_chapterLabel];
@@ -77,19 +98,28 @@
     self.textView.indicatorStyle=[self.readingOptions[@"theme"] isEqual:@"night"]?UIScrollViewIndicatorStyleWhite:UIScrollViewIndicatorStyleBlack;
     self.chapterLabel.font=[UIFont preferredFontForTextStyle:UIFontTextStyleSubheadline];
     self.chapterLabel.textColor=RBReaderSecondary(self.readingOptions);
-    self.textView.textColor=self.displayingMessage?RBReaderSecondary(self.readingOptions):RBReadingForeground(self.readingOptions);
     NSString *displayText=self.displayingMessage?self.message:self.captionText;
     UIFont *font=self.displayingMessage?[UIFont preferredFontForTextStyle:UIFontTextStyleBody]:[self captionFont];
+    NSRange selected=self.textView.selectedRange;
+    CGPoint offset=self.textView.contentOffset;
+    self.textView.textColor=self.displayingMessage?RBReaderSecondary(self.readingOptions):RBReadingForeground(self.readingOptions);
+#ifdef RB_IOS6
+    // The pre-TextKit attributed string bridge rewrites paragraph breaks.
+    // Use the native plain-text path for a uniformly styled caption. Reflow
+    // in place during appearance changes so selection offsets stay valid.
+    self.textView.font=font;
+    if(![self.textView.text isEqualToString:displayText]){
+        self.textView.textAlignment=RBCaptionAlignment(displayText?:@"");
+        self.textView.text=displayText?:@"";
+    }
+#else
     NSMutableParagraphStyle *paragraph=[NSMutableParagraphStyle new];
     paragraph.alignment=NSTextAlignmentNatural;
     paragraph.baseWritingDirection=NSWritingDirectionNatural;
     paragraph.lineHeightMultiple=MAX(1.15,[self.readingOptions[@"lineHeightMultiple"] doubleValue]);
     paragraph.paragraphSpacing=font.pointSize*.55;
-    // Preserve a valid native selection across a theme/type change. Plain
-    // caption spelling is never rewritten or derived from display glyphs.
-    NSRange selected=self.textView.selectedRange;
-    CGPoint offset=self.textView.contentOffset;
     self.textView.attributedText=[[NSAttributedString alloc] initWithString:displayText?:@"" attributes:@{NSFontAttributeName:font,NSForegroundColorAttributeName:self.textView.textColor,NSParagraphStyleAttributeName:paragraph}];
+#endif
     if(selected.location<=displayText.length&&selected.length<=displayText.length-selected.location)self.textView.selectedRange=selected;
     self.textView.contentOffset=offset;
 }
@@ -104,6 +134,9 @@
     NSString *safeTitle=[title isKindOfClass:[NSString class]]?title:@"";
     if([self.chapterTitle isEqualToString:safeTitle])return NO;
     self.chapterTitle=safeTitle;
+#ifdef RB_IOS6
+    self.chapterLabel.textAlignment=RBCaptionAlignment(safeTitle);
+#endif
     self.chapterLabel.text=safeTitle;
     self.chapterLabel.accessibilityLabel=safeTitle;
     self.chapterLabel.hidden=!safeTitle.length;
@@ -156,7 +189,7 @@
 - (void)clear {
     [self.textView resignFirstResponder];
     self.captionText=@"";self.cueIdentifier=@"";self.message=@"";self.displayingMessage=NO;
-    self.textView.attributedText=nil;
+    self.textView.text=@"";
     self.textView.selectedRange=NSMakeRange(0,0);
     self.textView.contentOffset=CGPointZero;
     [self updateChapterTitle:@""];

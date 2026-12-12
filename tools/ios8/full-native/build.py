@@ -171,6 +171,7 @@ if a.ios6:
 for file in sorted(here.glob("*")):
     if file.suffix not in (".m",".h",".c"):continue
     if a.ios6 and file.name=="RBScheduledPlaybackBackend.m":continue
+    if not a.validation_bundle and file.name in ("RBValidationMailbox.m","RBValidationBackground.m"):continue
     if not a.ios6 and file.suffix==".m" and file.name.startswith("RBClassic"):continue
     dst=src/file.name;shutil.copy2(file,dst)
     if file.suffix in (".m",".c"):sources.append(dst)
@@ -220,6 +221,7 @@ def compile_one(item):
     o=objects/(str(i)+"-"+f.stem+".o")
     command=base.copy()
     if f.suffix==".m":
+        if a.validation_bundle and f.parent==src:command.append("-DRB_VALIDATION_MAILBOX=1")
         command+=["-fobjc-arc","-include","UIKit/UIKit.h","-include","CoreText/CoreText.h"]
         if a.ios6 and f.parent==src and f.name!="RBClassicFoundation.m":
             for header in ("RBClassicFoundation.h","RBClassicText.h","RBClassicAlert.h","RBClassicSession.h"):
@@ -237,7 +239,24 @@ if failed:
     raise SystemExit(str(len(failed))+" compilation failures")
 # ld64-609 crashes deduplicating some ARMv7 code in the parser.
 link=[cc,"-target",target,"-isysroot",str(a.sdk),"-Wl,-no_deduplicate"]
+if a.ios6:
+    # Apple's iOS 10 SDK assigns URL loading symbols to CFNetwork. On iOS
+    # 6.1 the Objective-C surface is exported by Foundation. Provide the
+    # correct two-level bindings without changing the caller's SDK.
+    framework=Path("Foundation.framework/Foundation.tbd")
+    stub=(a.sdk/"System/Library/Frameworks"/framework).read_text()
+    for section, names in (
+        ("symbols:", "_NSURLAuthenticationMethodServerTrust"),
+        ("objc-classes:", "_NSHTTPURLResponse, _NSMutableURLRequest, _NSURLCache, _NSURLConnection, _NSURLCredential, _NSURLRequest"),
+    ):
+        marker=stub.index("[",stub.index(section,stub.index("exports:")))+1
+        stub=stub[:marker]+" "+names+","+stub[marker:]
+    shim=stage/"classic-frameworks"/framework
+    shim.parent.mkdir(parents=True,exist_ok=True)
+    shim.write_text(stub)
+    link.append("-Fclassic-frameworks")
 for framework in ("Foundation","UIKit","CoreGraphics","CoreFoundation","CoreText","ImageIO","QuartzCore","AVFoundation","MediaPlayer","AudioToolbox","CoreMedia","MobileCoreServices","SystemConfiguration","Security","CFNetwork"):
+    if a.ios6 and framework=="CFNetwork":continue
     link+=["-framework",framework]
 # In the classic target multiple categories extend Foundation classes.
 # ld64-609 can emit their method lists in different orders across identical
@@ -252,9 +271,12 @@ for attempt in range(3):
     if r.returncode == 0 or "Segmentation fault" not in r.stdout:
         break
 if r.returncode:print(r.stdout[-10000:]);raise SystemExit("Link failed")
-info={"CFBundleExecutable":"NativeText","CFBundleIdentifier":"local.dev.minstreltext","CFBundleName":"MinstrelText","CFBundleDisplayName":"Minstrel Text","CFBundleVersion":"37","CFBundleShortVersionString":"0.37","CFBundlePackageType":"APPL","MinimumOSVersion":minimum_os,"UIDeviceFamily":[2],"UIFileSharingEnabled":True,"UIBackgroundModes":["audio"],"UISupportedInterfaceOrientations":["UIInterfaceOrientationPortrait","UIInterfaceOrientationPortraitUpsideDown","UIInterfaceOrientationLandscapeLeft","UIInterfaceOrientationLandscapeRight"]}
+info={"CFBundleExecutable":"NativeText","CFBundleIdentifier":"local.dev.minstreltext","CFBundleName":"MinstrelText","CFBundleDisplayName":"Minstrel Text","CFBundleVersion":"38","CFBundleShortVersionString":"0.37.1","CFBundlePackageType":"APPL","MinimumOSVersion":minimum_os,"UIDeviceFamily":[2],"UIFileSharingEnabled":True,"UIBackgroundModes":["audio"],"UISupportedInterfaceOrientations":["UIInterfaceOrientationPortrait","UIInterfaceOrientationPortraitUpsideDown","UIInterfaceOrientationLandscapeLeft","UIInterfaceOrientationLandscapeRight"]}
 info["UIAppFonts"]=sorted(n for n in libron_hashes if n.endswith(".ttf"))
 if a.validation_bundle:
+    info["CFBundleURLTypes"]=[{"CFBundleURLName":"local.dev.minstreltext.validation.return",
+                               "CFBundleURLSchemes":["minstrel371-checks"]}]
+    shutil.copy2(here/"tests/minstrel-suites.json",app/"MinstrelSuites.json")
     sp.run([sys.executable,"-B",here/"tests/make-reliability-fixtures.py",app/"R1"],check=True)
     info.update(CFBundleIdentifier="local.dev.minstreltext.validation",CFBundleName="MinstrelValidation",CFBundleDisplayName="Minstrel Checks")
 # Reuse the project's original opaque iPad artwork for Home, Spotlight and Settings.

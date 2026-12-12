@@ -32,6 +32,15 @@
 @end
 @implementation RBBrightnessTestTarget
 @end
+// Simulate a screen whose getter lags writes until the next display update.
+@interface RBDelayedBrightnessTarget : NSObject<RBBrightnessTarget>
+@property(nonatomic) CGFloat visible,pending;
+@end
+@implementation RBDelayedBrightnessTarget
+- (CGFloat)brightness {return self.visible;}
+- (void)setBrightness:(CGFloat)value {self.pending=value;}
+- (void)settle {self.visible=self.pending;}
+@end
 
 static const char RBAppearanceTestKey=0;
 static NSString *RBAppearanceReport(NSString *name){
@@ -51,7 +60,9 @@ static UIView *RBFindControl(UIView *root,Class cls,NSString *label){
 @property(nonatomic,copy) NSString *bookAPath,*bookBPath,*bookAKey,*bookBKey,*originalText;
 @property(nonatomic) NSUInteger step,anchor;
 @property(nonatomic) CGFloat originalWidth,originalHeight,initialBrightness;
-@property(nonatomic) double began;
+@property(nonatomic) double began,brightnessBegan;
+@property(nonatomic) NSUInteger brightnessPhase;
+@property(nonatomic) CGFloat brightnessImmediate;
 @property(nonatomic) BOOL done;
 @end
 @implementation RBAppearanceValidation
@@ -64,7 +75,14 @@ static UIView *RBFindControl(UIView *root,Class cls,NSString *label){
 - (void)finish:(BOOL)ok reason:(NSString *)reason {
     if(self.done)return;self.done=YES;[self.timer invalidate];self.timer=nil;
     [self.reader restoreBookBrightness:nil];
-    // Do not leave an actual screen override or a locked orientation in tests.
+    // A failed probe must not reapply a manual override on the next activation.
+    if(!ok&&self.report[@"screenBrightnessBefore"]){
+        NSMutableDictionary *safe=[[self.reader valueForKey:@"typographyOptions"] mutableCopy];
+        if([safe[@"brightnessMode"] isEqual:@"manual"]||[safe[@"rotationLocked"] boolValue]){
+            safe[@"brightnessMode"]=@"system";safe[@"rotationLocked"]=@NO;
+            [self.reader applyTypographyOptions:safe];
+        }
+    }
     self.report[@"ok"]=@(ok);self.report[@"step"]=@(self.step);self.report[@"finishedAt"]=[NSDate date];
     if(reason)self.report[@"error"]=reason;
     mach_task_basic_info_data_t info;mach_msg_type_number_t count=MACH_TASK_BASIC_INFO_COUNT;
@@ -75,6 +93,20 @@ static UIView *RBFindControl(UIView *root,Class cls,NSString *label){
 }
 - (BOOL)check:(BOOL)value name:(NSString *)name {
     self.checks[name]=@(value);if(!value)[self finish:NO reason:name];return value;
+}
+- (void)beginBrightnessObservation {
+    self.brightnessImmediate=[UIScreen mainScreen].brightness;
+    self.brightnessBegan=[NSProcessInfo processInfo].systemUptime;
+}
+- (BOOL)checkBrightness:(CGFloat)expected condition:(BOOL)condition name:(NSString *)name {
+    CGFloat actual=[UIScreen mainScreen].brightness;
+    double elapsed=[NSProcessInfo processInfo].systemUptime-self.brightnessBegan;
+    self.report[name]=@{@"requested":@(expected),@"immediate":@(self.brightnessImmediate),
+                        @"observed":@(actual),@"seconds":@(elapsed),@"stateOK":@(condition)};
+    // Poll on the existing main-run-loop timer. Never rewrite brightness to
+    // force a pass, and time out with the real settled or last observed value.
+    if(condition&&!RBNear(actual,expected)&&elapsed<2)return NO;
+    return [self check:condition&&RBNear(actual,expected) name:name];
 }
 - (void)advance {self.step++;self.began=[NSProcessInfo processInfo].systemUptime;self.report[@"step"]=@(self.step);[self.report writeToFile:RBAppearanceReport(@"native-appearance-progress") atomically:YES];}
 - (BOOL)pageContains:(NSUInteger)anchor {
@@ -140,13 +172,22 @@ static UIView *RBFindControl(UIView *root,Class cls,NSString *label){
         [session applyOptions:manual active:NO];BOOL released=!session.overriding&&RBNear(target.brightness,.64);
         [session applyOptions:manual active:YES];target.brightness=.8;[session restore];
         if(![self check:acquired&&released&&!session.overriding&&RBNear(target.brightness,.8) name:@"brightnessOwnershipAndExternalChange"])return;
+        RBDelayedBrightnessTarget *delayed=[RBDelayedBrightnessTarget new];delayed.visible=.64;
+        RBBrightnessSession *probe=[[RBBrightnessSession alloc] initWithTarget:delayed];
+        [probe applyOptions:manual active:YES];[delayed settle];
+        BOOL applied=probe.overriding&&RBNear(delayed.brightness,.3);
+        [probe restore];[delayed settle];
+        BOOL restored=!probe.overriding&&RBNear(delayed.brightness,.64);
+        [probe applyOptions:manual active:YES];[probe restore];[delayed settle];
+        BOOL early=!probe.overriding&&RBNear(delayed.brightness,.64);
+        [probe applyOptions:manual active:YES];[delayed settle];delayed.visible=.8;[probe restore];
+        if(![self check:applied&&restored&&early&&!probe.overriding&&RBNear(delayed.brightness,.8)&&RBNear(delayed.pending,.3) name:@"brightnessDelayedReadbackAndEarlyRestore"])return;
         if(![self check:RBReadingOrientationMask(NO,UIInterfaceOrientationPortrait)==UIInterfaceOrientationMaskAll&&RBReadingOrientationMask(YES,UIInterfaceOrientationLandscapeLeft)==UIInterfaceOrientationMaskLandscapeLeft&&RBReadingOrientationMask(YES,UIInterfaceOrientationPortraitUpsideDown)==UIInterfaceOrientationMaskPortraitUpsideDown name:@"publicOrientationMaskPolicy"])return;
         NSDictionary *chapter=[r valueForKey:@"chapter"];NSValue *range=chapter[@"ranges"][@"paragraph-25"];
         if(![self check:range!=nil&&[chapter[@"text"] length]>10000 name:@"longTextFixture"])return;
         positions.followsPlayback=NO;[r rebuildPagesAtOffset:range.rangeValue.location];[r recordReadingPosition];[r savePosition];
         self.anchor=[r visibleTextAnchor];self.savedReading=positions.readingPosition;self.savedListening=positions.listeningPosition;
         self.originalText=[chapter[@"text"] string];self.originalWidth=text.attributedTextContentView.frame.size.width;self.originalHeight=text.bounds.size.height;
-        self.initialBrightness=[UIScreen mainScreen].brightness;
         NSMutableDictionary *changed=[options mutableCopy];changed[@"fontSize"]=@28;changed[@"fontFamily"]=@"Palatino";changed[@"theme"]=@"night";changed[@"lineHeightMultiple"]=@1.4;changed[@"horizontalMargin"]=@80;changed[@"verticalMargin"]=@32;
         self.changed=RBValidatedReadingOptions(changed);[r applyTypographyOptions:self.changed];[self advance];break;
     }
@@ -170,27 +211,42 @@ static UIView *RBFindControl(UIView *root,Class cls,NSString *label){
     case 3:{
         if(![self check:![[r valueForKey:@"fullscreen"] boolValue]&&![[r valueForKey:@"libraryButton"] isHidden]&&RBNear(text.bounds.size.height,self.originalHeight)&&[self pageContains:self.anchor] name:@"fullscreenExitRestoresLayout"])return;
         NSMutableDictionary *next=[options mutableCopy];next[@"rotationLocked"]=@YES;next[@"brightnessMode"]=@"manual";
-        CGFloat original=[UIScreen mainScreen].brightness;CGFloat requested=original>.5?MAX(.1,original-.08):MIN(1,original+.08);
-        next[@"brightness"]=@(requested);[r applyTypographyOptions:next];[self advance];break;
+        // Capture at acquisition, after reflow and full-screen transitions.
+        self.initialBrightness=[UIScreen mainScreen].brightness;
+        self.report[@"screenBrightnessBefore"]=@(self.initialBrightness);
+        CGFloat original=self.initialBrightness;
+        next[@"brightness"]=@(original>.5?original-.08:MAX(.1,original+.08));
+        [r applyTypographyOptions:next];[self beginBrightnessObservation];[self advance];break;
     }
     case 4:{
         UIInterfaceOrientation orientation=[UIApplication sharedApplication].statusBarOrientation;
         if(![self check:!r.shouldAutorotate&&r.supportedInterfaceOrientations==RBReadingOrientationMask(YES,orientation) name:@"readerUsesLockedOrientationMask"])return;
         RBBrightnessSession *session=[r valueForKey:@"brightnessSession"];
-        if(![self check:session.overriding&&RBNear([UIScreen mainScreen].brightness,[options[@"brightness"] doubleValue]) name:@"physicalScreenBrightnessApplied"])return;
-        [r restoreBookBrightness:nil];
-        if(![self check:!session.overriding&&RBNear([UIScreen mainScreen].brightness,self.initialBrightness) name:@"physicalScreenBrightnessRestored"])return;
-        [r applyBookBrightness];
-        if(![self check:session.overriding&&RBNear([UIScreen mainScreen].brightness,[options[@"brightness"] doubleValue]) name:@"foregroundBrightnessReapplied"])return;
-        NSMutableDictionary *next=[options mutableCopy];next[@"rotationLocked"]=@NO;next[@"brightnessMode"]=@"system";[r applyTypographyOptions:next];[self advance];break;
+        CGFloat requested=[options[@"brightness"] doubleValue];
+        if(self.brightnessPhase==0){
+            if(![self checkBrightness:requested condition:session.overriding name:@"physicalScreenBrightnessApplied"])return;
+            [r restoreBookBrightness:nil];self.brightnessPhase=1;[self beginBrightnessObservation];return;
+        }
+        if(self.brightnessPhase==1){
+            if(![self checkBrightness:self.initialBrightness condition:!session.overriding name:@"physicalScreenBrightnessRestored"])return;
+            [r applyBookBrightness];self.brightnessPhase=2;[self beginBrightnessObservation];return;
+        }
+        if(![self checkBrightness:requested condition:session.overriding name:@"foregroundBrightnessReapplied"])return;
+        NSMutableDictionary *next=[options mutableCopy];next[@"rotationLocked"]=@NO;next[@"brightnessMode"]=@"system";
+        [r applyTypographyOptions:next];[self beginBrightnessObservation];[self advance];break;
     }
     case 5:{
-        if(![self check:r.shouldAutorotate&&r.supportedInterfaceOrientations==UIInterfaceOrientationMaskAll&&RBNear([UIScreen mainScreen].brightness,self.initialBrightness) name:@"unlockAndSystemBrightness"])return;
+        RBBrightnessSession *session=[r valueForKey:@"brightnessSession"];
+        BOOL system=!session.overriding&&r.shouldAutorotate&&r.supportedInterfaceOrientations==UIInterfaceOrientationMaskAll;
+        if(![self checkBrightness:self.initialBrightness condition:system name:@"unlockAndSystemBrightness"])return;
         [r showTypography];[self advance];break;
     }
     case 6:{
         UINavigationController *nav=(UINavigationController *)r.presentedViewController;
         if(![nav isKindOfClass:[UINavigationController class]])return;
+        // iOS 6 exposes the presented controller before the transition ends.
+        // Tapping Cancel during presentation can leave the modal on screen.
+        if(nav.isBeingPresented||!nav.view.window||[NSProcessInfo processInfo].systemUptime-self.began<.8)return;
         UITableViewController *settings=(UITableViewController *)nav.topViewController;
         UITableView *table=settings.tableView;
         if(![self check:[settings isKindOfClass:[RBReadingSettingsController class]]&&[settings numberOfSectionsInTableView:table]==4 name:@"nativeSettingsSections"])return;
@@ -212,7 +268,9 @@ static UIView *RBFindControl(UIView *root,Class cls,NSString *label){
         if(![self check:[[[settings valueForKey:@"options"] objectForKey:@"horizontalMargin"] doubleValue]==24 name:@"settingsDraftChanged"])return;
         self.bookAOptions=[options copy];
         UIBarButtonItem *cancel=settings.navigationItem.leftBarButtonItem;
-        [[UIApplication sharedApplication] sendAction:cancel.action to:cancel.target from:cancel forEvent:nil];[self advance];break;
+        BOOL dispatched=[[UIApplication sharedApplication] sendAction:cancel.action to:cancel.target from:cancel forEvent:nil];
+        if(![self check:dispatched name:@"cancelActionDelivered"])return;
+        [self advance];break;
     }
     case 7:{
         if(r.presentedViewController)return;

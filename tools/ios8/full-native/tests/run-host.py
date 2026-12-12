@@ -75,7 +75,10 @@ def verify():
     subprocess.run([sys.executable, "-B", "-m", "unittest", "discover", "-v",
                     "-s", native.parents[1] / "opds"], check=True)
 
-    for script in ("verify-store-recovery.py", "test-reliability-fixtures.py", "test-user-guide.py"):
+    for script in ("verify-store-recovery.py", "test-reliability-fixtures.py", "test-user-guide.py",
+                   "test-minstrel-usb.py", "test-minstrel-suites.py",
+                   "test-minstrel-launch.py", "test-minstrel-client.py",
+                   "test-minstrel-observations.py", "background/test-companion.py"):
         print("Running", script, flush=True)
         subprocess.run([sys.executable, "-B", native / "tests" / script], check=True)
 

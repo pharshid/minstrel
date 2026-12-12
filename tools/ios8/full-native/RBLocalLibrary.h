@@ -1,5 +1,9 @@
 #import <UIKit/UIKit.h>
 @interface RBLocalLibrary : NSObject
+#ifdef RB_VALIDATION_MAILBOX
+// Set before constructing a validation reader. Ignored outside Minstrel Checks.
++ (void)setUsesValidationReference:(BOOL)enabled;
+#endif
 + (NSArray *)books;
 + (NSString *)legacyBookPath;
 + (BOOL)containsPath:(NSString *)path;

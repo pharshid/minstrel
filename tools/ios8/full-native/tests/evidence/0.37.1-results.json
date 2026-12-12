@@ -1,0 +1,575 @@
+{
+  "version": "0.37.1",
+  "build": 38,
+  "architecture": "armv7",
+  "sdk": "10.3",
+  "date": "2026-12-12",
+  "status": "development candidate",
+  "artifacts": {
+    "ios6-reader": {
+      "bundle": "local.dev.minstreltext",
+      "minimumOS": "6.1",
+      "bytes": 1903575,
+      "sha256": "0806f09634298177f55dfa2b42ec5dd05c2e235bdb3c1237db332354ac844f73",
+      "objectsCompared": 167,
+      "reproducibleSignedAndUnsigned": true,
+      "executableSHA256": "cd2795d645d0063dd701dd4716bd51564f8c48d690c051f2b7895c1356329eed",
+      "epubFixtureCount": 0,
+      "guideTopics": 9
+    },
+    "ios6-checks": {
+      "bundle": "local.dev.minstreltext.validation",
+      "minimumOS": "6.1",
+      "bytes": 1940970,
+      "sha256": "6440135d87ecdf7c6945f69df606ccb68bb854667ada8b49f1c3f8b9cca57f83",
+      "objectsCompared": 169,
+      "reproducibleSignedAndUnsigned": true,
+      "executableSHA256": "4fdad44bf8934a6f0f16b861819ce548c422e5d751302322fae903c2688cec24",
+      "epubFixtureCount": 8,
+      "guideTopics": 9
+    },
+    "reader": {
+      "bundle": "local.dev.minstreltext",
+      "minimumOS": "8.0",
+      "bytes": 1916970,
+      "sha256": "69c4398d6812c1572dbc7fa3ced44ae84b65f1a8cce2c6efbe8fc8b972041d69",
+      "objectsCompared": 164,
+      "reproducibleSignedAndUnsigned": true,
+      "executableSHA256": "165d31c4481ce84dfa36f18af9712cf221e4b0997cb3529318e99c0212142ee2",
+      "epubFixtureCount": 0,
+      "guideTopics": 9
+    },
+    "validation": {
+      "bundle": "local.dev.minstreltext.validation",
+      "minimumOS": "8.0",
+      "bytes": 1954600,
+      "sha256": "78a42c1ccb79e7fcd0c051e5a6c16032c1f623784d9414c7ff620b4efa80f665",
+      "objectsCompared": 166,
+      "reproducibleSignedAndUnsigned": true,
+      "executableSHA256": "7a7247d82f1bb8387e1c9c3b4706e520e5869cdbbea362514176b43c3aaa725d",
+      "epubFixtureCount": 8,
+      "guideTopics": 9
+    }
+  },
+  "host": {
+    "cSuites": 16,
+    "offlineOPDS": 2,
+    "fixtureAndGuideTests": 6,
+    "sqliteRecovery": "passed",
+    "usbTests": 60,
+    "sanitizers": [
+      "address",
+      "undefined"
+    ]
+  },
+  "timerSHA256": "ca4b0bf40a5128b5ce7c5399ec929167481785e2a8476d7d315bee7e0e282a59",
+  "device": {
+    "model": "iPad2,6",
+    "os": "6.1.3",
+    "osBuild": "10B329",
+    "appVersion": "0.37.1",
+    "build": 38,
+    "ordinaryInstalledByThisRun": false,
+    "validationSHA256": "6440135d87ecdf7c6945f69df606ccb68bb854667ada8b49f1c3f8b9cca57f83",
+    "fixtureFiles": 31,
+    "initialFixtureManifestSHA256": "a8c296c9deeebc839d241f2c193618839ea0595959848c910695db1dca3c8dc9",
+    "fixtureManifestSHA256": "f4947f666eafefcdfa841604e4747cb5edb76366cf6727775fb2c293b7d83a84",
+    "fixtureChange": "Only the timed EPUB changed. ZIP timestamps were restored to match the original offline sync fixture. All member bytes match.",
+    "sessions": 10,
+    "reportsVerified": 52,
+    "totals": {
+      "passed": 35,
+      "unavailable": 1,
+      "captured": 13,
+      "not_run": 10
+    },
+    "results": {
+      "reliability": {
+        "state": "passed",
+        "group": "automatic",
+        "reportSHA256": "08aa756984f3d894f2f04c3e093177b6e3a849514f62d6f0ccab0149bd92fd94",
+        "session": 10,
+        "seconds": 1.77
+      },
+      "reader": {
+        "state": "passed",
+        "group": "automatic",
+        "reportSHA256": "fab6f2357bb219871cc2397a0ca93384f63cfc6867301c25f2caa740f6ff63ea",
+        "session": 10,
+        "seconds": 70.97
+      },
+      "catalog-synthetic": {
+        "state": "passed",
+        "group": "automatic",
+        "reportSHA256": "5d7ee19cae899caded20180fc8ba9914088d27c66acd1a2bf888929cc0576df6",
+        "session": 1,
+        "seconds": 1.75
+      },
+      "catalog": {
+        "state": "unavailable",
+        "group": "automatic",
+        "reportSHA256": "69a3b289d38dc32f49f79e5dfeb56cd59e1fec5e1282bf53f1a9f62a1c7a5329",
+        "session": 1,
+        "seconds": 1.17,
+        "error": "The original reference edition is unavailable."
+      },
+      "appearance": {
+        "state": "passed",
+        "group": "automatic",
+        "reportSHA256": "2cfd7cb3ba0e389f44f744d440b8c9e2bf3189467e93407a88948c490a275017",
+        "session": 1,
+        "seconds": 19.41
+      },
+      "smil": {
+        "state": "passed",
+        "group": "automatic",
+        "reportSHA256": "7a7cfb5eb5e5a12e1872aba916e7af4a640e44425dc4e745a2ba3612bcd5534d",
+        "session": 1,
+        "seconds": 1.17
+      },
+      "p0": {
+        "state": "passed",
+        "group": "automatic",
+        "reportSHA256": "3fc82ba00a544df95f697b92b429363564c3b6c9f6a8600f4511e3ec235f374d",
+        "session": 1,
+        "seconds": 19.67
+      },
+      "speed": {
+        "state": "passed",
+        "group": "automatic",
+        "reportSHA256": "78be07ef3d7596a11de6b3e8ebaeb3d64d96a806b749fc42bed800d15f099e91",
+        "session": 1,
+        "seconds": 45.34
+      },
+      "listening": {
+        "state": "passed",
+        "group": "automatic",
+        "reportSHA256": "863de0cc1a7bcd0db1d272e9d1092eb6be5b280d0a7d98c0aeb8e4476081c9a7",
+        "session": 1,
+        "seconds": 22.58
+      },
+      "comics": {
+        "state": "passed",
+        "group": "automatic",
+        "reportSHA256": "17881b76ddbda7d1bbe6e6613e04eec942b43dbbc44f023c02accdbde3aa3657",
+        "session": 1,
+        "seconds": 2.35
+      },
+      "abz": {
+        "state": "passed",
+        "group": "automatic",
+        "reportSHA256": "832bdfdf7603c391914bf6cd143d4a57b18085b72cf693c836f3e4c709adc20c",
+        "session": 1,
+        "seconds": 1.18
+      },
+      "audiobook-mp3": {
+        "state": "passed",
+        "group": "automatic",
+        "reportSHA256": "cef6c1780758c995c6790694308f4d167a55c5af05fa3263b9c8cbfc09eb848a",
+        "session": 1,
+        "seconds": 12.46
+      },
+      "audiobook-m4b": {
+        "state": "passed",
+        "group": "automatic",
+        "reportSHA256": "3cde952da34ca493a562281e241ea45dd8e1012d4c237868a0ae61d267b1032a",
+        "session": 1,
+        "seconds": 8.88
+      },
+      "audiobook-abz": {
+        "state": "passed",
+        "group": "automatic",
+        "reportSHA256": "2fd54ff75da5be1e0d546fe3169ad193687c9d7b60c3380fa5fac9a8a030e88e",
+        "session": 1,
+        "seconds": 8.83
+      },
+      "audiobook-handoff": {
+        "state": "passed",
+        "group": "automatic",
+        "reportSHA256": "cf9e8bc9aedd2d3906a1453b14798f02bbe8bbf6405ffbc1018d781ed3bd1a64",
+        "session": 1,
+        "seconds": 18.31
+      },
+      "library": {
+        "state": "passed",
+        "group": "automatic",
+        "reportSHA256": "0ea8b107b686e6ca34d0f01752159614f324c181449ec092f9f46268495893c5",
+        "session": 1,
+        "seconds": 7.08
+      },
+      "plain": {
+        "state": "passed",
+        "group": "automatic",
+        "reportSHA256": "968252a120127c07db043c679553301faa0486528c03d6b5d46993fd58559e04",
+        "session": 1,
+        "seconds": 9.91
+      },
+      "text": {
+        "state": "passed",
+        "group": "automatic",
+        "reportSHA256": "ba370a46180562a23072d806a774c2c4f9c825ba913db86d9a1a716f63e6ff70",
+        "session": 1,
+        "seconds": 26.79,
+        "chapters": 145,
+        "timedChapters": 137,
+        "cues": 1752,
+        "exactNormalizedTextMatches": 1752,
+        "missing": 0,
+        "mismatched": 0
+      },
+      "playback": {
+        "state": "passed",
+        "group": "automatic",
+        "reportSHA256": "a46f0bb5620ac3f3ae9440753a3d13b7ad085fbc79271af4e409ed7232fd76b5",
+        "session": 1,
+        "seconds": 15.92
+      },
+      "prepared": {
+        "state": "passed",
+        "group": "automatic",
+        "reportSHA256": "56844c0300dd204cf308cd88ad00f5b4d32257fc2d3686ea1126ce6d983b1cb9",
+        "session": 1,
+        "seconds": 17.3
+      },
+      "storage-write": {
+        "state": "passed",
+        "group": "cold",
+        "reportSHA256": "1757b9901d743dda3d61f81c39ec27f921c9200fea203cf7bc6e8edbe6c21f8f",
+        "session": 2,
+        "seconds": 6.43
+      },
+      "storage-restore": {
+        "state": "passed",
+        "group": "cold",
+        "reportSHA256": "c31fcdd949a2d8be980381d72ec81a07c3bbd0b8377caf3a02c8c7b65a86f4f5",
+        "session": 3,
+        "seconds": 5.9
+      },
+      "cache-repair": {
+        "state": "passed",
+        "group": "cold",
+        "reportSHA256": "dbf31420e6aad1deaf218b6b2513697d153a920e4bc8916b55f9970688e1a8de",
+        "session": 4,
+        "seconds": 7.0
+      },
+      "audiobook-mp3-seed": {
+        "state": "passed",
+        "group": "cold",
+        "reportSHA256": "d0db267e9a583007bb5e4a58267d8c5c6c111b03dbc1b18dd13dd44b5b0b1079",
+        "session": 5,
+        "seconds": 7.08
+      },
+      "audiobook-mp3-restore": {
+        "state": "passed",
+        "group": "cold",
+        "reportSHA256": "25884ee1014d05efaf603d54898918e5bafd6dfb0ce24ee824f95b23ebff49af",
+        "session": 6,
+        "seconds": 7.01
+      },
+      "audiobook-m4b-seed": {
+        "state": "passed",
+        "group": "cold",
+        "reportSHA256": "7e9d5aaba6260881a54791eaca0463a850d42be574b1589b1aa9fab7b7efab85",
+        "session": 7,
+        "seconds": 7.12
+      },
+      "audiobook-m4b-restore": {
+        "state": "passed",
+        "group": "cold",
+        "reportSHA256": "fdbe23ddc85e614f352358f87883a46075aed7b8c466ad45d75c42e7eee17435",
+        "session": 8,
+        "seconds": 5.92
+      },
+      "audiobook-abz-seed": {
+        "state": "passed",
+        "group": "cold",
+        "reportSHA256": "2627a67a3f9a9cc70c542df0b7e68534d201f8876ceb58cf72e8f7dde8b36dc6",
+        "session": 9,
+        "seconds": 7.02
+      },
+      "audiobook-abz-restore": {
+        "state": "passed",
+        "group": "cold",
+        "reportSHA256": "22fb77217b9897012862e5412edf8f4cc67cd09f3bd19c277f7a9cbe1c8277f3",
+        "session": 10,
+        "seconds": 7.03
+      },
+      "listening-background": {
+        "state": "passed",
+        "group": "background",
+        "reportSHA256": "ff173813c988b9c4980e64f0911f76625465dd7627c657bda55625e28e5504eb",
+        "session": 10,
+        "seconds": 30.83,
+        "backgroundObserved": true,
+        "backgroundSeconds": 7.367038011550903
+      },
+      "lifecycle": {
+        "state": "passed",
+        "group": "background",
+        "reportSHA256": "b6e95d5008d9e3a96aa0f6231ab20041ee277890b9176437b3ec78a4a77a652c",
+        "session": 10,
+        "seconds": 71.94,
+        "backgroundObserved": true,
+        "backgroundSeconds": 60.02269041666659,
+        "audioAdvanceSeconds": 59.784580498866205,
+        "requiredBackgroundSeconds": 60.0
+      },
+      "endurance": {
+        "state": "passed",
+        "group": "background",
+        "reportSHA256": "fd2b4f2d6c5137fddb32a47f45e9c99248d486fb567757f599d6e3138bb06f4c",
+        "session": 10,
+        "seconds": 185.0,
+        "backgroundObserved": true,
+        "backgroundSeconds": 180.0322738750001,
+        "audioAdvanceSeconds": 179.88113378684804,
+        "requiredBackgroundSeconds": 180.0
+      },
+      "audiobook-mp3-background": {
+        "state": "passed",
+        "group": "background",
+        "reportSHA256": "955d97a69e682fa69147744bf5a7ec6308cd9c0d711d80202db8bb5eedcc28cc",
+        "session": 10,
+        "seconds": 78.22,
+        "backgroundObserved": true,
+        "foregroundObserved": true,
+        "backgroundSeconds": 64.36980816666619,
+        "backgroundTicks": 644
+      },
+      "audiobook-m4b-background": {
+        "state": "passed",
+        "group": "background",
+        "reportSHA256": "98932d592605295cd9aec340d612c72da0eafeef41f49279d1406dc3de8d75dc",
+        "session": 10,
+        "seconds": 74.74,
+        "backgroundObserved": true,
+        "foregroundObserved": true,
+        "backgroundSeconds": 64.37118504166665,
+        "backgroundTicks": 643
+      },
+      "audiobook-abz-background": {
+        "state": "passed",
+        "group": "background",
+        "reportSHA256": "f92b170d7f618bdcf3781b785352509fbcaa0ee0698c80d793b6ef0ca285c6d5",
+        "session": 10,
+        "seconds": 74.71,
+        "backgroundObserved": true,
+        "foregroundObserved": true,
+        "backgroundSeconds": 64.37286454166679,
+        "backgroundTicks": 643
+      },
+      "audiobook-handoff-background": {
+        "state": "passed",
+        "group": "background",
+        "reportSHA256": "1f468b3bb71ef06ee6f8d663698e2b85225ac072d10eef1c48c1691391a5741b",
+        "session": 10,
+        "seconds": 84.51,
+        "backgroundObserved": true,
+        "foregroundObserved": true,
+        "backgroundSeconds": 64.36618675000045,
+        "backgroundTicks": 643
+      },
+      "background-fallback": {
+        "state": "not_run",
+        "group": "unsupported",
+        "reason": "Requires iOS 8, the mixed-rate background fixture and an actual background transition. The validator must start on AVAudioEngine."
+      },
+      "real-interruption": {
+        "state": "not_run",
+        "group": "unsupported",
+        "reason": "This validator requires AVAudioEngine throughout and a second app causing a real audio interruption. iOS 6 only provides AVAudioPlayer."
+      },
+      "speed-fallback-only": {
+        "state": "not_run",
+        "group": "unsupported",
+        "reason": "Requires the iOS 8 AVAudioEngine to AVAudioPlayer fallback. Use speed for classic playback rates."
+      },
+      "backend-trace": {
+        "state": "not_run",
+        "group": "unsupported",
+        "reason": "Diagnostic for the scheduled AVAudioEngine backend on iOS 8. The trace alone cannot certify playback."
+      },
+      "storyteller-network": {
+        "state": "not_run",
+        "group": "automatic",
+        "reason": "Automatic review blocked repetition on the final package. A local interface diagnostic passed during preflight on an earlier package. No server request was made."
+      },
+      "storyteller-health": {
+        "state": "not_run",
+        "group": "external",
+        "reason": "Supply a test HTTPS origin for the live connectivity probe. iOS 6 uses the system trust store."
+      },
+      "storyteller-live": {
+        "state": "not_run",
+        "group": "external",
+        "reason": "Requires an isolated server, interactive authorization and explicit test book and format UUIDs. The position round trip writes remote state."
+      },
+      "storyteller-reader-live": {
+        "state": "not_run",
+        "group": "external",
+        "reason": "Use a test server, authorization and synthetic publication UUIDs for live acquisition and reader synchronization. This writes remote state."
+      },
+      "interactive-reading": {
+        "state": "not_run",
+        "group": "manual",
+        "reason": "Open the eight manual R1 EPUBs and check reading, recovery, gestures and accessibility. A startup report only records book loading."
+      },
+      "hardware": {
+        "state": "not_run",
+        "group": "manual",
+        "reason": "Exercise physical remote buttons, route changes and interruptions. Inspect the event record and the actual device response."
+      },
+      "library-observation": {
+        "state": "captured",
+        "group": "observation",
+        "reportSHA256": "a820b8fe8b17b80c224e1868f40ef2d87985987ddb2316e79a26a49788da4534",
+        "session": 10,
+        "seconds": 14.68,
+        "screenSHA256": "3bc203e2e0b02fd9409b43beadcb9af80b4dbd07f3d4016f43b56bab6cbfc304"
+      },
+      "preview-page": {
+        "state": "captured",
+        "group": "observation",
+        "reportSHA256": "3e7151b49202a8c47a11bcfef50a849d0b5c476c47832a2d4c0a455adfc2224d",
+        "session": 10,
+        "seconds": 36.74,
+        "screenSHA256": "4b53387ddaa1ac5bc12650f09e59edda4d36c85e942ea7072c79777f492a0bf8"
+      },
+      "preview-page-middle": {
+        "state": "captured",
+        "group": "observation",
+        "reportSHA256": "b3da219d63889eed2373a23c2e8bc7dc4880d2b0425ce355c6a940367fd0c437",
+        "session": 10,
+        "seconds": 36.55,
+        "screenSHA256": "8b67267cb8970df6785e5427b1fb968d82a6f361c6f553cc50beacc124708733"
+      },
+      "preview-page-last": {
+        "state": "captured",
+        "group": "observation",
+        "reportSHA256": "1c672d4fab97187cddcf6ddb27c287ac7f3421ef904f23dbef890c57de116ec0",
+        "session": 10,
+        "seconds": 36.55,
+        "screenSHA256": "06f12041a236aeb5a3beae45b4b30ec0669a14371fe11177d5dec60f7a66c92e"
+      },
+      "preview-selection": {
+        "state": "captured",
+        "group": "observation",
+        "reportSHA256": "f7c7483022d278ee43b54a2d85f520030b0bf7180db1a61da1c181f3a1de8577",
+        "session": 10,
+        "seconds": 41.26,
+        "screenSHA256": "dbe17ac6665c41f9670e993fa446ca7f6bab8f97edaf213ab9f1f0fc9663499d"
+      },
+      "preview-footnote": {
+        "state": "captured",
+        "group": "observation",
+        "reportSHA256": "f1707a65ab59d2b0fde25f993b6be638d17c926c1dd798a5702b671c0111b07b",
+        "session": 10,
+        "seconds": 43.65,
+        "screenSHA256": "c98b44dfc990be6eed5da867ccefca3391ea9ff6c20c84ea4138303e89732b6c"
+      },
+      "preview-image": {
+        "state": "captured",
+        "group": "observation",
+        "reportSHA256": "7cf6acd505f7bbbb674f7107760fdbf69d21e910b43bdfc6d10bcef2cbe3c666",
+        "session": 10,
+        "seconds": 44.89,
+        "screenSHA256": "7594a355bfe306da2dc08dd36eb0a6f6095533bf6b3aabfb0fd5bd62a0329e33"
+      },
+      "preview-table": {
+        "state": "captured",
+        "group": "observation",
+        "reportSHA256": "72b88f625fa4952fe3c5efe3999c920ef962a17180ce54686dc09a75653e3962",
+        "session": 10,
+        "seconds": 46.05,
+        "screenSHA256": "5ffcad20b662f4627ce0dd18fd0934b77f8d2f3256d17a96fe059aa3a8036404"
+      },
+      "preview-appearance": {
+        "state": "captured",
+        "group": "observation",
+        "reportSHA256": "5b14668b9ea5a2170c0ecdae4dbe004db8f9c33fcc4ce800f4f4353e13af7581",
+        "session": 10,
+        "seconds": 47.5,
+        "screenSHA256": "46ca5d9189ec020d109c25c7a8dc6a4cc22f4f8bfd021e890e8dec54840c6322"
+      },
+      "preview-continuous-seam": {
+        "state": "captured",
+        "group": "observation",
+        "reportSHA256": "a06910bcb21e5bd647340875ec88d069c525a9f711130e44d328c6d5de6a8fe4",
+        "session": 10,
+        "seconds": 31.22,
+        "screenSHA256": "6f2ff600f8439750918e554604005325df96862ca28249fdc173bebd52b14e62"
+      },
+      "preview-dock": {
+        "state": "captured",
+        "group": "observation",
+        "reportSHA256": "8672b139b5763b7e3cb63ba65e60564635862f8a149e8b8fca8a0802b50e9b57",
+        "session": 10,
+        "seconds": 63.23,
+        "screenSHA256": "33480683c266bc0c799fb1a7b99bd4345538cd70c2a5a00c4520a61bf6bd606f"
+      },
+      "preview-night-dock": {
+        "state": "captured",
+        "group": "observation",
+        "reportSHA256": "6e4dc22ed1db1993df06075be532d8081ec314c20ee4cff6f657f4d988314b46",
+        "session": 10,
+        "seconds": 63.48,
+        "screenSHA256": "65724eca46800c27ebe76b691c52f039b0fdef2610505eaa0c1248b13e14ca6b"
+      },
+      "preview-captions": {
+        "state": "captured",
+        "group": "observation",
+        "reportSHA256": "1c83e1a42606f806b7d980ca095ee8094f41d06b91ad384f4044ca83753002ff",
+        "session": 10,
+        "seconds": 63.54,
+        "screenSHA256": "9e958ae3d9eab0802a981fdaa33d533a6bbcbea1e4e6acb9bfb51602dadd74a1"
+      }
+    },
+    "earlierAttemptsOnSameBuild": {
+      "reader": [
+        {
+          "state": "failed",
+          "group": "automatic",
+          "reportSHA256": "5807be18e12e71c1b63f52928ef519e0274fe95ac2405af69c8266e68d942284",
+          "session": 1,
+          "seconds": 56.31,
+          "failed": [
+            "ok"
+          ],
+          "error": "syncReaderVerifiedSyntheticRemoteSentence"
+        }
+      ],
+      "reliability": [
+        {
+          "state": "passed",
+          "group": "automatic",
+          "reportSHA256": "5d3bc33c6efcb9fca1edcc9fc7cbb0913eeb695599bcc687ee48169355fa3cbc",
+          "session": 1,
+          "seconds": 2.33
+        },
+        {
+          "state": "passed",
+          "group": "automatic",
+          "reportSHA256": "e708879503e6e3fc851a7122b88f7a9d0714483f82b51b97d04801d7113373bb",
+          "session": 10,
+          "seconds": 1.76
+        }
+      ]
+    },
+    "runNotes": [
+      "The dev command reached its time limit during endurance. The iPad finished autonomously. The report was recovered with the same request ID, process, fresh validator ID, bytes and SHA-256 verified. Remaining suites ran in smaller batches.",
+      "Synthetic data only. Direct handler and synthetic interruption tests cannot establish physical accessory input or live interruption behavior.",
+      "Observations are system captures for review. They do not measure screen reader speech or manual interaction."
+    ],
+    "foregroundOnly": {
+      "repeatedWarmRun": true,
+      "rejections": [
+        "This request ID was already consumed.",
+        "Expected id, an allowed suite and the installed version.",
+        "Expected id, an allowed suite and the installed version."
+      ],
+      "reportUnchanged": true,
+      "idleAfterRejections": true
+    },
+    "temporaryReturnerRemoved": true
+  }
+}

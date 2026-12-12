@@ -1,0 +1,639 @@
+[
+  {
+    "name": "reliability",
+    "args": [
+      "--verify-native-reliability"
+    ],
+    "report": "native-reliability-result.plist",
+    "timeout": 120,
+    "group": "automatic",
+    "notes": "Uses the bundled R1 corpus to check EPUB admission, recovery and reading progress. No Documents fixtures required."
+  },
+  {
+    "name": "reader",
+    "args": [
+      "--verify-native-reader-ui"
+    ],
+    "report": "native-reader-ui-result.plist",
+    "timeout": 360,
+    "group": "automatic",
+    "notes": "Requires the reader and timed-plain EPUBs. Check the complete report including search, bookmarks, annotations, captions, secondary controls and local OPDS responses."
+  },
+  {
+    "name": "catalog-synthetic",
+    "args": [
+      "--verify-native-catalog",
+      "--synthetic-catalog"
+    ],
+    "report": "native-catalog-synthetic-result.plist",
+    "timeout": 240,
+    "group": "automatic",
+    "notes": "Uses the six catalog fixtures and Minstrel-reference-fixture.epub. Checks the generated title, author, cover and 145 sections including 137 timed sections. Original edition checks run separately in catalog."
+  },
+  {
+    "name": "catalog",
+    "args": [
+      "--verify-native-catalog"
+    ],
+    "report": "native-catalog-result.plist",
+    "timeout": 240,
+    "group": "automatic",
+    "notes": "Use all six catalog fixtures and the Moby Dick reference. The checks include its metadata, cover, 145 sections and 137 timed sections.",
+    "reference": true
+  },
+  {
+    "name": "appearance",
+    "args": [
+      "--verify-native-appearance"
+    ],
+    "report": "native-appearance-result.plist",
+    "timeout": 240,
+    "group": "automatic",
+    "notes": "Requires the plain reader fixture and a second narrated book. Checks per-book appearance, page anchors and the dock during playback."
+  },
+  {
+    "name": "smil",
+    "args": [
+      "--verify-native-smil"
+    ],
+    "report": "native-smil-result.plist",
+    "timeout": 180,
+    "group": "automatic",
+    "notes": "Requires the five SMIL fixtures. Checks media overlay parsing, cue order and timing."
+  },
+  {
+    "name": "p0",
+    "args": [
+      "--verify-native-p0"
+    ],
+    "report": "native-p0-reader-result.plist",
+    "timeout": 360,
+    "group": "automatic",
+    "notes": "Checks independent position storage, playback controls, follow mode, section handoffs and reopen using three narrated sections and one untimed section."
+  },
+  {
+    "name": "speed",
+    "args": [
+      "--verify-native-speed"
+    ],
+    "report": "native-speed-result.plist",
+    "timeout": 240,
+    "group": "automatic",
+    "notes": "A narrated book starts the harness. Generated tones exercise AVAudioPlayer rate, seek and interruption behavior on iOS 6. Pitch capture requires iOS 8."
+  },
+  {
+    "name": "listening",
+    "args": [
+      "--verify-native-listening"
+    ],
+    "report": "native-listening-result.plist",
+    "timeout": 240,
+    "group": "automatic",
+    "notes": "Tests sleep timers, rewind and resume with a narrated section longer than 100 seconds and a narrated successor."
+  },
+  {
+    "name": "comics",
+    "args": [
+      "--verify-native-comics"
+    ],
+    "report": "native-comic-result.plist",
+    "timeout": 120,
+    "group": "automatic",
+    "notes": "Requires all four CBZ archives. Includes model and presented reader checks."
+  },
+  {
+    "name": "abz",
+    "args": [
+      "--verify-native-abz"
+    ],
+    "report": "native-abz-result.plist",
+    "timeout": 120,
+    "group": "automatic",
+    "notes": "Requires all five ABZ archives. Checks playlist order, selected extraction, lease lifetime, cancellation and cleanup."
+  },
+  {
+    "name": "audiobook-mp3",
+    "args": [
+      "--verify-native-audiobook",
+      "--audiobook-format=mp3"
+    ],
+    "report": "native-audiobook-result.plist",
+    "timeout": 240,
+    "group": "automatic",
+    "notes": "Uses Minstrel-audiobook-mp3.mp3 for controls, metadata, synthetic remote events and same-process resume. Includes sleep timer checks."
+  },
+  {
+    "name": "audiobook-m4b",
+    "args": [
+      "--verify-native-audiobook",
+      "--audiobook-format=m4b"
+    ],
+    "report": "native-audiobook-result.plist",
+    "timeout": 240,
+    "group": "automatic",
+    "notes": "Uses Minstrel-audiobook-m4b.m4b for controls, metadata, synthetic remote events and same-process resume. Checks three embedded chapters."
+  },
+  {
+    "name": "audiobook-abz",
+    "args": [
+      "--verify-native-audiobook",
+      "--audiobook-format=abz"
+    ],
+    "report": "native-audiobook-result.plist",
+    "timeout": 240,
+    "group": "automatic",
+    "notes": "Uses Minstrel-audiobook-abz.abz for controls, metadata, synthetic remote events and same-process resume. Checks member selection and lease release."
+  },
+  {
+    "name": "audiobook-handoff",
+    "args": [
+      "--verify-native-audiobook",
+      "--audiobook-format=mp3",
+      "--audiobook-handoff"
+    ],
+    "report": "native-audiobook-result.plist",
+    "timeout": 300,
+    "group": "automatic",
+    "notes": "Requires the MP3 plus the reader and audiobook-handoff EPUBs. Checks playback ownership, reading anchors and Now Playing acknowledgements."
+  },
+  {
+    "name": "library",
+    "args": [
+      "--verify-native-library"
+    ],
+    "report": "native-library-result.plist",
+    "timeout": 180,
+    "group": "automatic",
+    "notes": "Opens the two-section library fixture, checks its metadata and navigation, then switches to another narrated book and back to verify restoration."
+  },
+  {
+    "name": "plain",
+    "args": [
+      "--verify-native-plain-books"
+    ],
+    "report": "native-plain-result.plist",
+    "timeout": 240,
+    "group": "automatic",
+    "notes": "Requires the EPUB 2 and EPUB 3 plain fixtures plus a 145-section book with eight untimed sections. The synthetic book checks the same spine counts."
+  },
+  {
+    "name": "text",
+    "args": [
+      "--verify-native-text"
+    ],
+    "report": "native-text-coverage.plist",
+    "timeout": 900,
+    "group": "automatic",
+    "notes": "Validate the initial highlight and clock in native-text-playback.plist, then require a complete chapter audit with the same run ID."
+  },
+  {
+    "name": "playback",
+    "args": [
+      "--verify-native-playback"
+    ],
+    "report": "native-playback-transitions.plist",
+    "timeout": 300,
+    "group": "automatic",
+    "notes": "Checks five resource transitions, chapter handoff, pause and resume. The synthetic book reproduces the boundary count."
+  },
+  {
+    "name": "prepared",
+    "args": [
+      "--verify-native-prepared"
+    ],
+    "report": "native-playback-transitions.plist",
+    "timeout": 300,
+    "group": "automatic",
+    "notes": "Requires prepared decoders and chapter text at the same five resource boundaries. Check preparedBoundaryMode."
+  },
+  {
+    "name": "storage-write",
+    "args": [
+      "--verify-native-storage-write"
+    ],
+    "report": "native-storage-write.plist",
+    "timeout": 180,
+    "group": "cold",
+    "notes": "Use a narrated section spanning at least three pages. Check pagination and save a test position, then terminate before storage-restore."
+  },
+  {
+    "name": "storage-restore",
+    "args": [
+      "--verify-native-storage-restore"
+    ],
+    "report": "native-storage-restore.plist",
+    "timeout": 180,
+    "group": "cold",
+    "notes": "After storage-write, start a fresh process with the same book, caches and test database. Check paused position and cache reuse."
+  },
+  {
+    "name": "cache-repair",
+    "args": [
+      "--verify-native-cache-repair"
+    ],
+    "report": "native-cache-repair.plist",
+    "timeout": 180,
+    "group": "cold",
+    "notes": "Run after storage-restore to warm the cache. On relaunch the test removes the synthetic book’s cached storyteller-readaloud.css and checks reconstruction."
+  },
+  {
+    "name": "audiobook-mp3-seed",
+    "args": [
+      "--verify-native-audiobook",
+      "--audiobook-format=mp3",
+      "--audiobook-persistence=seed"
+    ],
+    "report": "native-audiobook-result.plist",
+    "timeout": 120,
+    "group": "cold",
+    "notes": "Save a paused MP3 position at 8 seconds and 1.25x. Retain the seed receipt and require readyForProcessTermination before relaunch."
+  },
+  {
+    "name": "audiobook-mp3-restore",
+    "args": [
+      "--verify-native-audiobook",
+      "--audiobook-format=mp3",
+      "--audiobook-persistence=restore"
+    ],
+    "report": "native-audiobook-result.plist",
+    "timeout": 120,
+    "group": "cold",
+    "notes": "Run after audiobook-mp3-seed in a different process with the same installed build, fixture identity and seed receipt."
+  },
+  {
+    "name": "audiobook-m4b-seed",
+    "args": [
+      "--verify-native-audiobook",
+      "--audiobook-format=m4b",
+      "--audiobook-persistence=seed"
+    ],
+    "report": "native-audiobook-result.plist",
+    "timeout": 120,
+    "group": "cold",
+    "notes": "Save a paused M4B position at 8 seconds and 1.25x. Retain the seed receipt and require readyForProcessTermination before relaunch."
+  },
+  {
+    "name": "audiobook-m4b-restore",
+    "args": [
+      "--verify-native-audiobook",
+      "--audiobook-format=m4b",
+      "--audiobook-persistence=restore"
+    ],
+    "report": "native-audiobook-result.plist",
+    "timeout": 120,
+    "group": "cold",
+    "notes": "Run after audiobook-m4b-seed in a different process with the same installed build, fixture identity and seed receipt."
+  },
+  {
+    "name": "audiobook-abz-seed",
+    "args": [
+      "--verify-native-audiobook",
+      "--audiobook-format=abz",
+      "--audiobook-persistence=seed"
+    ],
+    "report": "native-audiobook-result.plist",
+    "timeout": 120,
+    "group": "cold",
+    "notes": "Save a paused ABZ position at 8 seconds and 1.25x. Retain the seed receipt and require readyForProcessTermination before relaunch."
+  },
+  {
+    "name": "audiobook-abz-restore",
+    "args": [
+      "--verify-native-audiobook",
+      "--audiobook-format=abz",
+      "--audiobook-persistence=restore"
+    ],
+    "report": "native-audiobook-result.plist",
+    "timeout": 120,
+    "group": "cold",
+    "notes": "Run after audiobook-abz-seed in a different process with the same installed build, fixture identity and seed receipt."
+  },
+  {
+    "name": "listening-background",
+    "args": [
+      "--verify-native-listening-background"
+    ],
+    "report": "native-listening-result.plist",
+    "timeout": 360,
+    "group": "background",
+    "notes": "Wait for readyForBackground, then background the playing app and return after the sleep timer has fired."
+  },
+  {
+    "name": "lifecycle",
+    "args": [
+      "--verify-native-lifecycle"
+    ],
+    "report": "native-lifecycle-result.plist",
+    "timeout": 360,
+    "group": "background",
+    "notes": "After direct controls and synthetic interruptions, wait for readyForBackground and allow 60 seconds of actual background playback through a chapter change."
+  },
+  {
+    "name": "endurance",
+    "args": [
+      "--verify-native-endurance"
+    ],
+    "report": "native-lifecycle-result.plist",
+    "timeout": 510,
+    "group": "background",
+    "notes": "Use a long narrated book. Wait for readyForBackground and allow the default 180 seconds of actual background playback through a chapter change."
+  },
+  {
+    "name": "audiobook-mp3-background",
+    "args": [
+      "--verify-native-audiobook",
+      "--audiobook-format=mp3",
+      "--audiobook-background"
+    ],
+    "report": "native-audiobook-result.plist",
+    "timeout": 360,
+    "group": "background",
+    "notes": "Use the MP3 fixture. Background at readyForBackground and bring the same process back at readyForForeground after the 60-second interval."
+  },
+  {
+    "name": "audiobook-m4b-background",
+    "args": [
+      "--verify-native-audiobook",
+      "--audiobook-format=m4b",
+      "--audiobook-background"
+    ],
+    "report": "native-audiobook-result.plist",
+    "timeout": 360,
+    "group": "background",
+    "notes": "Use the M4B fixture. Background at readyForBackground and bring the same process back at readyForForeground after the 60-second interval."
+  },
+  {
+    "name": "audiobook-abz-background",
+    "args": [
+      "--verify-native-audiobook",
+      "--audiobook-format=abz",
+      "--audiobook-background"
+    ],
+    "report": "native-audiobook-result.plist",
+    "timeout": 360,
+    "group": "background",
+    "notes": "Use the ABZ fixture. Background at readyForBackground and bring the same process back at readyForForeground after the 60-second interval."
+  },
+  {
+    "name": "audiobook-handoff-background",
+    "args": [
+      "--verify-native-audiobook",
+      "--audiobook-format=mp3",
+      "--audiobook-handoff",
+      "--audiobook-background"
+    ],
+    "report": "native-audiobook-result.plist",
+    "timeout": 420,
+    "group": "background",
+    "notes": "Run the ownership handoff with both EPUBs and the MP3, then background and foreground the same process at the reported prompts."
+  },
+  {
+    "name": "background-fallback",
+    "args": [
+      "--verify-native-background-fallback"
+    ],
+    "report": "native-background-fallback-result.plist",
+    "timeout": 240,
+    "group": "unsupported",
+    "notes": "Requires iOS 8, the mixed-rate background fixture and an actual background transition. The validator must start on AVAudioEngine."
+  },
+  {
+    "name": "real-interruption",
+    "args": [
+      "--verify-native-real-interruption"
+    ],
+    "report": "native-real-interruption-result.plist",
+    "timeout": 300,
+    "group": "unsupported",
+    "notes": "This validator requires AVAudioEngine throughout and a second app causing a real audio interruption. iOS 6 only provides AVAudioPlayer."
+  },
+  {
+    "name": "speed-fallback-only",
+    "args": [
+      "--verify-native-speed",
+      "--speed-fallback-only"
+    ],
+    "report": "native-speed-result.plist",
+    "timeout": 180,
+    "group": "unsupported",
+    "notes": "Requires the iOS 8 AVAudioEngine to AVAudioPlayer fallback. Use speed for classic playback rates."
+  },
+  {
+    "name": "backend-trace",
+    "args": [
+      "--verify-native-playback",
+      "--backend-trace"
+    ],
+    "report": "native-backend-trace.plist",
+    "timeout": 300,
+    "group": "unsupported",
+    "notes": "Diagnostic for the scheduled AVAudioEngine backend on iOS 8. The trace alone cannot certify playback."
+  },
+  {
+    "name": "storyteller-network",
+    "args": [
+      "--verify-storyteller-network"
+    ],
+    "report": "native-storyteller-network.plist",
+    "timeout": 60,
+    "group": "automatic",
+    "notes": "Record the local Wi-Fi IPv4 addresses from the device interfaces. This diagnostic makes no server request."
+  },
+  {
+    "name": "storyteller-health",
+    "args": [
+      "--verify-storyteller-health=<origin>"
+    ],
+    "report": "native-storyteller-connectivity.plist",
+    "timeout": 120,
+    "group": "external",
+    "notes": "Supply a test HTTPS origin for the live connectivity probe. iOS 6 uses the system trust store."
+  },
+  {
+    "name": "storyteller-live",
+    "args": [
+      "--verify-storyteller-live=<origin>",
+      "--storyteller-validation-book=<book-uuid>",
+      "--storyteller-validation-format=<format-uuid>"
+    ],
+    "report": "native-storyteller-live-result.plist",
+    "timeout": 600,
+    "group": "external",
+    "notes": "Requires an isolated server, interactive authorization and explicit test book and format UUIDs. The position round trip writes remote state."
+  },
+  {
+    "name": "storyteller-reader-live",
+    "args": [
+      "--verify-storyteller-live=<origin>",
+      "--storyteller-validation-book=<book-uuid>",
+      "--storyteller-validation-format=<format-uuid>",
+      "--verify-storyteller-reader-live"
+    ],
+    "report": "native-storyteller-live-result.plist",
+    "timeout": 720,
+    "group": "external",
+    "notes": "Use a test server, authorization and synthetic publication UUIDs for live acquisition and reader synchronization. This writes remote state."
+  },
+  {
+    "name": "interactive-reading",
+    "args": [
+      "--interactive-reading"
+    ],
+    "report": "native-startup.plist",
+    "timeout": 180,
+    "group": "manual",
+    "notes": "Open the eight manual R1 EPUBs and check reading, recovery, gestures and accessibility. A startup report only records book loading."
+  },
+  {
+    "name": "hardware",
+    "args": [
+      "--observe-native-hardware"
+    ],
+    "report": "native-hardware-observation.plist",
+    "timeout": 600,
+    "group": "manual",
+    "notes": "Exercise physical remote buttons, route changes and interruptions. Inspect the event record and the actual device response."
+  },
+  {
+    "name": "library-observation",
+    "args": [
+      "--observe-native-library"
+    ],
+    "report": "native-catalog-observation.plist",
+    "timeout": 300,
+    "group": "observation",
+    "notes": "Run with --with-observations to take a system screenshot of the library for visual review. Check visible rows and progress indicators."
+  },
+  {
+    "name": "preview-page",
+    "args": [
+      "--verify-native-reader-ui",
+      "--observe-reader-ui=page"
+    ],
+    "report": "native-reader-ui-preview.plist",
+    "timeout": 360,
+    "group": "observation",
+    "notes": "Run with --with-observations to take a system screenshot of the opening page for visual review. This preview runs only part of the reader suite."
+  },
+  {
+    "name": "preview-page-middle",
+    "args": [
+      "--verify-native-reader-ui",
+      "--observe-reader-ui=page-middle"
+    ],
+    "report": "native-reader-ui-preview.plist",
+    "timeout": 360,
+    "group": "observation",
+    "notes": "Run with --with-observations to take a system screenshot of a middle page for visual review. This preview runs only part of the reader suite."
+  },
+  {
+    "name": "preview-page-last",
+    "args": [
+      "--verify-native-reader-ui",
+      "--observe-reader-ui=page-last"
+    ],
+    "report": "native-reader-ui-preview.plist",
+    "timeout": 360,
+    "group": "observation",
+    "notes": "Run with --with-observations to take a system screenshot of the final page for visual review. This preview runs only part of the reader suite."
+  },
+  {
+    "name": "preview-selection",
+    "args": [
+      "--verify-native-reader-ui",
+      "--observe-reader-ui=selection"
+    ],
+    "report": "native-reader-ui-preview.plist",
+    "timeout": 360,
+    "group": "observation",
+    "notes": "Run with --with-observations to take a system screenshot of text selection for visual review. This preview runs only part of the reader suite."
+  },
+  {
+    "name": "preview-footnote",
+    "args": [
+      "--verify-native-reader-ui",
+      "--observe-reader-ui=footnote"
+    ],
+    "report": "native-reader-ui-preview.plist",
+    "timeout": 360,
+    "group": "observation",
+    "notes": "Run with --with-observations to take a system screenshot of the footnote detail view for visual review. This preview runs only part of the reader suite."
+  },
+  {
+    "name": "preview-image",
+    "args": [
+      "--verify-native-reader-ui",
+      "--observe-reader-ui=image"
+    ],
+    "report": "native-reader-ui-preview.plist",
+    "timeout": 360,
+    "group": "observation",
+    "notes": "Run with --with-observations to take a system screenshot of the image viewer for visual review. This preview runs only part of the reader suite."
+  },
+  {
+    "name": "preview-table",
+    "args": [
+      "--verify-native-reader-ui",
+      "--observe-reader-ui=table"
+    ],
+    "report": "native-reader-ui-preview.plist",
+    "timeout": 360,
+    "group": "observation",
+    "notes": "Run with --with-observations to take a system screenshot of the table viewer for visual review. This preview runs only part of the reader suite."
+  },
+  {
+    "name": "preview-appearance",
+    "args": [
+      "--verify-native-reader-ui",
+      "--observe-reader-ui=appearance"
+    ],
+    "report": "native-reader-ui-preview.plist",
+    "timeout": 360,
+    "group": "observation",
+    "notes": "Run with --with-observations to take a system screenshot of the appearance controls for visual review. This preview runs only part of the reader suite."
+  },
+  {
+    "name": "preview-continuous-seam",
+    "args": [
+      "--verify-native-reader-ui",
+      "--observe-reader-ui=continuous-seam"
+    ],
+    "report": "native-reader-ui-preview.plist",
+    "timeout": 360,
+    "group": "observation",
+    "notes": "Run with --with-observations to take a system screenshot of the transition between sections in continuous reading for visual review. This preview runs only part of the reader suite."
+  },
+  {
+    "name": "preview-dock",
+    "args": [
+      "--verify-native-reader-ui",
+      "--observe-reader-ui=dock"
+    ],
+    "report": "native-reader-ui-preview.plist",
+    "timeout": 360,
+    "group": "observation",
+    "notes": "Run with --with-observations to take a system screenshot of the playback dock for visual review. This preview runs only part of the reader suite."
+  },
+  {
+    "name": "preview-night-dock",
+    "args": [
+      "--verify-native-reader-ui",
+      "--observe-reader-ui=night-dock"
+    ],
+    "report": "native-reader-ui-preview.plist",
+    "timeout": 360,
+    "group": "observation",
+    "notes": "Run with --with-observations to take a system screenshot of the playback dock in night mode for visual review. This preview runs only part of the reader suite."
+  },
+  {
+    "name": "preview-captions",
+    "args": [
+      "--verify-native-reader-ui",
+      "--observe-reader-ui=captions"
+    ],
+    "report": "native-reader-ui-preview.plist",
+    "timeout": 360,
+    "group": "observation",
+    "notes": "Run with --with-observations to take a system screenshot of read-along captions for visual review. This preview runs only part of the reader suite."
+  }
+]

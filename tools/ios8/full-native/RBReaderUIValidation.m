@@ -1,4 +1,5 @@
 #import "RBReaderUIValidation.h"
+#import "RBValidationArguments.h"
 #import "RBTextAudit.h"
 #import "RBRenderedFind.h"
 #import "RBPageMap.h"
@@ -229,7 +230,17 @@ static BOOL RBSelectStorytellerContentsEntry(UIViewController *reader) {
     [[NSUserDefaults standardUserDefaults] removeObjectForKey:@"RBStorytellerPullRequired-v1"];
     mach_task_basic_info_data_t info;mach_msg_type_number_t count=MACH_TASK_BASIC_INFO_COUNT;
     if(task_info(mach_task_self(),MACH_TASK_BASIC_INFO,(task_info_t)&info,&count)==KERN_SUCCESS)self.report[@"peakResidentBytes"]=@(info.resident_size_max);
-    [self.report writeToFile:[self path] atomically:YES];
+    NSString *output=[self path];
+#ifdef RB_VALIDATION_MAILBOX
+    for(NSString *arg in RBValidationArguments())if([arg hasPrefix:@"--observe-reader-ui="]){
+        // An early failure must reach the same endpoint as the expected capture.
+        self.report[@"ok"]=@NO;
+        if(!error.length)self.report[@"error"]=@"Requested view was never presented.";
+        output=[[output stringByDeletingLastPathComponent] stringByAppendingPathComponent:@"native-reader-ui-preview.plist"];
+        break;
+    }
+#endif
+    [self.report writeToFile:output atomically:YES];
     UILabel *label=[self.reader valueForKey:@"status"];label.text=ok?@"Reader feature tests passed":error;
     objc_setAssociatedObject(self.reader,&RBValidationKey,nil,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 }
@@ -377,7 +388,7 @@ static BOOL RBSelectStorytellerContentsEntry(UIViewController *reader) {
         if(![self check:attached name:name(@"NextSectionPreloadsWithoutMovingCurrentReadingLine")])return NO;
         // Put both the current tail and the following section's opening in
         // the viewport. This is the actual production adjacent strip.
-        if([prefix isEqual:@"plainContinuous"]&&[[NSProcessInfo processInfo].arguments containsObject:@"--observe-reader-ui=continuous-seam"]){
+        if([prefix isEqual:@"plainContinuous"]&&[RBValidationArguments() containsObject:@"--observe-reader-ui=continuous-seam"]){
             CGFloat y=MAX(-baseTop,origin-reader.bounds.size.height*.45);
             [reader setContentOffset:CGPointMake(-reader.contentInset.left,y) animated:NO];
             if([self capture:@"continuous-seam"])return NO;
@@ -491,7 +502,7 @@ static BOOL RBSelectStorytellerContentsEntry(UIViewController *reader) {
     [UIImagePNGRepresentation(image) writeToFile:[folder stringByAppendingPathComponent:[NSString stringWithFormat:@"native-reader-ui-%@.png",name]] atomically:YES];
     self.report[@"snapshotScope"]=@"In-app snapshots omit CoreText tiled glyph layers on iOS 8; visual acceptance uses the system screenshot service.";
     NSString *flag=[@"--observe-reader-ui=" stringByAppendingString:name];
-    if([[NSBundle mainBundle].bundleIdentifier isEqual:@"local.dev.minstreltext.validation"]&&[[NSProcessInfo processInfo].arguments containsObject:flag]){
+    if([[NSBundle mainBundle].bundleIdentifier isEqual:@"local.dev.minstreltext.validation"]&&[RBValidationArguments() containsObject:flag]){
         [self.timer invalidate];self.timer=nil;self.report[@"observationOnly"]=@YES;self.report[@"preview"]=name;
         [self.report writeToFile:[folder stringByAppendingPathComponent:@"native-reader-ui-preview.plist"] atomically:YES];return YES;
     }
@@ -522,6 +533,18 @@ static BOOL RBSelectStorytellerContentsEntry(UIViewController *reader) {
     if([p isKindOfClass:[UINavigationController class]])p=[(UINavigationController *)p topViewController];
     return p.view;
 }
+#ifdef RB_IOS6
+- (void)afterPresentation:(UIViewController *)controller perform:(void (^)(void))action {
+    if(self.done)return;
+    if(controller&&(controller.isBeingPresented||!controller.view.window)){
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW,NSEC_PER_SEC/10),dispatch_get_main_queue(),^{
+            [self afterPresentation:controller perform:action];
+        });
+        return;
+    }
+    action();
+}
+#endif
 - (void)verifyAnnotationIntent:(NSDictionary *)record index:(NSUInteger)index completion:(void(^)(void))completion {
     UIViewController *r=self.reader;if(self.done||!r)return;
     self.began=[NSProcessInfo processInfo].systemUptime;
@@ -562,7 +585,11 @@ static BOOL RBSelectStorytellerContentsEntry(UIViewController *reader) {
                 [r dismissViewControllerAnimated:NO completion:completion];
             };
 #ifdef RB_IOS6
-            dispatch_async(dispatch_get_main_queue(),verifyAndDismiss);
+            // iOS 6 has no transition coordinator. A single main-loop turn
+            // can still be inside the presentation, where dismiss is ignored.
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW,3*NSEC_PER_SEC/4),dispatch_get_main_queue(),^{
+                [self afterPresentation:navigation perform:verifyAndDismiss];
+            });
 #else
             id<UIViewControllerTransitionCoordinator> transition=navigation.transitionCoordinator?:r.transitionCoordinator;
             if(!transition||![transition animateAlongsideTransition:nil completion:^(id<UIViewControllerTransitionCoordinatorContext> context){verifyAndDismiss();}])
@@ -576,6 +603,12 @@ static BOOL RBSelectStorytellerContentsEntry(UIViewController *reader) {
     UIViewController *r=self.reader;if(!r){[self finish:NO error:@"Reader released during UI test"];return;}
     if([NSProcessInfo processInfo].systemUptime-self.began>35){[self finish:NO error:@"Reader feature phase timed out"];return;}
     if([[r valueForKey:@"busy"] boolValue]||[[r valueForKey:@"typographyRendering"] boolValue])return;
+#ifdef RB_IOS6
+    // Wait until UIKit has presented the modal before inspecting its
+    // contents or attempting a dismissal on the classic iPad.
+    if(r.presentedViewController&&(r.presentedViewController.isBeingPresented||
+       r.presentedViewController.isBeingDismissed||[NSProcessInfo processInfo].systemUptime-self.began<.65))return;
+#endif
     RBPlaybackSession *playback=[r valueForKey:@"playback"];
     switch(self.step){
     case 0:{
@@ -583,7 +616,7 @@ static BOOL RBSelectStorytellerContentsEntry(UIViewController *reader) {
         if(!self.modeChecksDone){if(![self verifyReaderChrome]||![self verifyReadingModes])return;self.modeChecksDone=YES;}
         if(!self.plainWindowDone){if(![self verifyContinuousWindow:@"plainContinuous"])return;self.plainWindowDone=YES;}
         if(![self verifyPageEdges:@"defaultPagesKeepWholeGlyphsAndBlankMargins"])return;
-        NSArray *previewArgs=[NSProcessInfo processInfo].arguments;
+        NSArray *previewArgs=RBValidationArguments();
         RBPageMap *previewMap=[r valueForKey:@"pageMap"];
         if([previewArgs containsObject:@"--observe-reader-ui=page-middle"]){[r showPage:previewMap.pages.count/2 persist:NO];if([self capture:@"page-middle"])return;}
         if([previewArgs containsObject:@"--observe-reader-ui=page-last"]){[r showPage:previewMap.pages.count-1 persist:NO];if([self capture:@"page-last"])return;}
@@ -865,7 +898,7 @@ static BOOL RBSelectStorytellerContentsEntry(UIViewController *reader) {
         [r.view layoutIfNeeded];[dock layoutIfNeeded];
         NSUInteger dockAnchor=[[r valueForKey:@"preservesReflowAnchor"] boolValue]?[[r valueForKey:@"reflowAnchor"] unsignedIntegerValue]:[r visibleTextAnchor];
         CGFloat pageHeight=pageView.bounds.size.height;
-        NSArray *arguments=[NSProcessInfo processInfo].arguments;
+        NSArray *arguments=RBValidationArguments();
         BOOL nightPreview=[arguments containsObject:@"--observe-reader-ui=night-dock"]||[arguments containsObject:@"--observe-reader-ui=night-dock-compact"]||[arguments containsObject:@"--observe-reader-ui=night-dock-expanded"];
         if(nightPreview){
             NSMutableDictionary *night=[[r valueForKey:@"typographyOptions"] mutableCopy];night[@"theme"]=@"night";

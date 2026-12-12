@@ -68,13 +68,19 @@ static NSDictionary *RBUpgradeLegacyTypography(NSDictionary *options) {
     if(!isfinite(current))return;
     if(!_overriding||fabs(current-_applied)>.015)_baseline=current;
     CGFloat requested=[valid[@"brightness"] doubleValue];
-    _target.brightness=requested;_applied=_target.brightness;_overriding=YES;
+    // UIScreen on older iPads can still report the previous brightness on
+    // this turn of the run loop. Remember the value we asked the screen to
+    // apply, not a stale readback that would lose ownership after it settles.
+    _applied=requested;_overriding=YES;_target.brightness=requested;
 }
 - (void)restore {
     if(!_overriding)return;
-    // Do not undo a change made externally while we owned the override.
-    if(fabs(_target.brightness-_applied)<=.015)_target.brightness=_baseline;
+    CGFloat current=_target.brightness;
     _overriding=NO;
+    // A resignation can precede the first screen update. Supersede that
+    // pending write even when the baseline is still visible. Leave any
+    // distinct brightness chosen outside the reader alone.
+    if(current==_baseline||fabs(current-_applied)<=.015)_target.brightness=_baseline;
 }
 @end
 

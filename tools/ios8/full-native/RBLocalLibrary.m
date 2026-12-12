@@ -5,22 +5,48 @@
 #import "RBReaderStyle.h"
 #import <math.h>
 @implementation RBLocalLibrary
+#ifdef RB_VALIDATION_MAILBOX
+// The app delegate selects a mode before launching its reader. Library scans
+// also run on worker queues, so each scan takes one synchronized snapshot.
+static BOOL RBUsesValidationReference;
++ (void)setUsesValidationReference:(BOOL)enabled {
+    BOOL isolated=[[NSBundle mainBundle].bundleIdentifier isEqual:@"local.dev.minstreltext.validation"];
+    @synchronized(self){RBUsesValidationReference=enabled&&isolated;}
+}
++ (BOOL)usesValidationReference {
+    @synchronized(self){return RBUsesValidationReference;}
+}
+#endif
 + (NSString *)legacyBookPath {
+#ifdef RB_VALIDATION_MAILBOX
+    if([self usesValidationReference]){
+        NSString *documents=[NSSearchPathForDirectoriesInDomains(NSDocumentDirectory,NSUserDomainMask,YES) firstObject];
+        return [documents stringByAppendingPathComponent:@"Minstrel-reference-fixture.epub"];
+    }
+#endif
     return @"/var/mobile/Media/Downloads/Moby-Dick (Frank Muller, read-along).epub";
 }
 + (NSArray *)books {
-    NSArray *roots=@[@"/var/mobile/Media/Downloads",[NSSearchPathForDirectoriesInDomains(NSDocumentDirectory,NSUserDomainMask,YES) firstObject]];
+    NSString *documents=[NSSearchPathForDirectoriesInDomains(NSDocumentDirectory,NSUserDomainMask,YES) firstObject];
+    NSArray *roots=@[@"/var/mobile/Media/Downloads",documents];
+#ifdef RB_VALIDATION_MAILBOX
+    BOOL fixtures=[self usesValidationReference];
+    if(fixtures)roots=@[documents];
+#endif
     NSMutableArray *books=[NSMutableArray array];
     for(NSString *root in roots){
         NSArray *names=[[[NSFileManager defaultManager] contentsOfDirectoryAtPath:root error:nil] sortedArrayUsingSelector:@selector(localizedCaseInsensitiveCompare:)];
         for(NSString *name in names){
             if(books.count>=500)break;
+#ifdef RB_VALIDATION_MAILBOX
+            if(fixtures&&![name hasPrefix:@"Minstrel-"])continue;
+#endif
             if(![name.pathExtension.lowercaseString isEqual:@"epub"]||[name hasPrefix:@"."])continue;
             NSString *path=[root stringByAppendingPathComponent:name];
             struct stat st;
             if(lstat(path.fileSystemRepresentation,&st)!=0||!S_ISREG(st.st_mode)||st.st_size<=0)continue;
             NSString *identity=RBPublicationFileIdentity(path);if(!identity)continue;
-            [books addObject:@{@"title":name.stringByDeletingPathExtension,@"detail":[NSString stringWithFormat:@"%@ • %@",[root isEqual:roots.firstObject]?@"Downloads":@"App Documents",[NSByteCountFormatter stringFromByteCount:st.st_size countStyle:NSByteCountFormatterCountStyleFile]],@"path":path,@"identity":identity,@"bytes":@(st.st_size)}];
+            [books addObject:@{@"title":name.stringByDeletingPathExtension,@"detail":[NSString stringWithFormat:@"%@ • %@",[root isEqual:documents]?@"App Documents":@"Downloads",[NSByteCountFormatter stringFromByteCount:st.st_size countStyle:NSByteCountFormatterCountStyleFile]],@"path":path,@"identity":identity,@"bytes":@(st.st_size)}];
         }
     }
     return books;

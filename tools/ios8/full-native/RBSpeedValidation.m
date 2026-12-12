@@ -1,4 +1,5 @@
 #import "RBSpeedValidation.h"
+#import "RBValidationArguments.h"
 #import "RBPlaybackSession.h"
 #import "RBMediaControls.h"
 #if RB_IOS6
@@ -127,7 +128,7 @@ static BOOL RBWriteTone(NSString *path,double rate,double duration,NSError **err
                  @{@"backend":@"AVAudioEngine",@"rate":@0.5,@"dynamic":@YES},
                  @{@"backend":@"AVAudioPlayer",@"rate":@0.5,@"dynamic":@YES},
                  @{@"backend":@"AVAudioEngine",@"rate":@1.75,@"fallback":@YES}];
-    if([[NSProcessInfo processInfo].arguments containsObject:@"--speed-fallback-only"]){
+    if([RBValidationArguments() containsObject:@"--speed-fallback-only"]){
         self.cases=@[self.cases.lastObject];self.report[@"mode"]=@"playback-speed-fallback";
     }
 #endif
@@ -143,7 +144,7 @@ static BOOL RBWriteTone(NSString *path,double rate,double duration,NSError **err
     if(self.started||self.done||[UIApplication sharedApplication].applicationState!=UIApplicationStateActive)return;
     self.started=YES;
 #if RB_IOS6
-    if([[NSProcessInfo processInfo].arguments containsObject:@"--speed-fallback-only"]){
+    if([RBValidationArguments() containsObject:@"--speed-fallback-only"]){
         [self fail:@"AVAudioEngine fallback requires iOS 8. Run the AVAudioPlayer suite instead."];
         return;
     }

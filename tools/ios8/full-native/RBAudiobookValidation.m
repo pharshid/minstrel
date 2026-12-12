@@ -1,4 +1,5 @@
 #import "RBAudiobookValidation.h"
+#import "RBValidationArguments.h"
 #import "RBAudiobooks.h"
 #import "RBABZController.h"
 #import "RBStandaloneAudioSession.h"
@@ -15,7 +16,7 @@ static NSString *RBAudiobookDocument(NSString *name) {
     return [NSSearchPathForDirectoriesInDomains(NSDocumentDirectory,NSUserDomainMask,YES).firstObject stringByAppendingPathComponent:name];
 }
 static NSString *RBAudiobookArgument(NSString *prefix) {
-    for(NSString *argument in [NSProcessInfo processInfo].arguments)
+    for(NSString *argument in RBValidationArguments())
         if([argument hasPrefix:prefix])return [argument substringFromIndex:prefix.length];
     return nil;
 }
@@ -82,7 +83,7 @@ static NSString *RBAudiobookArgument(NSString *prefix) {
         self.report[@"preservedPreferenceKeys"]=preserveSeed?@[self.persistenceKey,[self.persistenceKey stringByAppendingString:@"/rate"]]:@[];
         self.report[@"removedPreferenceKeys"]=removedKeys;
         if(!preserveSeed){
-            BOOL clean=[settings synchronize];
+            BOOL clean=RBFlushValidationDefaults(settings);
             for(NSString *key in removedKeys)clean=clean&&[settings objectForKey:key]==nil;
             self.checks[@"persistencePreferenceCleanupSynchronized"]=@(clean);
             if(!clean){self.report[@"ok"]=@NO;self.report[@"error"]=@"Could not synchronize persistence test preference cleanup";self.report[@"processRelaunchTested"]=@NO;}
@@ -203,7 +204,7 @@ static NSString *RBAudiobookArgument(NSString *prefix) {
         NSUserDefaults *settings=[NSUserDefaults standardUserDefaults];
         NSString *rateKey=[self.persistenceKey stringByAppendingString:@"/rate"];
         [settings removeObjectForKey:self.persistenceKey];[settings removeObjectForKey:rateKey];
-        BOOL cleared=[settings synchronize]&&[settings objectForKey:self.persistenceKey]==nil&&[settings objectForKey:rateKey]==nil;
+        BOOL cleared=RBFlushValidationDefaults(settings)&&[settings objectForKey:self.persistenceKey]==nil&&[settings objectForKey:rateKey]==nil;
         if(![self check:cleared name:@"seedPreferencesClearedBeforeMutation"])return;
         [s seekTo:8];s.playbackRate=1.25;[s pause];
     }
@@ -240,9 +241,9 @@ static NSString *RBAudiobookArgument(NSString *prefix) {
     self.initialProcessID=getpid();self.minimumBackgroundSeconds=60;
     self.format=RBAudiobookArgument(@"--audiobook-format=");
     self.persistenceMode=RBAudiobookArgument(@"--audiobook-persistence=");
-    self.backgroundRequested=[[NSProcessInfo processInfo].arguments containsObject:@"--audiobook-background"];
-    self.handoffRequested=[[NSProcessInfo processInfo].arguments containsObject:@"--audiobook-handoff"];
-    self.hostReadyRequested=[[NSProcessInfo processInfo].arguments containsObject:@"--audiobook-host-ready"];
+    self.backgroundRequested=[RBValidationArguments() containsObject:@"--audiobook-background"];
+    self.handoffRequested=[RBValidationArguments() containsObject:@"--audiobook-handoff"];
+    self.hostReadyRequested=[RBValidationArguments() containsObject:@"--audiobook-host-ready"];
     NSString *seconds=RBAudiobookArgument(@"--audiobook-background-seconds=");
     if(seconds.length)self.minimumBackgroundSeconds=seconds.doubleValue;
     NSString *runID=[NSUUID UUID].UUIDString;

@@ -5,6 +5,7 @@
 #import "RBLocalLibrary.h"
 #import "RBArchiveService.h"
 #import "RBReadingStore.h"
+#import "RBValidationArguments.h"
 #import <math.h>
 
 static NSString *RBDir(NSSearchPathDirectory directory){return [NSSearchPathForDirectoriesInDomains(directory,NSUserDomainMask,YES) firstObject];}
@@ -80,8 +81,17 @@ static void RBCheckReadingRelocation(NSString *root,NSString *source,NSMutableDi
 }
 void RBRunLibraryValidation(UIViewController *host){
     NSString *documents=RBDir(NSDocumentDirectory),*runID=[NSUUID UUID].UUIDString;
+    BOOL synthetic=NO;
+#ifdef RB_VALIDATION_MAILBOX
+    synthetic=[RBValidationArguments() containsObject:@"--synthetic-catalog"];
+#endif
+    // Select the book and its evidence together, before the worker starts.
+    // A missing edition must never cause a silent switch to the other test.
+    NSString *referencePath=synthetic?[documents stringByAppendingPathComponent:@"Minstrel-reference-fixture.epub"]:[RBLocalLibrary legacyBookPath];
+    NSString *reportName=synthetic?@"native-catalog-synthetic-result.plist":@"native-catalog-result.plist";
+    NSString *reportPath=[documents stringByAppendingPathComponent:reportName];
     dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT,0),^{@autoreleasepool{
-        NSMutableDictionary *report=[@{@"runID":runID,@"mode":@"catalog",@"startedAt":[NSDate date]} mutableCopy];
+        NSMutableDictionary *report=[@{@"runID":runID,@"mode":synthetic?@"catalog-synthetic":@"catalog",@"startedAt":[NSDate date]} mutableCopy];
         NSMutableDictionary *checks=[NSMutableDictionary dictionary];report[@"checks"]=checks;
         NSFileManager *fm=[NSFileManager defaultManager];NSError *error=nil;
         NSString *root=[RBDir(NSCachesDirectory) stringByAppendingPathComponent:@"NativeCatalogValidation"];
@@ -97,23 +107,34 @@ void RBRunLibraryValidation(UIViewController *host){
         RBCheck(checks,@"fixturesAvailable",fixtures);
         if(!fixtures){
             report[@"ok"]=@NO;report[@"error"]=error.localizedDescription?:@"Validation fixture unavailable";
-            [report writeToFile:[documents stringByAppendingPathComponent:@"native-catalog-result.plist"] atomically:YES];
+            [report writeToFile:reportPath atomically:YES];
             return;
         }
-        NSString *legacy=[RBLocalLibrary legacyBookPath];
         NSString *catalogPath=[root stringByAppendingPathComponent:@"catalog.sqlite"],*positionsPath=[root stringByAppendingPathComponent:@"positions.sqlite"];
         RBLibraryCatalog *catalog=fixtures?[[RBLibraryCatalog alloc] initWithPath:catalogPath error:&error]:nil;
         RBReadingStore *store=fixtures?[[RBReadingStore alloc] initWithPath:positionsPath error:&error]:nil;
         RBCheck(checks,@"isolatedDatabases",catalog&&store);
-        NSArray *sourcePaths=fixtures?@[legacy,paths[@"a"],paths[@"b"],paths[@"bad"],paths[@"crc"]]:@[];
+        NSArray *sourcePaths=fixtures?@[referencePath,paths[@"a"],paths[@"b"],paths[@"bad"],paths[@"crc"]]:@[];
         NSArray *inventory=RBInventory(sourcePaths);
         NSDictionary *coldStats=nil,*warmStats=nil,*changedStats=nil,*againStats=nil;
         NSArray *cold=[catalog scanInventory:inventory statistics:&coldStats error:&error]?:@[];
         report[@"cold"]=coldStats?:@{};
-        NSDictionary *moby=RBFind(cold,legacy),*bookA=RBFind(cold,paths[@"a"]),*bookB=RBFind(cold,paths[@"b"]),*bad=RBFind(cold,paths[@"bad"]),*crc=RBFind(cold,paths[@"crc"]);
+        NSDictionary *reference=RBFind(cold,referencePath),*bookA=RBFind(cold,paths[@"a"]),*bookB=RBFind(cold,paths[@"b"]),*bad=RBFind(cold,paths[@"bad"]),*crc=RBFind(cold,paths[@"crc"]);
         RBCheck(checks,@"coldMetadataScans",[coldStats[@"metadataScans"] integerValue]==5&&cold.count==5);
-        RBCheck(checks,@"actualMobyMetadata",[moby[@"title"] isEqual:@"Moby Dick"]&&[moby[@"author"] isEqual:@"Herman Melville"]&&[moby[@"sections"] count]==145&&[moby[@"timedSections"] count]==137);
-        RBCheck(checks,@"actualMobyCover",[moby[@"cover"] length]>0&&[moby[@"cover"] length]<=48*1024);
+        BOOL expectedSections=[reference[@"sections"] count]==145&&[reference[@"timedSections"] count]==137;
+        BOOL boundedCover=[reference[@"cover"] length]>0&&[reference[@"cover"] length]<=48*1024;
+        if(synthetic){
+            RBCheck(checks,@"syntheticReferenceMetadata",[reference[@"metadataOK"] boolValue]&&
+                [reference[@"packageStatus"] isEqual:@(RBPackageSupported)]&&
+                [reference[@"title"] isEqual:@"Minstrel Synthetic Reference"]&&[reference[@"author"] isEqual:@"Minstrel Tests"]&&
+                expectedSections&&[reference[@"linearSections"] count]==145);
+            // The generator copies catalog A's cover into the synthetic reference.
+            RBCheck(checks,@"syntheticReferenceCover",boundedCover&&[reference[@"cover"] isEqual:bookA[@"cover"]]);
+        }else{
+            RBCheck(checks,@"actualMobyMetadata",[reference[@"title"] isEqual:@"Moby Dick"]&&
+                [reference[@"author"] isEqual:@"Herman Melville"]&&expectedSections);
+            RBCheck(checks,@"actualMobyCover",boundedCover);
+        }
         RBCheck(checks,@"epub3CoverAndTitle",[bookA[@"title"] isEqual:@"Zeta Catalog"]&&[bookA[@"author"] isEqual:@"Ada Baker"]&&[bookA[@"cover"] length]>0);
         RBCheck(checks,@"epub2CoverAndAuthor",[bookB[@"title"] isEqual:@"Alpha Catalog"]&&[bookB[@"author"] isEqual:@"Zed Author"]&&[bookB[@"cover"] length]>0);
         RBCheck(checks,@"invalidArchiveIsolated",bad&&![bad[@"metadataOK"] boolValue]&&![bad[@"cover"] length]);
@@ -211,7 +232,7 @@ void RBRunLibraryValidation(UIViewController *host){
         NSData *oldCover=bookA[@"cover"];
         BOOL replaced=[fm removeItemAtPath:paths[@"a"] error:&error]&&[fm copyItemAtPath:paths[@"changed"] toPath:paths[@"a"] error:&error];
         BOOL removed=[fm removeItemAtPath:paths[@"b"] error:&error];
-        NSArray *changedInventory=RBInventory(@[legacy,paths[@"a"],paths[@"bad"],paths[@"crc"],paths[@"none"]]);
+        NSArray *changedInventory=RBInventory(@[referencePath,paths[@"a"],paths[@"bad"],paths[@"crc"],paths[@"none"]]);
         NSArray *changed=[catalog scanInventory:changedInventory statistics:&changedStats error:&error]?:@[];
         report[@"changed"]=changedStats?:@{};
         NSDictionary *replacement=RBFind(changed,paths[@"a"]),*none=RBFind(changed,paths[@"none"]);
@@ -225,7 +246,7 @@ void RBRunLibraryValidation(UIViewController *host){
         RBCheck(checks,@"oldPositionNotAppliedToReplacement",[newRow[@"readingProgress"] doubleValue]==0&&![newRow[@"listeningExact"] boolValue]);
         [catalog scanInventory:changedInventory statistics:&againStats error:&error];report[@"finalWarm"]=againStats?:@{};
         RBCheck(checks,@"secondWarmNoReads",[againStats[@"metadataScans"] integerValue]==0&&[againStats[@"memberReadAttempts"] integerValue]==0);
-        report[@"coverBytes"]=@([moby[@"cover"] length]);report[@"actualTitle"]=moby[@"title"]?:@"";report[@"actualAuthor"]=moby[@"author"]?:@"";
+        report[@"coverBytes"]=@([reference[@"cover"] length]);report[@"actualTitle"]=reference[@"title"]?:@"";report[@"actualAuthor"]=reference[@"author"]?:@"";
         report[@"readingIndicator"]=a[@"readingText"]?:@"";report[@"listeningIndicator"]=a[@"listeningText"]?:@"";
         if(error)report[@"lastError"]=error.localizedDescription;
         catalog=nil;store=nil;
@@ -269,7 +290,7 @@ void RBRunLibraryValidation(UIViewController *host){
             list.sortMode=@"author";RBCheck(checks,@"nativeAuthorSort",[list.visibleRows.firstObject[@"path"] isEqual:paths[@"a"]]);
             list.sortMode=@"recent";
             report[@"ok"]=@(RBAll(checks));report[@"finishedAt"]=[NSDate date];
-            [report writeToFile:[documents stringByAppendingPathComponent:@"native-catalog-result.plist"] atomically:YES];
+            [report writeToFile:reportPath atomically:YES];
             UINavigationController *nav=[[UINavigationController alloc] initWithRootViewController:list];nav.modalPresentationStyle=UIModalPresentationFormSheet;
             [host presentViewController:nav animated:NO completion:nil];
         });

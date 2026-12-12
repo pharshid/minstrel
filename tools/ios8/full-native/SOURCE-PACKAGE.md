@@ -1,6 +1,6 @@
-# Minstrel Text 0.37 source package
+# Minstrel Text 0.37.1 source package
 
-[Build 37](MILESTONE-0.37.md) provides separate ARMv7 binaries for iOS 6.1.3 and iOS 8. Both use the same bundle identifiers. Select one target per device. The isolated test bundle has its own identifier on each platform.
+[Build 38](MILESTONE-0.37.1.md) provides separate ARMv7 binaries for iOS 6.1.3 and iOS 8. Both use the same bundle identifiers. Select one target per device. The isolated test bundle has its own identifier on each platform.
 
 ## Earlier iOS 8 baseline
 
@@ -17,6 +17,7 @@ Include the following paths, using an explicit file allowlist:
 | Path | Included files |
 | --- | --- |
 | `tools/ios8/full-native/` | All `.c`, `.h`, `.m`, `.py`, `.md` and `.opf` files, including this guide, application and validation sources, fixture generators, host tests, and both experiment source directories. |
+| `tools/ios8/full-native/tests/minstrel-suites.json` | Test names, flags, time limits and report paths shared by the host and the isolated validation app. |
 | `tools/ios8/full-native/fonts/libron/` | Pinned upstream Libron v0.33 four standard TTF faces, OFL.txt and provenance README. These are app resources, not private media or generated build artifacts. |
 | `tools/ios8/native/` | `RBArchiveService.h`, `RBArchiveService.m`, `RBArchiveService.limits.h`. |
 | `cordova/src_plugins/readbeyond-plugin-unzipper/src/ios/MiniZip/` | `crypt.h`, `ioapi.c`, `ioapi.h`, `unzip.c`, `unzip.h`, `zip.c`, `zip.h`, with their source notices intact. |
@@ -24,7 +25,7 @@ Include the following paths, using an explicit file allowlist:
 | `graphics/icon/ios/` | The six original Minstrel PNGs listed below, without image conversion. |
 | Repository root | `LICENSE`. The builder packages it as `Minstrel-LICENSE.txt`. |
 
-Exclude `__pycache__`, bytecode, object files, executables, IPA packages, build directories, raw device reports, device backups, account/session data and private publication/audio files. Do not include `tests/evidence/` recursively. The release archive may additionally include an explicit selection of sanitized acceptance summaries for the exported version from that directory; record those exact files in the export manifest. Earlier release summaries remain historical evidence and must not be relabelled as 0.37 results. Historical evidence links in the documentation may refer to files omitted from the source archive.
+Exclude `__pycache__`, bytecode, object files, executables, IPA packages, build directories, raw device reports, device backups, account/session data and private publication/audio files. Do not include `tests/evidence/` recursively. The release archive may additionally include an explicit selection of sanitized acceptance summaries for the exported version from that directory; record those exact files in the export manifest. Earlier release summaries remain historical evidence and must not be relabelled as 0.37.1 results. Historical evidence links in the documentation may refer to files omitted from the source archive.
 
 Do not bundle proprietary Apple SDKs or downloaded toolchains. The old Cordova UI, the other native bridge files, `Objective-Zip/`, the vendored `ZLib/` tree and `tools/ios8/build.py` are not dependencies of this native reader. The native builder compiles MiniZip's `ioapi.c` and `unzip.c`, uses its headers, and links the SDK's zlib. Optional MiniZip AES and bzip2 modes are not enabled.
 
@@ -102,7 +103,7 @@ python3 tools/ios8/full-native/build.py \
   --signer /absolute/path/to/ldid
 ```
 
-This creates `local.dev.minstreltext.validation`, displayed as Minstrel Checks. Use this bundle for tests, with generated fixtures and fresh reports as described in [VERIFICATION.md](VERIFICATION.md). The Home Screen shortcut runs reliability checks on the classic build and reader UI checks on the default build. See [R1 fixture instructions](R1-FIXTURES.md). Keep validation documents separate from the ordinary reader's data; a passing validation bundle does not establish ordinary-app deployment.
+This creates `local.dev.minstreltext.validation`, displayed as Minstrel Checks. Use this bundle for tests, with generated fixtures and fresh reports as described in [VERIFICATION.md](VERIFICATION.md). With no mode file, the Home Screen icon opens the [USB test runner](REMOTE-VALIDATION.md). The reader bundle omits this runner, its callback URL and its suite manifest. See [R1 fixture instructions](R1-FIXTURES.md). Keep validation documents separate from the ordinary reader's data; a passing validation bundle does not establish ordinary-app deployment.
 
 ## Host checks and reproducibility
 

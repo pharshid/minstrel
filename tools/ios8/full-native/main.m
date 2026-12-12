@@ -33,6 +33,26 @@
 #import "RBABZValidation.h"
 #import "RBLibraryValidation.h"
 #import "RBReliabilityValidation.h"
+#import "RBValidationArguments.h"
+#import "RBValidationMailbox.h"
+#ifdef RB_VALIDATION_MAILBOX
+#import "RBValidationBackground.h"
+#endif
+
+#ifdef RB_VALIDATION_MAILBOX
+// One suite at a time. Only flags from the bundled suite list reach readers.
+static NSArray *RBActiveValidationArguments;
+NSArray *RBValidationArguments(void) {
+    @synchronized([NSBundle mainBundle]){
+        return RBActiveValidationArguments ?: [NSProcessInfo processInfo].arguments;
+    }
+}
+static void RBSetValidationArguments(NSArray *arguments) {
+    @synchronized([NSBundle mainBundle]){
+        RBActiveValidationArguments=[arguments copy];
+    }
+}
+#endif
 #import "RBUserGuide.h"
 #import "RBReadingUI.h"
 #import "RBReaderStyle.h"
@@ -293,6 +313,10 @@ static NSUInteger RBContinuousLineIndex(NSArray *lines,CGFloat y) {
 @property(nonatomic) double beforeTime;
 @property(nonatomic,strong) NSString *beforeID;
 @property(nonatomic) NSUInteger beforeRects;
+#ifdef RB_VALIDATION_MAILBOX
+@property(nonatomic,copy) NSString *validationReport;
+- (void)retireValidationReader:(void (^)(void))finished;
+#endif
 @property(nonatomic) double beginUptime;
 @property(nonatomic,strong) NSMutableDictionary *testReport;
 @property(nonatomic,strong) dispatch_queue_t work;
@@ -309,7 +333,7 @@ static double RBListeningUptime(void){return [NSProcessInfo processInfo].systemU
 }
 - (void)viewDidLoad {
     [super viewDidLoad];
-    NSArray *args=[[NSProcessInfo processInfo] arguments];
+    NSArray *args=RBValidationArguments();
 #ifdef RB_IOS6
     // A Home Screen launch can run the packaged corpus without developer
     // tools. Only the isolated validation bundle reads this short mode file.
@@ -575,6 +599,9 @@ static double RBListeningUptime(void){return [NSProcessInfo processInfo].systemU
     }
     if([args containsObject:@"--observe-native-hardware"]){self.hardwareObserver=[RBHardwareValidationObserver new];[self.hardwareObserver startWithReader:self];}
     if(path)[self openPublication:path];
+#ifdef RB_VALIDATION_MAILBOX
+    else if(self.validationReport)[self failure:@"Required publication not found."];
+#endif
     else {[self controls];}
 }
 - (void)closeLaunchCatalog {
@@ -792,7 +819,11 @@ static double RBListeningUptime(void){return [NSProcessInfo processInfo].systemU
         NSError *error=nil;
         if(self.cacheRepairTest){
             NSString *cache=[RBTextAudit currentCacheDirectory];
-            [[NSFileManager defaultManager] removeItemAtPath:[cache stringByAppendingPathComponent:@"epub/Styles/storyteller-readaloud.css"] error:nil];
+            NSString *css=[cache stringByAppendingPathComponent:@"epub/Styles/storyteller-readaloud.css"];
+            if(!css||![[NSFileManager defaultManager] removeItemAtPath:css error:&error]){
+                dispatch_async(dispatch_get_main_queue(),^{[self failure:@"Cache repair requires a previously cached stylesheet."];});
+                return;
+            }
         }
         BOOL ok=[publication prepareBookAtPath:path error:&error];
         NSArray *chapters=publication.chapterPaths;
@@ -1230,8 +1261,15 @@ static NSString *RBBookmarkExcerpt(NSString *text, NSUInteger anchor) {
 - (void)navigateToChapter:(NSInteger)index fragment:(NSString *)fragment {
     if(self.busy||index<0||index>=(NSInteger)self.publication.chapterPaths.count)return;
     [self beginManualReading];self.pendingNavFragment=fragment?:@"";
-    if(index==self.chapterIndex&&self.chapter){[self applyPendingNavigation];[self recordReadingPosition];[self savePosition];}
-    else [self displayChapter:index anchor:0 completion:^{[self applyPendingNavigation];[self recordReadingPosition];[self savePosition];}];
+    void (^navigated)(void)=^{
+        [self applyPendingNavigation];[self recordReadingPosition];[self savePosition];
+        // Fragment navigation only changes the display. No audio state
+        // change will arrive to advance a text-only validation.
+        if(self.textLibraryTesting&&self.libraryPhase==2)
+            dispatch_async(dispatch_get_main_queue(),^{if(self.libraryPhase==2)[self plainBookTestStep];});
+    };
+    if(index==self.chapterIndex&&self.chapter)navigated();
+    else [self displayChapter:index anchor:0 completion:navigated];
 }
 - (BOOL)applyPendingNavigation {
     if(self.displayLoading||!self.pendingNavFragment)return NO;
@@ -1626,8 +1664,8 @@ static NSString *RBBookmarkExcerpt(NSString *text, NSUInteger anchor) {
                 element.accessibilityCustomActions=[self.reader.accessibilityCustomActions arrayByAddingObject:[element narrationAction]];break;
             }
         }
-        [elements addObject:element];
 #endif
+        [elements addObject:element];
     }];
     self.reader.readingAccessibilityElements=elements;self.reader.accessibilityValue=self.pageLabel.text;
 }
@@ -2382,6 +2420,12 @@ static NSString *RBBookmarkExcerpt(NSString *text, NSUInteger anchor) {
         self.transitionReport[@"diagnostics"]=self.playback.diagnostics?:@{};
         [self.transitionReport writeToFile:RBReportPath(@"native-playback-transitions.plist") atomically:YES];
     }
+#ifdef RB_VALIDATION_MAILBOX
+    if(self.validationReport.length&&![[NSFileManager defaultManager] fileExistsAtPath:RBReportPath(self.validationReport)]){
+        [@{@"ok":@NO,@"error":message?:@"Reader startup failed.",@"finishedAt":[NSDate date]}
+            writeToFile:RBReportPath(self.validationReport) atomically:YES];
+    }
+#endif
     [self.timer invalidate];self.timer=nil;[self controls];
 }
 - (void)cancelAutomaticChapterDisplay {
@@ -3071,7 +3115,22 @@ static NSString *RBBookmarkExcerpt(NSString *text, NSUInteger anchor) {
         self.libraryPhase=4;[self openPublication:self.fixturePath];
     }else if(self.libraryPhase==4){
         self.libraryPhase=5;
-        BOOL restored=[self.chapterPath isEqual:self.librarySaved[@"chapter"]]&&self.playback.cueIndex==[self.librarySaved[@"cue"] unsignedIntegerValue]&&fabs(self.playback.chapterTime-([self.chapter[@"cues"][0][@"end"] doubleValue]-[self.chapter[@"cues"][0][@"begin"] doubleValue]+0.25))<0.15;
+        // A paused book following narration displays the listening chapter.
+        // Its independently saved manual position must also survive reopening.
+        NSDictionary *reading=self.positionCoordinator.readingPosition;
+        NSString *selected=self.libraryReport[@"selectedChapter"];
+        BOOL manual=[reading[@"chapter"] isEqual:self.librarySaved[@"chapter"]]&&
+                    [reading[@"textAnchor"] isEqual:self.librarySaved[@"textAnchor"]];
+        BOOL narration=[selected isEqual:self.librarySaved[@"listeningChapter"]]&&
+                       [self.listeningChapterPath isEqual:selected]&&[self.chapterPath isEqual:selected]&&
+                       [self.librarySaved[@"resumeMode"] isEqual:@"listening"]&&self.positionCoordinator.followsPlayback&&
+                       self.playback.cueIndex==1&&[self.librarySaved[@"cue"] unsignedIntegerValue]==1&&
+                       self.listeningCues.count>1&&fabs(self.playback.time-([self.listeningCues[1][@"begin"] doubleValue]+0.25))<0.15;
+        self.libraryReport[@"manualPositionRestored"]=@(manual);
+        self.libraryReport[@"listeningPositionRestored"]=@(narration);
+        self.libraryReport[@"restoredDisplayChapter"]=self.chapterPath?:@"";
+        self.libraryReport[@"restoredSnapshot"]=self.positionCoordinator.snapshot?:@{};
+        BOOL restored=manual&&narration;
         self.libraryReport[@"restoredFixturePosition"]=@(restored);
         self.libraryReport[@"ok"]=@(restored&&[self.libraryReport[@"metadata"] boolValue]&&[self.libraryReport[@"navigation"] boolValue]&&[self.libraryReport[@"originalReopened"] boolValue]);
         [self.libraryReport writeToFile:RBReportPath(@"native-library-result.plist") atomically:YES];
@@ -3157,6 +3216,11 @@ static NSString *RBBookmarkExcerpt(NSString *text, NSUInteger anchor) {
     }
     if(self.storageWriteTest){
         NSArray *pages=self.pageMap.pages;
+        if(pages.count<3||![self.chapter[@"cues"] count]){
+            report[@"ok"]=@NO;report[@"error"]=@"Storage validation needs three pages and a narrated opening section.";
+            [report writeToFile:RBReportPath(@"native-storage-write.plist") atomically:YES];
+            return;
+        }
         NSUInteger lines=0,last=0;
         BOOL complete=pages.count>1&&!self.pageMap.oversizedLine;
         for(NSDictionary *page in pages){
@@ -3180,11 +3244,15 @@ static NSString *RBBookmarkExcerpt(NSString *text, NSUInteger anchor) {
         report[@"pageTurnForward"]=@(next);report[@"pageTurnBackward"]=@(previous);
         NSUInteger seek=MIN((NSUInteger)12,[self.chapter[@"cues"] count]-1);
         [self.playback seekToCue:seek offset:0.25 autoplay:NO];
-        [self showPage:MIN((NSUInteger)2,pages.count-1) persist:NO];
+        [self beginManualReading];
+        [self showPage:2 persist:NO];[self recordReadingPosition];
         BOOL saved=[self savePosition];
         NSError *error=nil;NSDictionary *row=[self.readingStore positionForBook:self.readingKey error:&error];
         report[@"savedPosition"]=row?:@{};
-        report[@"ok"]=@(complete&&next&&previous&&lastVisible&&repagination&&saved&&row!=nil&&!error&&!self.storageFailed);
+        BOOL independent=[row[@"textAnchor"] unsignedIntegerValue]==anchor&&[row[@"cue"] unsignedIntegerValue]==seek&&
+                         fabs([row[@"offset"] doubleValue]-0.25)<0.15&&[row[@"resumeMode"] isEqual:@"reading"];
+        report[@"independentPositions"]=@(independent);
+        report[@"ok"]=@(complete&&next&&previous&&lastVisible&&repagination&&saved&&independent&&!error&&!self.storageFailed);
         [report writeToFile:RBReportPath(@"native-storage-write.plist") atomically:YES];
     }else{
         NSDictionary *e=self.restoreEvidence;
@@ -3378,6 +3446,38 @@ static NSString *RBBookmarkExcerpt(NSString *text, NSUInteger anchor) {
 - (void)next {if(!self.busy&&!self.auditRunning)[self navigateToChapter:self.chapterIndex+1 fragment:@""];}
 
 
+#ifdef RB_VALIDATION_MAILBOX
+// Keep each test's reader, background queues and timers separate. Dropping
+// the root alone leaves repeating timers and audio callbacks alive.
+- (void)retireValidationReader:(void (^)(void))finished {
+    [[NSNotificationCenter defaultCenter] removeObserver:self];
+    [NSObject cancelPreviousPerformRequestsWithTarget:self];
+    [self resignFirstResponder];
+    [self.positionTimer invalidate];self.positionTimer=nil;
+    [self.playbackUITimer invalidate];self.playbackUITimer=nil;
+    [self.timer invalidate];self.timer=nil;
+    [self.lifecycleTimer invalidate];self.lifecycleTimer=nil;
+    [self.brightnessSession restore];
+    [self.progressIndexer cancel];[self.findController invalidate];
+    self.renderGeneration++;self.chapterRequestGeneration++;
+    self.captionsGeneration++;self.annotationRequestGeneration++;
+    [self discardContinuousWindow];
+    self.playback.assetLoader=nil;self.playback.cueChanged=nil;self.playback.stateChanged=nil;
+    self.playback.failed=nil;self.playback.chapterFinished=nil;
+    [self.playback stop];[self.playback discardPreparation];[self endHandoffTask];
+    [self.media clear];self.media=nil;
+    self.reader.delegate=nil;
+    dispatch_group_t group=dispatch_group_create();
+    dispatch_group_async(group,self.work,^{});
+    dispatch_group_async(group,self.catalogWork,^{});
+    dispatch_group_enter(group);
+    [[RBStandaloneAudioSession sharedSession] closeWithCompletion:^{dispatch_group_leave(group);}];
+    dispatch_group_notify(group,dispatch_get_main_queue(),^{
+        self.publication=nil;self.readingStore=nil;
+        finished();
+    });
+}
+#endif
 @end
 
 UIViewController *RBSTMakeLiveReader(void){
@@ -3387,8 +3487,106 @@ UIViewController *RBSTMakeLiveReader(void){
 
 @interface RBApp : UIResponder<UIApplicationDelegate>
 @property(nonatomic,strong) UIWindow *window;
+#ifdef RB_VALIDATION_MAILBOX
+@property(nonatomic,strong) RBValidationMailbox *mailbox;
+@property(nonatomic,strong) UIViewController *standby;
+@property(nonatomic,strong) UILabel *summary;
+#endif
 @end
 @implementation RBApp
+#ifdef RB_VALIDATION_MAILBOX
+- (void)allowScreenSleep {
+    [UIApplication sharedApplication].idleTimerDisabled=NO;
+}
+- (void)awaitNextRequest {
+    [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(allowScreenSleep) object:nil];
+    [UIApplication sharedApplication].idleTimerDisabled=YES;
+    [self performSelector:@selector(allowScreenSleep) withObject:nil afterDelay:120];
+}
+- (BOOL)startSuite:(NSDictionary *)suite {
+    if(self.window.rootViewController!=self.standby)return NO;
+    [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(allowScreenSleep) object:nil];
+    [UIApplication sharedApplication].idleTimerDisabled=YES;
+    NSString *name=suite[@"name"];
+    BOOL synthetic=![suite[@"reference"] boolValue];
+    [RBLocalLibrary setUsesValidationReference:synthetic];
+    BOOL needsNarration=[@[@"catalog-synthetic",@"p0",@"speed",@"listening",@"library",@"appearance",@"plain",
+                            @"text",@"playback",@"prepared",@"storage-write",@"storage-restore",@"library-observation",
+                            @"cache-repair",@"speed-fallback-only",@"lifecycle",@"listening-background",@"endurance"] containsObject:name];
+    if((!synthetic||needsNarration)&&![RBLocalLibrary containsPath:[RBLocalLibrary legacyBookPath]]){
+        NSString *why=synthetic?@"Missing Minstrel-reference-fixture.epub.":@"The original reference edition is unavailable.";
+        return [@{@"ok":@NO,@"unavailable":@YES,@"error":why,@"finishedAt":[NSDate date]}
+            writeToFile:RBReportPath(suite[@"report"]) atomically:YES];
+    }
+    NSArray *args=[@[@"NativeText"] arrayByAddingObjectsFromArray:suite[@"args"]];
+    RBSetValidationArguments(args);
+    if([name isEqual:@"storyteller-network"]){
+        // The interface-only probe is synchronous. Keep server arguments out
+        // of the mailbox, even when running the signed test bundle.
+        return RBRunStorytellerConnectivityIfRequested([UIViewController new],@[@"--verify-storyteller-network"]);
+    }
+    if([suite[@"group"] isEqual:@"background"])[RBValidationBackground observeSuite:suite];
+    RBReader *reader=[RBReader new];
+    reader.validationReport=suite[@"report"];
+    self.window.rootViewController=reader;
+    return YES;
+}
+- (void)finishSuite:(NSDictionary *)suite timedOut:(BOOL)timeout done:(void (^)(BOOL))done {
+    [RBValidationBackground stop];
+    UIViewController *root=self.window.rootViewController;
+    void (^reset)(void)=^{
+        self.window.rootViewController=self.standby;
+        [RBLocalLibrary setUsesValidationReference:NO];
+        RBSetValidationArguments(nil);
+        [self awaitNextRequest];
+        self.summary.text=timeout?@"Test timed out. Restart Minstrel Checks.":
+            [NSString stringWithFormat:@"Finished %@. Waiting for the next USB request.",suite[@"name"]];
+        dispatch_async(dispatch_get_main_queue(),^{done(!timeout);});
+    };
+    if(root==self.standby){reset();return;}
+    if(![root isKindOfClass:[RBReader class]]){done(NO);return;}
+    void (^retire)(void)=^{[(RBReader *)root retireValidationReader:reset];};
+    if(root.presentedViewController)[root dismissViewControllerAnimated:NO completion:retire];
+    else retire();
+}
+// The companion can only return Checks to the foreground. Suite requests
+// remain restricted to the isolated Documents mailbox.
+- (BOOL)application:(UIApplication *)application openURL:(NSURL *)url
+  sourceApplication:(NSString *)source annotation:(id)annotation {
+    return self.mailbox && [source isEqual:@"local.dev.minstreltext.validation.returner"] &&
+        [url.absoluteString isEqual:@"minstrel371-checks://resume"];
+}
+- (void)startUSBValidation {
+    self.standby=[UIViewController new];
+    UIView *view=self.standby.view;
+    view.backgroundColor=[UIColor colorWithRed:.96 green:.97 blue:.98 alpha:1];
+    CGFloat width=view.bounds.size.width,midY=CGRectGetMidY(view.bounds);
+    UILabel *title=[[UILabel alloc] initWithFrame:CGRectMake(0,midY-74,width,50)];
+    title.text=@"Minstrel Checks";title.font=[UIFont boldSystemFontOfSize:32];
+    title.textColor=[UIColor colorWithRed:.11 green:.24 blue:.37 alpha:1];
+    title.accessibilityTraits=UIAccessibilityTraitHeader;
+    self.summary=[[UILabel alloc] initWithFrame:CGRectMake(52,midY-18,width-104,84)];
+    self.summary.font=[UIFont systemFontOfSize:19];self.summary.numberOfLines=0;
+    self.summary.textColor=[UIColor darkGrayColor];
+    for(UILabel *label in @[title,self.summary]){
+        label.autoresizingMask=UIViewAutoresizingFlexibleWidth|UIViewAutoresizingFlexibleTopMargin|UIViewAutoresizingFlexibleBottomMargin;
+        label.backgroundColor=[UIColor clearColor];label.textAlignment=NSTextAlignmentCenter;
+        [view addSubview:label];
+    }
+    self.window.rootViewController=self.standby;
+    __weak RBApp *weakSelf=self;
+    self.mailbox=[RBValidationMailbox startWithIdle:^BOOL{
+        RBApp *app=weakSelf;
+        return app&&app.window.rootViewController==app.standby;
+    } run:^BOOL(NSDictionary *suite){
+        return [weakSelf startSuite:suite];
+    } teardown:^(NSDictionary *suite,BOOL timedOut,void (^done)(BOOL)){
+        [weakSelf finishSuite:suite timedOut:timedOut done:done];
+    }];
+    self.summary.text=self.mailbox?@"Ready for USB tests. Leave Minstrel Checks open.":@"Could not load the validation suite list.";
+    if(self.mailbox)[self awaitNextRequest];
+}
+#endif
 - (UIInterfaceOrientationMask)application:(UIApplication *)application supportedInterfaceOrientationsForWindow:(UIWindow *)window {
     UIViewController *reader=self.window.rootViewController;
     return reader?[reader supportedInterfaceOrientations]:UIInterfaceOrientationMaskAll;
@@ -3399,6 +3597,15 @@ UIViewController *RBSTMakeLiveReader(void){
 #endif
     self.window=[[UIWindow alloc] initWithFrame:[UIScreen mainScreen].bounds];
     NSArray *arguments=[NSProcessInfo processInfo].arguments;
+#ifdef RB_VALIDATION_MAILBOX
+    BOOL explicitUSB=[arguments containsObject:@"--minstrel-remote"];
+    BOOL homeScreen=arguments.count<=1&&![[NSFileManager defaultManager] fileExistsAtPath:RBReportPath(@"validation-mode.txt")];
+    if((explicitUSB||homeScreen)&&[[NSBundle mainBundle].bundleIdentifier isEqual:@"local.dev.minstreltext.validation"]){
+        [self startUSBValidation];
+        [self.window makeKeyAndVisible];
+        return YES;
+    }
+#endif
     UIViewController *live=RBStorytellerLiveValidationRoot(arguments);
     UIViewController *probe=[UIViewController new];
     if(live)self.window.rootViewController=live;

@@ -12,10 +12,14 @@ CFLAGS='-O2 -Wall -Wextra -Werror' \
   --build /path/to/dedicated-output --repro
 ```
 
-- Require sixteen native C suites, two offline OPDS tests, six reliability fixture and guide tests and the synthetic SQLite recovery check. The new C coverage includes shared package inspection, progress, cache recovery and classic Base64 decoding. C coverage includes listening policy, SMIL, source search, package structure, persistent bookmark/annotation SQL, rendered-find bounds, audiobook time bounds, catalog fields, OPDS policy/publication, Storyteller position/locator rules, comic ordering/image limits and ABZ playlists/path/order/budgets.
-- Use Python 3.7+, a host C99 compiler, and host libxml2 and SQLite development headers/libraries. The runner uses local pkg-config metadata. Nonstandard paths can be supplied through `CC`, `CPPFLAGS`, `CFLAGS`, `LDFLAGS` and `SQLITE_FLAGS`; the last accepts both include and link flags. Do not mix the full Apple SDK include tree into a host C build.
+- Run the USB transport, launcher, manifest, client, observation and timer tests with mocked iOS services on the host. Require sixteen native C suites, two offline OPDS tests, six reliability fixture and guide tests and the synthetic SQLite recovery check. The new C coverage includes shared package inspection, progress, cache recovery and classic Base64 decoding. C coverage includes listening policy, SMIL, source search, package structure, persistent bookmark/annotation SQL, rendered-find bounds, audiobook time bounds, catalog fields, OPDS policy/publication, Storyteller position/locator rules, comic ordering/image limits and ABZ playlists/path/order/budgets.
+- Use Python 3.10+ for the host tests, a host C99 compiler, and host libxml2 and SQLite development headers/libraries. The runner uses local pkg-config metadata. Nonstandard paths can be supplied through `CC`, `CPPFLAGS`, `CFLAGS`, `LDFLAGS` and `SQLITE_FLAGS`; the last accepts both include and link flags. Do not mix the full Apple SDK include tree into a host C build.
 - The builder replaces its stage, so choose a dedicated output directory. It requires the ARMv7 toolchain, iPhoneOS SDK, signer, and clean pinned DTCoreText 1.6.27 / DTFoundation 1.7.5 checkouts. Use `--refs DIR`, `--sdk`, `--toolchain` or `--signer` for alternative locations.
 - `--repro` compares every object and both signed and unsigned IPAs across two fresh staging paths. Record the exact source commit, bundle version, candidate path/size/SHA-256 and complete test/build result. Compilation does not execute UIKit, Foundation or AVFoundation device assertions.
+
+## 0.37.1 remote validation
+
+Follow [Remote validation](REMOTE-VALIDATION.md) for the isolated build. Verify that two warm requests use distinct request IDs in the same live session. Each cold test must change sessions. Require a real foreground transition for the background cases. Review every screenshot separately. Preserve unavailable, manual, external and unsupported entries in the result. Inspect the [build 38 results](MILESTONE-0.37.1.md) before treating this candidate as ready for deployment.
 
 ## 0.37 import, reading and recovery checks
 

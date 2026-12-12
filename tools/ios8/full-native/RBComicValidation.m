@@ -6,6 +6,39 @@
 #import "RBArchiveService.h"
 #import <objc/runtime.h>
 
+#ifdef RB_IOS6
+// Classic NSUserDefaults has no suites. Store this run's resume records under
+// one private UUID in the app domain so savePage synchronizes the domain it
+// actually wrote. Never enumerate or clear the ordinary RBComic/* records.
+@interface RBComicTestDefaults : NSUserDefaults
+@property(nonatomic,copy) NSString *runKey;
+@end
+@implementation RBComicTestDefaults
+- (id)objectForKey:(NSString *)key {
+    return [[[NSUserDefaults standardUserDefaults] dictionaryForKey:self.runKey] objectForKey:key];
+}
+- (void)setObject:(id)value forKey:(NSString *)key {
+    NSUserDefaults *store=[NSUserDefaults standardUserDefaults];
+    NSMutableDictionary *records=[[store dictionaryForKey:self.runKey] mutableCopy]?:[NSMutableDictionary dictionary];
+    if(value)records[key]=value;else [records removeObjectForKey:key];
+    if(records.count)[store setObject:records forKey:self.runKey];
+    else [store removeObjectForKey:self.runKey];
+}
+- (void)removeObjectForKey:(NSString *)key {[self setObject:nil forKey:key];}
+- (BOOL)synchronize {return [[NSUserDefaults standardUserDefaults] synchronize];}
+@end
+#endif
+
+static NSUserDefaults *RBComicDefaults(NSString *domain) {
+#ifdef RB_IOS6
+    RBComicTestDefaults *defaults=[RBComicTestDefaults new];
+    defaults.runKey=domain;
+    return defaults;
+#else
+    return RBDefaultsForTests(domain);
+#endif
+}
+
 static const char RBComicValidationKey;
 static NSString *Directory(NSSearchPathDirectory directory){return NSSearchPathForDirectoriesInDomains(directory,NSUserDomainMask,YES).firstObject;}
 static BOOL All(NSDictionary *checks){if(!checks.count)return NO;for(NSNumber *value in checks.allValues)if(!value.boolValue)return NO;return YES;}
@@ -29,7 +62,7 @@ static BOOL All(NSDictionary *checks){if(!checks.count)return NO;for(NSNumber *v
 @implementation RBComicValidation
 - (void)start:(UIViewController *)host {
     self.host=host;self.domain=[@"Minstrel.ComicValidation." stringByAppendingString:[NSUUID UUID].UUIDString];
-    self.defaults=RBDefaultsForTests(self.domain);
+    self.defaults=RBComicDefaults(self.domain);
     self.report=[@{@"runID":self.domain,@"startedAt":[NSDate date],@"mode":@"comic",
        @"UIEvidence":@"Programmatic controller navigation and zoom; physical touch and VoiceOver are not exercised."} mutableCopy];
     self.checks=[NSMutableDictionary dictionary];self.report[@"checks"]=self.checks;
@@ -48,9 +81,15 @@ static BOOL All(NSDictionary *checks){if(!checks.count)return NO;for(NSNumber *v
         self.checks[@"largePageDownsampled"]=@(large.size.height==RB_COMIC_THUMBNAIL_DIMENSION&&large.size.width==1024);
         self.checks[@"badImageRejected"]=@([book imageForPage:2 error:nil]==nil);
         self.checks[@"invalidPageRejected"]=@([book imageForPage:NSNotFound error:nil]==nil);
-        BOOL saved=[book savePage:1 defaults:self.defaults];
+        BOOL empty=book.resumeKey.length&&![self.defaults objectForKey:book.resumeKey];
+        BOOL saved=empty&&[book savePage:1 defaults:self.defaults];
         RBComicArchive *reopened=book?[[RBComicArchive alloc] initWithPath:self.path identity:RBPublicationFileIdentity(self.path) error:&error]:nil;
-        self.checks[@"pageResume"]=@(saved&&[reopened restoredPageWithDefaults:self.defaults]==1);
+        NSUserDefaults *fresh=RBComicDefaults(self.domain);
+        BOOL sameKey=[reopened.resumeKey isEqual:book.resumeKey];
+        NSUInteger restored=[reopened restoredPageWithDefaults:fresh];
+        self.report[@"pageResumeDetails"]=@{@"emptyAtStart":@(empty),@"saved":@(saved),
+            @"reopened":@(reopened!=nil),@"sameKey":@(sameKey),@"restoredPage":@(restored)};
+        self.checks[@"pageResume"]=@(saved&&sameKey&&restored==1&&[reopened restoredPageWithDefaults:self.defaults]==1);
         self.checks[@"bootStableKey"]=@([RBComicResumeKey(@"v1:17:91:1200:42:7") isEqual:RBComicResumeKey(@"v1:99:91:1200:42:7")]);
         if(book.resumeKey){
             [self.defaults setObject:@{@"member":@"missing.png",@"page":@(-1)} forKey:book.resumeKey];
@@ -123,7 +162,12 @@ static BOOL All(NSDictionary *checks){if(!checks.count)return NO;for(NSNumber *v
 - (void)finish:(BOOL)ok reason:(NSString *)reason {
     if(self.done)return;self.done=YES;[self.timer invalidate];self.timer=nil;[self.reader cancelPending];
     self.report[@"ok"]=@(ok);self.report[@"finishedAt"]=[NSDate date];if(reason)self.report[@"error"]=reason;
-    [self.defaults removePersistentDomainForName:self.domain];[self.defaults synchronize];
+#ifdef RB_IOS6
+    [[NSUserDefaults standardUserDefaults] removeObjectForKey:self.domain];
+#else
+    [self.defaults removePersistentDomainForName:self.domain];
+#endif
+    [self.defaults synchronize];
     // Only private fixture copies are removed. A running bounded decode may
     // finish after a timeout; it will fail its generation/source check.
     [[NSFileManager defaultManager] removeItemAtPath:self.root error:nil];

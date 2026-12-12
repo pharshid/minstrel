@@ -12,6 +12,26 @@ static BOOL RBCaptionSelectionEnabled(UITextView *view) {
 #endif
 }
 
+// Inspect the UIKit properties used for display on each system. Never use
+// the controller's copy as evidence that the full string survived layout.
+static UIFont *RBCaptionDisplayedFont(UITextView *view) {
+#ifdef RB_IOS6
+    return view.font;
+#else
+    return [view.attributedText attribute:NSFontAttributeName atIndex:0 effectiveRange:NULL];
+#endif
+}
+
+static NSDictionary *RBCaptionTextDetails(UITextView *view, NSString *expected) {
+    NSString *actual=view.text;
+    NSUInteger i=0;
+    while(i<MIN(actual.length,expected.length)&&[actual characterAtIndex:i]==[expected characterAtIndex:i])i++;
+    return @{@"expectedLength":@(expected.length),@"actualLength":@(actual.length),@"matchingPrefix":@(i),
+             @"expectedUnit":i<expected.length?@([expected characterAtIndex:i]):@(-1),
+             @"actualUnit":i<actual.length?@([actual characterAtIndex:i]):@(-1),
+             @"attributedTextMatches":@([view.attributedText.string isEqualToString:expected])};
+}
+
 static NSMutableDictionary *RBCaptionMetrics(UITextView *view,UIFont *font,CGFloat maximum) {
     NSMutableDictionary *metrics=[@{@"fontPoints":@(font.pointSize),@"bounds":NSStringFromCGRect(view.bounds),
         @"maximumOffset":@(maximum),@"contentSize":NSStringFromCGSize(view.contentSize)} mutableCopy];
@@ -34,7 +54,10 @@ NSDictionary *RBValidateCaptionsView(void) {
     NSString *exact=@"“Café”—e\u0301, co\u00ADoperate, 👩🏽‍🚀. متن فارسی؛ العربية.\nA second line.";
     BOOL shown=[view showText:exact cueIdentifier:@"book-a/chapter-1/cue-1" chapterTitle:@"Chapter One"];
     [view layoutIfNeeded];
-    checks[@"exactUnicodeCaption"]=@(shown&&[view.captionText isEqualToString:exact]&&[view.textView.attributedText.string isEqualToString:exact]);
+    NSMutableDictionary *details=[NSMutableDictionary dictionary];
+    details[@"unicode"]=RBCaptionTextDetails(view.textView,exact);
+    BOOL nativeExact=[view.textView.text isEqualToString:exact]&&[view.textView.attributedText.string isEqualToString:exact];
+    checks[@"exactUnicodeCaption"]=@(shown&&[view.captionText isEqualToString:exact]&&nativeExact);
     checks[@"cueAndChapterIdentity"]=@([view.cueIdentifier isEqualToString:@"book-a/chapter-1/cue-1"]&&[view.chapterTitle isEqualToString:@"Chapter One"]&&!view.displayingMessage);
 #ifdef RB_IOS6
     checks[@"classicCaptionAccessibilityOrder"]=@([view accessibilityElementCount]==2&&
@@ -43,7 +66,23 @@ NSDictionary *RBValidateCaptionsView(void) {
         [view accessibilityElementAtIndex:-1]==nil&&[view accessibilityElementAtIndex:2]==nil);
 #endif
     checks[@"nativeSelectionWithoutEditing"]=@(RBCaptionSelectionEnabled(view.textView)&&!view.textView.editable&&view.textView.dataDetectorTypes==UIDataDetectorTypeNone);
+#ifdef RB_IOS6
+    // Exercise both directions on the same UIKit view, including the switch
+    // back to Latin text. The plain-text API exposes a resolved alignment.
+    RBCaptionsView *probe=[[RBCaptionsView alloc] initWithFrame:view.bounds];
+    NSString *rtl=@"12. فارسی و English";
+    [probe showText:rtl cueIdentifier:@"rtl" chapterTitle:rtl];[probe layoutIfNeeded];
+    UILabel *title=[probe accessibilityElementAtIndex:0];
+    NSTextAlignment right=probe.textView.textAlignment;
+    BOOL rtlOK=right==NSTextAlignmentRight&&title.textAlignment==NSTextAlignmentRight&&[probe.textView.text isEqualToString:rtl];
+    [probe showText:exact cueIdentifier:@"ltr" chapterTitle:@"Chapter One"];[probe layoutIfNeeded];
+    NSTextAlignment left=probe.textView.textAlignment;
+    BOOL ltrOK=left==NSTextAlignmentLeft&&title.textAlignment==NSTextAlignmentLeft&&[probe.textView.text isEqualToString:exact];
+    details[@"direction"]=@{@"rightToLeft":@(right),@"leftToRight":@(left),@"rightOK":@(rtlOK),@"leftOK":@(ltrOK)};
+    checks[@"naturalDirection"]=@(rtlOK&&ltrOK&&view.textView.textAlignment==NSTextAlignmentLeft);
+#else
     checks[@"naturalDirection"]=@([[view.textView.attributedText attribute:NSParagraphStyleAttributeName atIndex:0 effectiveRange:NULL] alignment]==NSTextAlignmentNatural);
+#endif
     checks[@"noWordHighlight"]=@([view.textView.attributedText attribute:NSBackgroundColorAttributeName atIndex:0 effectiveRange:NULL]==nil);
     NSRange selected=[exact rangeOfString:@"Café"];
     view.textView.selectedRange=selected;
@@ -69,6 +108,8 @@ NSDictionary *RBValidateCaptionsView(void) {
 #else
     CGFloat naturalHeight=[view.textView sizeThatFits:CGSizeMake(view.textView.bounds.size.width,CGFLOAT_MAX)].height;
 #endif
+    details[@"longText"]=RBCaptionTextDetails(view.textView,longText);
+    details[@"naturalHeight"]=@(naturalHeight);
     checks[@"longFragmentRetainedAndScrollable"]=@([view.textView.text isEqualToString:longText]&&view.textView.scrollEnabled&&naturalHeight>view.textView.bounds.size.height);
     view.textView.selectedRange=NSMakeRange(4,5);
     [view.textView setContentOffset:CGPointMake(0,80) animated:NO];
@@ -90,24 +131,32 @@ NSDictionary *RBValidateCaptionsView(void) {
     for(NSString *theme in @[@"day",@"sepia",@"night"]){
         NSDictionary *options=RBValidatedReadingOptions(@{@"theme":theme,@"fontFamily":@"Palatino",@"fontSize":@32,@"lineHeightMultiple":@1.4});
         [view applyReadingOptions:options];
-        UIFont *font=[view.textView.attributedText attribute:NSFontAttributeName atIndex:0 effectiveRange:NULL];
+        UIFont *font=RBCaptionDisplayedFont(view.textView);
+#ifdef RB_IOS6
+        UIColor *foreground=view.textView.textColor;
+#else
         UIColor *foreground=[view.textView.attributedText attribute:NSForegroundColorAttributeName atIndex:0 effectiveRange:NULL];
+#endif
+        details[theme]=@{@"font":font.fontName?:@"",@"points":@(font.pointSize),
+                         @"background":view.backgroundColor.description?:@"",
+                         @"foreground":foreground.description?:@"",@"tint":view.textView.tintColor.description?:@""};
         themes=themes&&[view.backgroundColor isEqual:RBReadingBackground(options)]&&[foreground isEqual:RBReadingForeground(options)]&&[view.textView.tintColor isEqual:RBReaderAccent(options)]&&font.pointSize>=32;
         checks[[NSString stringWithFormat:@"themePreservesCaption_%@",theme]]=@([view.captionText isEqualToString:longText]&&NSEqualRanges(view.textView.selectedRange,longSelection));
     }
     checks[@"allThemeStylesApplied"]=@(themes);
-    UIFont *beforeFont=[view.textView.attributedText attribute:NSFontAttributeName atIndex:0 effectiveRange:NULL];
+    UIFont *beforeFont=RBCaptionDisplayedFont(view.textView);
     [[NSNotificationCenter defaultCenter] postNotificationName:UIContentSizeCategoryDidChangeNotification object:nil];
-    UIFont *afterFont=[view.textView.attributedText attribute:NSFontAttributeName atIndex:0 effectiveRange:NULL];
+    UIFont *afterFont=RBCaptionDisplayedFont(view.textView);
+    details[@"afterRefresh"]=RBCaptionTextDetails(view.textView,longText);
     checks[@"dynamicTypeRefreshRetainsText"]=@([view.textView.text isEqualToString:longText]&&afterFont.pointSize>=32&&fabs(afterFont.pointSize-beforeFont.pointSize)<.01);
     [view applyReadingOptions:@{@"fontSize":@36}];[view layoutIfNeeded];
-    UIFont *largeFont=[view.textView.attributedText attribute:NSFontAttributeName atIndex:0 effectiveRange:NULL];
+    UIFont *largeFont=RBCaptionDisplayedFont(view.textView);
     CGFloat oldBottom=MAX(0,view.textView.contentSize.height+view.textView.contentInset.bottom-view.textView.bounds.size.height);
     NSDictionary *largeLayout=RBCaptionMetrics(view.textView,largeFont,oldBottom);
     [view.textView setContentOffset:CGPointMake(0,oldBottom) animated:NO];
     CGFloat actualLargeOffset=view.textView.contentOffset.y;
     [view applyReadingOptions:@{@"fontSize":@16}];[view layoutIfNeeded];
-    UIFont *smallFont=[view.textView.attributedText attribute:NSFontAttributeName atIndex:0 effectiveRange:NULL];
+    UIFont *smallFont=RBCaptionDisplayedFont(view.textView);
     CGFloat newBottom=MAX(0,view.textView.contentSize.height+view.textView.contentInset.bottom-view.textView.bounds.size.height);
     NSMutableDictionary *smallLayout=RBCaptionMetrics(view.textView,smallFont,newBottom);
     smallLayout[@"actualOffset"]=@(view.textView.contentOffset.y);
@@ -132,5 +181,5 @@ NSDictionary *RBValidateCaptionsView(void) {
     [view clear];
     checks[@"clearRemovesStalePublicationText"]=@(!view.captionText.length&&!view.cueIdentifier.length&&!view.chapterTitle.length&&!view.textView.text.length&&view.textView.selectedRange.length==0);
     BOOL ok=YES;for(NSNumber *value in checks.allValues)ok=ok&&value.boolValue;
-    return @{@"ok":@(ok),@"checks":checks,@"layoutDetails":layouts,@"fontReflowDetails":fontReflow,@"scope":@"Native captions view content, selection preservation, theme and layout checks. Does not verify controller position invariants, physical gestures, dictionary availability, VoiceOver speech or changed system accessibility settings."};
+    return @{@"ok":@(ok),@"checks":checks,@"layoutDetails":layouts,@"fontReflowDetails":fontReflow,@"textDetails":details,@"scope":@"Native captions view content, selection preservation, theme and layout checks. Does not verify controller position invariants, physical gestures, dictionary availability, VoiceOver speech or changed system accessibility settings."};
 }
