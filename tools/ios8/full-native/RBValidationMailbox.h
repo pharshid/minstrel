@@ -4,6 +4,10 @@
 #if defined(RB_VALIDATION_MAILBOX) && RB_VALIDATION_MAILBOX
 #import <Foundation/Foundation.h>
 
+// End a standalone network measurement only after its report has been saved.
+// The regular USB mailbox and the ordinary reader never use this path.
+void RBFinishStandaloneMeasurement(void);
+
 typedef void (^RBMailboxTeardown)(NSDictionary *suite, BOOL timedOut, void (^done)(BOOL idle));
 
 // One instance per validation process. All app callbacks run on the main

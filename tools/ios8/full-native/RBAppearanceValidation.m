@@ -21,6 +21,7 @@
 
 @interface UIViewController (RBAppearanceReader)
 - (void)applyTypographyOptions:(NSDictionary *)options;
+- (UIEdgeInsets)readingInsetsForWidth:(CGFloat)width;
 - (void)rebuildPagesAtOffset:(NSUInteger)anchor;
 - (NSUInteger)visibleTextAnchor;
 - (void)recordReadingPosition;
@@ -232,6 +233,8 @@ static UIView *RBFindControl(UIView *root,Class cls,NSString *label){
         positions.followsPlayback=NO;[r rebuildPagesAtOffset:range.rangeValue.location];[r recordReadingPosition];[r savePosition];
         self.anchor=[r visibleTextAnchor];self.savedReading=positions.readingPosition;self.savedListening=positions.listeningPosition;
         self.originalText=[chapter[@"text"] string];self.originalWidth=text.attributedTextContentView.frame.size.width;self.originalHeight=text.bounds.size.height;
+        UIEdgeInsets portrait=[r readingInsetsForWidth:768];
+        if(![self check:portrait.left==56&&portrait.right==56 name:@"defaultPortraitSideMargins"])return;
         NSMutableDictionary *changed=[options mutableCopy];changed[@"fontSize"]=@28;changed[@"fontFamily"]=@"Palatino";changed[@"theme"]=@"night";changed[@"lineHeightMultiple"]=@1.4;changed[@"horizontalMargin"]=@80;changed[@"verticalMargin"]=@32;
         changed[@"customCSS"]=@"p { margin-bottom: 17pt; }";
         self.changed=RBValidatedReadingOptions(changed);[r applyTypographyOptions:self.changed];[self advance];break;
@@ -241,10 +244,22 @@ static UIView *RBFindControl(UIView *root,Class cls,NSString *label){
         NSParagraphStyle *style=marker.length?[text.attributedString attribute:NSParagraphStyleAttributeName atIndex:marker.location effectiveRange:NULL]:nil;
         if(![self check:RBNear(style.paragraphSpacing,17) name:@"customCSSMappedToNativeChapter"])return;
         UIEdgeInsets margins=text.contentInset;
-        double expected=text.bounds.size.width-160;
-        self.report[@"originalTextWidth"]=@(self.originalWidth);self.report[@"newTextWidth"]=@(text.attributedTextContentView.frame.size.width);
-        if(![self check:[options isEqual:self.changed]&&margins.left==80&&margins.right==80&&margins.top==32&&margins.bottom==32 name:@"appliedBookAppearanceAndMargins"])return;
-        if(![self check:RBNear(text.attributedTextContentView.frame.size.width,expected)&&text.attributedTextContentView.frame.size.width<self.originalWidth name:@"nativeContentWidthChanged"])return;
+        // A 760-point reading column on a 1024-point iPad leaves 132 points
+        // per side with either preference. Check the real frame independently
+        // and exercise the uncapped portrait layout on every run.
+        CGFloat width=text.bounds.size.width,actual=text.attributedTextContentView.frame.size.width;
+        CGFloat original=MIN(760,MAX(180,width-2*56)),expected=MIN(760,MAX(180,width-2*80));
+        CGFloat side=(width-expected)/2;
+        UIEdgeInsets portrait=[r readingInsetsForWidth:768],landscape=[r readingInsetsForWidth:1024];
+        self.report[@"originalTextWidth"]=@(self.originalWidth);self.report[@"newTextWidth"]=@(actual);
+        self.report[@"marginGeometry"]=@{@"viewport":@(width),@"expectedTextWidth":@(expected),@"expectedSide":@(side),
+            @"left":@(margins.left),@"right":@(margins.right),@"top":@(margins.top),@"bottom":@(margins.bottom),
+            @"optionsMatch":@([options isEqual:self.changed])};
+        if(![self check:[options isEqual:self.changed]&&[options[@"horizontalMargin"] doubleValue]==80&&
+            RBNear(margins.left,side)&&RBNear(margins.right,side)&&margins.top==32&&margins.bottom==32 name:@"appliedBookAppearanceAndMargins"])return;
+        if(![self check:portrait.left==80&&portrait.right==80&&landscape.left==132&&landscape.right==132 name:@"portraitMarginsAndLandscapeColumnCap"])return;
+        if(![self check:RBNear(self.originalWidth,original)&&RBNear(actual,expected)&&
+            RBNear(self.originalWidth-actual,original-expected) name:@"nativeContentWidthChanged"])return;
         if(![self check:[self pageContains:self.anchor]&&[self.originalText isEqual:[text.attributedString string]] name:@"marginReflowPreservesTextAnchor"])return;
         if(![self check:[positions.readingPosition isEqual:self.savedReading]&&((!self.savedListening&&!positions.listeningPosition)||[positions.listeningPosition isEqual:self.savedListening]) name:@"appearanceDoesNotChangeStoredPositions"])return;
         [r toggleFullscreen];[self advance];break;

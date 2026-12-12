@@ -176,7 +176,7 @@ class WorkerTests(unittest.TestCase):
         self.process = SimpleNamespace(launch=AsyncMock(return_value=123))
         self.provider = Mock(side_effect=session)
         modules = patch.dict(sys.modules, {
-            "pymobiledevice3.lockdown": SimpleNamespace(create_using_usbmux=self.connect),
+            "minstrel_usb": SimpleNamespace(open_paired_usb=self.connect),
             "pymobiledevice3.services.dvt.instruments.dvt_provider": SimpleNamespace(DvtProvider=self.provider),
             "pymobiledevice3.services.dvt.instruments.process_control":
                 SimpleNamespace(ProcessControl=lambda dvt: session(self.process)),

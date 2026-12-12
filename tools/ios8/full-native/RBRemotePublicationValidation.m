@@ -6,6 +6,7 @@
 #import "RBLibraryCatalog.h"
 #import "RBRenderedFind.h"
 #import "RBTextAudit.h"
+#import "RBOnlineReadingWindow.h"
 #import "RBStorytellerLogin.h"
 #import "RBStorytellerAcquisition.h"
 #import "RBStorytellerPosition.h"
@@ -349,8 +350,37 @@ static NSDictionary *Exercise(void) {
         checks[@"onlineRepairsCorruptNarrationOnce"]=@([book extractAudio:Sound inFolder:folder maximumBytes:192*1024 error:nil]&&
             [[NSData dataWithContentsOfFile:[folder stringByAppendingPathComponent:Sound]] isEqual:payload]&&client.requests==before+1);
         before=client.requests;
-        checks[@"onlineRepairsCorruptStructureOnce"]=@(Damage(again.structurePath,38)&&
-            [again openForReading:nil].chapterPaths.count==7&&client.requests==before+1);
+        RBTextAudit *reader=Damage(again.structurePath,38)?[again openForReading:nil]:nil;
+        checks[@"onlineRepairsCorruptStructureOnce"]=@(reader.chapterPaths.count==7&&client.requests==before+1);
+        NSDictionary *options=@{@"fontSize":@22,@"customCSS":@"p { margin-bottom: 12pt; }"};
+        RBOnlineReadingWindow *window=[[RBOnlineReadingWindow alloc] initWithReader:reader options:options];
+        checks[@"pagedWindowMatchesOnlyThisReaderAndStyle"]=@(window&&[window matchesReader:reader options:options]&&
+            ![window matchesReader:reader options:@{@"fontSize":@22}]&&![window matchesReader:[RBTextAudit new] options:options]&&
+            ![[RBOnlineReadingWindow alloc] initWithReader:reader options:@{@"continuousReading":@YES}]&&
+            ![[RBOnlineReadingWindow alloc] initWithReader:reader options:@{@"findTextOnly":@YES}]);
+        NSString *first=ChapterName(0),*second=ChapterName(1),*art=ChapterName(5);
+        // Keep this separate from the byte-count assertions above. The new
+        // publication has its own cache lease and chapter 6 is never fetched.
+        BOOL seeded=[again materialize:first inFolder:reader.cache error:nil]&&
+            [again materialize:second inFolder:reader.cache error:nil]&&
+            [again materialize:art inFolder:reader.cache error:nil];
+        before=client.requests;
+        NSDictionary *page=[window displayChapter:first error:nil];
+        BOOL ahead=[window prepareIfCached:second];
+        NSDictionary *other=[window displayChapter:second error:nil];
+        checks[@"pagedWarmAndReturnWithoutRequests"]=@(seeded&&page&&other&&ahead&&page!=other&&
+            [window displayChapter:first error:nil]==page&&client.requests==before&&window.reusedChapterCount==2);
+        checks[@"pagedSkipsUncachedAndIllustrated"]=@(![window prepareIfCached:art]&&
+            ![window prepareIfCached:ChapterName(6)]&&client.requests==before);
+        NSString *onDisk=[reader.cache stringByAppendingPathComponent:first];
+        BOOL damaged=Damage(onDisk,4);
+        NSDictionary *repaired=[window displayChapter:first error:nil];
+        checks[@"pagedCorruptionRefetchesSource"]=@(damaged&&page!=repaired&&
+            [page[@"selectableText"] isEqual:repaired[@"selectableText"]]&&client.requests==before+1&&
+            [again hasCachedChapter:first inFolder:reader.cache]&&window.reusedChapterCount==2);
+        [window invalidate];
+        checks[@"pagedDiscardStopsPreparation"]=@(![window matchesReader:reader options:options]&&
+            ![window prepareIfCached:second]&&client.requests==before+1);
         CheckOfflineHandoff(checks,client.bytes,audio,folder);
         sent=client.sent;[book cancel];
         checks[@"onlineCancellationStopsRequests"]=@(book.cancelled&&client.stopped&&

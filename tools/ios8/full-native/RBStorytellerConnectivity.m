@@ -1,5 +1,9 @@
 #import "RBStorytellerConnectivity.h"
 #import "RBStorytellerLogin.h"
+#if defined(RB_VALIDATION_MAILBOX) && RB_VALIDATION_MAILBOX
+#import "RBValidationMailbox.h"
+extern NSString *const RBStandaloneHealthArgument;
+#endif
 #import <Security/Security.h>
 #import <ifaddrs.h>
 #import <net/if.h>
@@ -30,7 +34,7 @@ static NSArray *WiFiIPv4(void){
 @property(nonatomic,strong) NSMutableData *data;
 @property(nonatomic,strong) NSData *root;
 @property(nonatomic) NSInteger httpStatus;
-@property(nonatomic) BOOL scoped,done,trustEvaluated,trustSucceeded;
+@property(nonatomic) BOOL scoped,done,trustEvaluated,trustSucceeded,systemHealth;
 - (void)start:(BOOL)scoped;
 @end
 @implementation RBSTConnectivityProbe
@@ -43,21 +47,34 @@ static NSArray *WiFiIPv4(void){
     NSURL *url=[NSURL URLWithString:@"/api/health" relativeToURL:self.origin].absoluteURL;
     NSMutableURLRequest *request=[NSMutableURLRequest requestWithURL:url cachePolicy:NSURLRequestReloadIgnoringLocalCacheData timeoutInterval:10];
     request.HTTPShouldHandleCookies=NO;
+    if(self.systemHealth){
+        request.allowsCellularAccess=NO;
+        [request setValue:@"no-store" forHTTPHeaderField:@"Cache-Control"];
+        [request setValue:@"identity" forHTTPHeaderField:@"Accept-Encoding"];
+    }
     [[self.session dataTaskWithRequest:request] resume];
 }
 - (void)finish:(NSError *)error {
     if(self.done)return;self.done=YES;
     id object=self.data.length?[NSJSONSerialization JSONObjectWithData:self.data options:0 error:nil]:nil;
-    BOOL healthy=!error&&self.httpStatus==200&&[object isKindOfClass:[NSDictionary class]]&&[object[@"status"] isEqual:@"healthy"];
+    BOOL healthy=!error&&self.httpStatus==200&&self.data.length>=1&&self.data.length<=4096&&
+        [object isKindOfClass:[NSDictionary class]]&&[object[@"status"] isEqual:@"healthy"];
     NSMutableDictionary *phase=[@{@"healthy":@(healthy),@"httpStatus":@(self.httpStatus),@"bytes":@(self.data.length),
         @"explicitAnchorEvaluated":@(self.trustEvaluated),@"explicitAnchorSucceeded":@(self.trustSucceeded)} mutableCopy];
-    if(error){phase[@"errorDomain"]=error.domain;phase[@"errorCode"]=@(error.code);}
+    if(error&&!self.systemHealth){phase[@"errorDomain"]=error.domain;phase[@"errorCode"]=@(error.code);}
     self.report[self.scoped?@"scopedDevelopmentCA":@"normalSystemTrust"]=phase;
     NSURLSession *old=self.session;self.session=nil;[old invalidateAndCancel];
-    if(!self.scoped&&self.root.length){[self start:YES];return;}
+    if(!self.systemHealth&&!self.scoped&&self.root.length){[self start:YES];return;}
     self.report[@"finishedAt"]=[NSDate date];
-    self.report[@"ok"]=@([self.report[@"normalSystemTrust"][@"healthy"] boolValue]||[self.report[@"scopedDevelopmentCA"][@"healthy"] boolValue]);
-    [self.report writeToFile:ReportPath(@"native-storyteller-connectivity.plist") atomically:YES];
+    BOOL passed=[self.report[@"normalSystemTrust"][@"healthy"] boolValue]||
+        (!self.systemHealth&&[self.report[@"scopedDevelopmentCA"][@"healthy"] boolValue]);
+    self.report[@"ok"]=passed?@YES:@NO;
+    if(![self.report writeToFile:ReportPath(@"native-storyteller-connectivity.plist") atomically:YES]){
+        self.label.text=@"Could not save the Storyteller check.";return;
+    }
+#if defined(RB_VALIDATION_MAILBOX) && RB_VALIDATION_MAILBOX
+    if(self.systemHealth)RBFinishStandaloneMeasurement();
+#endif
     self.label.text=[self.report[@"normalSystemTrust"][@"healthy"] boolValue]?@"Storyteller HTTPS reachable with normal system trust.":[self.report[@"scopedDevelopmentCA"][@"healthy"] boolValue]?@"HTTPS reachable; development CA verified only for this test.":@"Storyteller connectivity check did not pass.";
 }
 - (void)URLSession:(NSURLSession *)session task:(NSURLSessionTask *)task willPerformHTTPRedirection:(NSHTTPURLResponse *)response newRequest:(NSURLRequest *)request completionHandler:(void(^)(NSURLRequest *))completionHandler {
@@ -96,7 +113,9 @@ static NSArray *WiFiIPv4(void){
 }
 - (void)URLSession:(NSURLSession *)session dataTask:(NSURLSessionDataTask *)task didReceiveResponse:(NSURLResponse *)response completionHandler:(void(^)(NSURLSessionResponseDisposition))completionHandler {
     if(session!=self.session||self.done){completionHandler(NSURLSessionResponseCancel);return;}
-    if(![response isKindOfClass:[NSHTTPURLResponse class]]||!RBStorytellerSameOrigin(self.origin,response.URL)||![response.URL.path isEqual:@"/api/health"]||response.expectedContentLength>4096){
+    if(![response isKindOfClass:[NSHTTPURLResponse class]]||!RBStorytellerSameOrigin(self.origin,response.URL)||
+       ![response.URL.path isEqual:@"/api/health"]||response.expectedContentLength>4096||
+       (self.systemHealth&&![response.URL.absoluteString isEqual:[self.origin.absoluteString stringByAppendingString:@"/api/health"]])){
         completionHandler(NSURLSessionResponseCancel);[self finish:[NSError errorWithDomain:@"Minstrel.Connectivity" code:2 userInfo:nil]];return;
     }
     self.httpStatus=[(NSHTTPURLResponse *)response statusCode];completionHandler(NSURLSessionResponseAllow);
@@ -112,6 +131,13 @@ static NSArray *WiFiIPv4(void){
 @end
 BOOL RBRunStorytellerConnectivityIfRequested(UIViewController *controller,NSArray *arguments){
     if(![[NSBundle mainBundle].bundleIdentifier isEqual:@"local.dev.minstreltext.validation"])return NO;
+    BOOL systemHealth=NO;
+#if defined(RB_VALIDATION_MAILBOX) && RB_VALIDATION_MAILBOX
+    if([arguments containsObject:RBStandaloneHealthArgument]){
+        if(arguments.count!=2||![arguments.lastObject isEqual:RBStandaloneHealthArgument])return NO;
+        systemHealth=YES;
+    }
+#endif
     NSString *prefix=@"--verify-storyteller-health=";
     NSString *address=nil;
     for(NSString *arg in arguments)if([arg hasPrefix:prefix])address=[arg substringFromIndex:prefix.length];
@@ -119,7 +145,8 @@ BOOL RBRunStorytellerConnectivityIfRequested(UIViewController *controller,NSArra
     UILabel *label=[[UILabel alloc] initWithFrame:CGRectInset(controller.view.bounds,20,20)];
     label.autoresizingMask=UIViewAutoresizingFlexibleWidth|UIViewAutoresizingFlexibleHeight;label.numberOfLines=0;label.textAlignment=NSTextAlignmentCenter;
     controller.view.backgroundColor=[UIColor whiteColor];[controller.view addSubview:label];label.text=@"Checking isolated Storyteller network access…";
-    NSMutableDictionary *report=[@{@"runID":[NSUUID UUID].UUIDString,@"startedAt":[NSDate date],@"wifiIPv4":WiFiIPv4(),@"trustStoreModified":@NO} mutableCopy];
+    NSMutableDictionary *report=[@{@"runID":[NSUUID UUID].UUIDString,@"startedAt":[NSDate date],@"trustStoreModified":@NO} mutableCopy];
+    if(!systemHealth)report[@"wifiIPv4"]=WiFiIPv4();
     if(!address){
         report[@"ok"]=@YES;report[@"finishedAt"]=[NSDate date];
         [report writeToFile:ReportPath(@"native-storyteller-network.plist") atomically:YES];label.text=@"Wi-Fi diagnostic recorded.";return YES;
@@ -128,6 +155,9 @@ BOOL RBRunStorytellerConnectivityIfRequested(UIViewController *controller,NSArra
     if(!origin){report[@"ok"]=@NO;report[@"reason"]=@"Invalid HTTPS origin";[report writeToFile:ReportPath(@"native-storyteller-connectivity.plist") atomically:YES];label.text=@"Invalid HTTPS origin.";return YES;}
     report[@"origin"]=origin.absoluteString;
     RBSTConnectivityProbe *probe=[RBSTConnectivityProbe new];probe.origin=origin;probe.report=report;probe.label=label;
+    // The pinned, standalone iPad check measures the same system trust as
+    // the reader. It never opens the optional diagnostic CA or sends a token.
+    if(systemHealth){probe.systemHealth=YES;[probe start:NO];return YES;}
     // A public certificate, not a credential. Bounded and only loaded
     // for the isolated validation launch from its private Documents.
     NSString *rootPath=ReportPath(@"Storyteller-Dev-Root.cer");

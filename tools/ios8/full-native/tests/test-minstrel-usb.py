@@ -1,14 +1,16 @@
 """Offline transport tests. The pymobiledevice3 stack is replaced before enumeration."""
 import hashlib
 from io import BytesIO
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 import plistlib
+import sys
 import tempfile
 from types import SimpleNamespace
 import unittest
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, Mock, call, patch
 from zipfile import ZipFile
 
+import minstrel_launch as launcher
 import minstrel_usb as usb
 
 
@@ -22,7 +24,8 @@ class Files:
         self.corrupt = False
 
     async def listdir(self, directory):
-        return [Path(p).name for p in set(self.data) | self.dirs if str(Path(p).parent) == directory]
+        # AFC paths always use iOS separators, even on a Windows host.
+        return [p.name for p in map(PurePosixPath, set(self.data) | self.dirs) if str(p.parent) == directory]
 
     async def stat(self, path):
         if path in self.dirs:
@@ -99,6 +102,135 @@ def reader(extra=b"", identity="urn:minstrel:native-reader-fixture-v1"):
         archive.writestr("Book/package.opf", f"<identifier>{identity}</identifier>")
         archive.writestr("Book/reader.xhtml", extra)
     return buf.getvalue()
+
+
+class PairedClient(SimpleNamespace):
+    """Expose the few client operations used by both paired-USB entry points."""
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *_):
+        await self.close()
+
+
+class PairedUSBTests(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        self.serial = "12abcdef" * 5
+        self.options = dict(serial=self.serial, connection_type="USB", autopair=False)
+        self.initial = PairedClient(udid=self.serial.upper(), paired=False, product_version="6.1.3",
+                                    close=AsyncMock())
+        self.user = PairedClient(udid=self.serial, paired=True, product_version="6.1.3",
+                                 product_type="iPad2,6", close=AsyncMock(),
+                                 get_value=AsyncMock(side_effect=lambda key:
+                                 {"ProductType": "iPad2,6", "ProductVersion": "6.1.3"}[key]))
+        # Opaque stand-ins only. Expose no real pairing, storage or service API.
+        self.folder, self.record = object(), object()
+        self.cache = Mock(return_value=self.folder)
+        self.lookup = Mock(return_value=self.record)
+        self.open = AsyncMock(side_effect=self.client)
+        self.platform = SimpleNamespace(platform="win32")
+        devices = AsyncMock(return_value=[mux(self.serial), mux(self.serial, False)])
+        for p in (patch.object(usb, "sys", self.platform), patch.dict(sys.modules, {
+            "pymobiledevice3": SimpleNamespace(),
+            "pymobiledevice3.lockdown": SimpleNamespace(create_using_usbmux=self.open),
+            "pymobiledevice3.pair_records": SimpleNamespace(
+                create_pairing_records_cache_folder=self.cache, get_local_pairing_record=self.lookup),
+            "pymobiledevice3.usbmux": SimpleNamespace(list_devices=devices),
+            "pymobiledevice3.services.house_arrest": SimpleNamespace(HouseArrestService=object),
+            "pymobiledevice3.services.installation_proxy": SimpleNamespace(InstallationProxyService=object),
+        })):
+            p.start()
+            self.addCleanup(p.stop)
+
+    async def client(self, **options):
+        self.assertIs(options["autopair"], False)
+        self.assertEqual(options["connection_type"], "USB")
+        if "pair_record" not in options:
+            return self.initial
+        self.initial.close.assert_awaited_once_with()
+        self.assertIs(options["pair_record"], self.record)
+        return self.user
+
+    def assert_user_retry(self):
+        self.cache.assert_called_once_with()
+        self.lookup.assert_called_once_with(self.serial, self.folder)
+        self.assertEqual(self.open.await_args_list, [call(**self.options),
+                                                     call(**self.options, pair_record=self.record)])
+        self.initial.close.assert_awaited_once_with()
+        self.user.close.assert_awaited_once_with()
+
+    async def test_windows_uses_existing_user_trust_only_for_selected_usb_ipad(self):
+        async with usb.connect(self.serial) as link:
+            self.assertIs(link._device, self.user)
+            self.assertEqual((link.model, link.os), ("iPad2,6", "6.1.3"))
+            self.user.close.assert_not_awaited()
+        self.assert_user_retry()
+
+    async def test_launch_preflight_uses_same_windows_fallback(self):
+        await launcher._usb("_check", self.serial, "6.1.3", "--minstrel-remote")
+        self.assert_user_retry()
+
+    async def test_launch_preflight_rechecks_fallback_identity(self):
+        for edits in (dict(paired=False), dict(udid="0" * 40), dict(product_version="6.1.4"),
+                      dict(product_type="iPhone4,1")):
+            with self.subTest(edits=edits), patch.multiple(self.user, **edits), self.assertRaises(launcher.LaunchError):
+                await launcher._usb("_check", self.serial, "6.1.3", "--minstrel-remote")
+            self.assert_user_retry()
+            for mock in (self.initial.close, self.user.close, self.open, self.cache, self.lookup):
+                mock.reset_mock()
+
+    async def test_no_autopair_or_non_usb_connection(self):
+        for changed in (dict(autopair=True), dict(autopair=0), dict(connection_type="Network"), dict(serial="")):
+            with self.subTest(changed=changed), self.assertRaises(ValueError):
+                await usb.open_paired_usb(**dict(self.options, **changed))
+        self.open.assert_not_called()
+        self.cache.assert_not_called()
+        self.lookup.assert_not_called()
+
+    async def test_local_lookup_requires_windows_unpaired_matching_classic_identity(self):
+        for platform, serial, edits in (
+                ("linux", self.serial, dict(paired=False)), ("darwin", self.serial, dict(paired=False)),
+                ("win32", self.serial, dict(paired=True)),
+                ("win32", self.serial, dict(udid="0" * 40)), ("win32", self.serial, dict(udid=None)),
+                ("win32", self.serial, dict(product_version="6.1.4")),
+                ("win32", self.serial, dict(product_version="8.4.1")),
+                ("win32", "1" * 39, dict(udid="1" * 39)), ("win32", "x" * 40, dict(udid="x" * 40))):
+            with self.subTest(platform=platform, edits=edits), patch.multiple(self.initial, **edits):
+                self.platform.platform = platform
+                options = dict(self.options, serial=serial)
+                device = await usb.open_paired_usb(**options)
+                self.assertIs(device, self.initial)
+                self.open.assert_awaited_once_with(**options)
+                self.open.reset_mock()
+                await device.close()
+        self.cache.assert_not_called()
+        self.lookup.assert_not_called()
+
+    async def test_missing_local_trust_does_not_initiate_pairing(self):
+        self.lookup.return_value = None
+        with self.assertRaises(ValueError):
+            async with usb.connect(self.serial):
+                self.fail("unpaired device accepted")
+        self.open.assert_awaited_once_with(**self.options)
+        self.lookup.assert_called_once_with(self.serial, self.folder)
+        self.initial.close.assert_awaited_once_with()
+
+    async def test_lookup_error_closes_initial_client(self):
+        self.lookup.side_effect = PermissionError()
+        with self.assertRaises(PermissionError):
+            await usb.open_paired_usb(**self.options)
+        self.open.assert_awaited_once_with(**self.options)
+        self.initial.close.assert_awaited_once_with()
+
+    async def test_local_record_cannot_authorize_unpaired_or_different_device(self):
+        for edits in (dict(paired=False), dict(udid="0" * 40), dict(udid=None)):
+            with self.subTest(edits=edits), patch.multiple(self.user, **edits), self.assertRaises(ValueError):
+                async with usb.connect(self.serial):
+                    self.fail("untrusted fallback device accepted")
+            self.assert_user_retry()
+            self.user.get_value.assert_not_awaited()
+            for mock in (self.initial.close, self.user.close, self.open, self.cache, self.lookup):
+                mock.reset_mock()
 
 
 class TransportTests(unittest.IsolatedAsyncioTestCase):

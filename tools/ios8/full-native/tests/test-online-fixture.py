@@ -18,6 +18,9 @@ fixture = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(fixture)
 LIVE = "native-online-live.plist"
 SYNTHETIC = "native-online-fixture.plist"
+HEALTH = "native-storyteller-connectivity.plist"
+ORIGIN = "https://192.168.137.1:18443"
+RUN_ID = "FACEA123-FACB-4A00-8100-CDEFAABCDEF0"
 START = datetime(2026, 12, 12, 10)
 PRIVATE = "PRIVATE-CONTENT"
 
@@ -26,6 +29,7 @@ def report(start=START):
     checks = """approved catalog uniqueReadAlong coldPinned coldTitle coldIndex titleImagePending
         imageMaterialized imageRendered adjacentSpine firstChapterMapped currentAudioPrepared
         adjacentWarmed adjacentChapterMapped adjacentAudioPrepared returnedToFirstChapter
+        preparedForward preparedReturn
         cachedNavigationWithoutRequests coldCacheReleased previewPinned previewIndexed
         primedTitle previewReusedWithoutRequests previewCacheReleased newPreviewsReleased"""
     return dict(
@@ -34,6 +38,7 @@ def report(start=START):
         timings=dict(catalogSeconds=0.1, coldOpenSeconds=1.5, coldRenderSeconds=2,
                      titleImageSeconds=0.25, firstChapterSeconds=0.3, currentAudioSeconds=2.1,
                      bothTracksCachedSeconds=3.0, adjacentChapterSeconds=0.3,
+                     prepareAdjacentTextSeconds=0.2, preparedForwardSeconds=0.01, preparedBackSeconds=0.02,
                      adjacentAudioSeconds=0.5, backRenderSeconds=0.1, catalogPreparationSeconds=1.3,
                      primedOpenSeconds=0, primedRenderSeconds=0.2),
         counts=dict(coldTitlePayloadBytes=980073, primedTitlePayloadBytes=980073,
@@ -46,6 +51,35 @@ def failure(phase="approval"):
     return dict(startedAt=START, finishedAt=START, phase=phase, ok=False, checks={}, timings={}, counts={})
 
 
+def health_report(run=RUN_ID, start=START):
+    return dict(runID=run, origin=ORIGIN, startedAt=start, finishedAt=start + timedelta(seconds=1),
+                ok=True, trustStoreModified=False, normalSystemTrust=dict(
+                    healthy=True, httpStatus=200, bytes=20,
+                    explicitAnchorEvaluated=False, explicitAnchorSucceeded=False))
+
+
+class HealthLauncherTests(unittest.IsolatedAsyncioTestCase):
+    async def test_health_is_pinned_and_never_a_mailbox_argument(self):
+        module = importlib.util.spec_from_file_location("classic", Path(__file__).with_name("minstrel_classic.py"))
+        classic = importlib.util.module_from_spec(module)
+        module.loader.exec_module(classic)
+        flag = "--verify-storyteller-health=" + ORIGIN
+        device = SimpleNamespace(paired=True, product_version="6.1.3")
+        with patch.object(classic, "_launch", AsyncMock()) as launch:
+            await classic.launch_storyteller_health(device)
+            with self.assertRaises(ValueError):
+                await classic.launch_checks(device, [flag])
+            launch.assert_awaited_once_with(device, [flag])
+        proxy = MagicMock()
+        with patch.dict(sys.modules, {"pymobiledevice3.services.installation_proxy":
+                                      SimpleNamespace(InstallationProxyService=proxy)}):
+            for args in ([flag + "/"], [flag.replace("https:", "http:")], [flag.replace("18443", "18445")],
+                         [flag + "?key=x"], [flag, "--minstrel-remote"], [flag, flag], [flag + "/api/health"]):
+                with self.assertRaises(ValueError):
+                    await classic._launch(device, args)
+        proxy.assert_not_called()
+
+
 class OnlineRunnerTests(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
@@ -55,7 +89,8 @@ class OnlineRunnerTests(unittest.IsolatedAsyncioTestCase):
                                       listdir=AsyncMock(), read=AsyncMock(), _close_files=AsyncMock())
         self.connect = MagicMock()
         self.connect.return_value.__aenter__.return_value = self.device
-        self.launch = SimpleNamespace(launch_online_live=AsyncMock(), launch_online_fixture=AsyncMock())
+        self.launch = SimpleNamespace(launch_online_live=AsyncMock(), launch_online_fixture=AsyncMock(),
+                                      launch_storyteller_health=AsyncMock())
         self.output = io.StringIO()
         for context in (
             patch.dict(sys.modules, {"minstrel_usb": SimpleNamespace(connect=self.connect),
@@ -72,6 +107,85 @@ class OnlineRunnerTests(unittest.IsolatedAsyncioTestCase):
         self.device.listdir.side_effect = [[name] if data is not None else [] for data in messages]
         self.device.read.side_effect = [data for data in messages if data is not None]
         await fixture.measure(self.destination, live=live)
+
+    async def run_health(self, *messages):
+        self.device.listdir.side_effect = [[HEALTH] if data is not None else [] for data in messages]
+        self.device.read.side_effect = [data for data in messages if data is not None]
+        await fixture.measure(self.destination, health=True)
+
+    async def test_health_only_saves_trust_and_status(self):
+        payload = plistlib.dumps(health_report()).replace(b"</plist>", b"<!-- PRIVATE-CONTENT --></plist>")
+        await self.run_health(None, None, payload)
+        self.launch.launch_storyteller_health.assert_awaited_once_with(self.device._device)
+        self.launch.launch_online_fixture.assert_not_awaited()
+        self.launch.launch_online_live.assert_not_awaited()
+        self.device._close_files.assert_awaited_once()
+        self.device.read.assert_awaited_once_with(HEALTH)
+        data = self.destination.read_bytes()
+        self.assertEqual(plistlib.loads(data), dict(ok=True, trustStoreModified=False,
+                         normalSystemTrust=dict(healthy=True, httpStatus=200, bytes=20)))
+        for text in (PRIVATE, RUN_ID, ORIGIN, "192.168.137.1", "Approve"):
+            self.assertNotIn(text.encode(), data)
+            self.assertNotIn(text, self.output.getvalue())
+        self.assertIn("HTTP 200", self.output.getvalue())
+        if os.name == "posix":
+            self.assertEqual(self.destination.stat().st_mode & 0o077, 0)
+
+    async def test_health_requires_new_uuid_and_fresh_timestamps(self):
+        past = START - timedelta(minutes=5)
+        older = START - timedelta(minutes=10)
+        before = plistlib.dumps(health_report(start=past))
+        repeat = plistlib.dumps(health_report(run=RUN_ID.lower()), fmt=plistlib.FMT_BINARY)
+        stale = plistlib.dumps(health_report(run=RUN_ID[:-1] + "1", start=older))
+        new = plistlib.dumps(health_report(run=RUN_ID[:-1] + "2"))
+        await self.run_health(before, repeat, stale, new)
+        self.assertEqual(self.device.read.await_args_list, [call(HEALTH)] * 4)
+
+    async def test_health_timeout_on_same_report(self):
+        self.device.listdir.return_value = [HEALTH]
+        self.device.read.return_value = plistlib.dumps(health_report())
+        with self.assertRaises(TimeoutError):
+            await fixture.measure(self.destination, health=True)
+        self.assertFalse(self.destination.exists())
+
+    async def test_health_rejects_mismatches_and_scoped_only_success(self):
+        scoped = health_report()
+        scoped["scopedDevelopmentCA"] = dict(healthy=True, httpStatus=200, bytes=20)
+        scoped["normalSystemTrust"]["healthy"] = False
+        reports = [scoped, dict(health_report(), wifiIPv4=[PRIVATE]), dict(health_report(), origin=ORIGIN + "/"),
+                   dict(health_report(), finishedAt=START - timedelta(seconds=5))]
+        for key, values in (("runID", [PRIVATE, "00000000-0000-0000-0000-000000000000", True]),
+                            ("origin", [PRIVATE, ORIGIN.replace("18443", "18445")]),
+                            ("ok", [1, False]), ("trustStoreModified", [True, 0]), ("normalSystemTrust", [PRIVATE])):
+            for value in values:
+                reports.append(dict(health_report(), **{key: value}))
+        for key, values in (("healthy", [1, False]), ("httpStatus", [206, 503, 200.0, PRIVATE]),
+                            ("bytes", [0, -1, 4097, True, 1.0]),
+                            ("explicitAnchorEvaluated", [True, 0]), ("explicitAnchorSucceeded", [True, 0])):
+            for value in values:
+                item = health_report()
+                item["normalSystemTrust"][key] = value
+                reports.append(item)
+        for item in reports:
+            with self.assertRaises((ValueError, RuntimeError)) as caught:
+                await self.run_health(None, plistlib.dumps(item))
+            self.assertNotIn(PRIVATE, str(caught.exception))
+            self.assertFalse(self.destination.exists())
+        self.assertNotIn(PRIVATE, self.output.getvalue())
+        for size in (1, 4096):
+            item = health_report()
+            item["normalSystemTrust"]["bytes"] = size
+            self.assertTrue(fixture._health_summary(item)["ok"])
+
+    async def test_health_rejects_wrong_device_or_mixed_modes_before_launch(self):
+        with self.assertRaises(ValueError):
+            await fixture.measure(self.destination, health=True, live=True)
+        self.connect.assert_not_called()
+        self.device.os = "6.1.4"
+        with self.assertRaises(ValueError):
+            await fixture.measure(self.destination, health=True)
+        self.launch.launch_storyteller_health.assert_not_awaited()
+        self.device.read.assert_not_awaited()
 
     async def test_live_success_rewrites_only_metrics(self):
         data = plistlib.dumps(report()).replace(b"</plist>", b"<!-- PRIVATE-CONTENT --></plist>")

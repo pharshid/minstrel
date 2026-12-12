@@ -1,5 +1,6 @@
 #if defined(RB_VALIDATION_MAILBOX) && RB_VALIDATION_MAILBOX
 #import "RBOnlineLiveValidation.h"
+#import "RBValidationMailbox.h"
 #import "RBOPDSCatalog.h"
 #import "RBOPDSController.h"
 #import "RBRangeClient.h"
@@ -7,6 +8,7 @@
 #import "RBStorytellerAcquisition.h"
 #import "RBStorytellerLogin.h"
 #import "RBTextAudit.h"
+#import "RBOnlineReadingWindow.h"
 #import <AVFoundation/AVFoundation.h>
 #import <dispatch/dispatch.h>
 #include <math.h>
@@ -198,7 +200,8 @@ static BOOL SilentPreparation(NSString *path,NSDictionary *cue){
     if(![self check:@"adjacentSpine" passed:index!=NSNotFound&&index+1<reader.chapterPaths.count&&
          [reader.chapterPaths[index+1] isEqual:two]])return NO;
     double start=Now();
-    NSDictionary *first=[self render:one reader:reader];
+    RBOnlineReadingWindow *window=[[RBOnlineReadingWindow alloc] initWithReader:reader options:reader.renderOptions];
+    NSDictionary *first=[window displayChapter:one error:nil];
     self.timings[@"firstChapterSeconds"]=@(Now()-start);
     self.counts[@"firstChapterCharacters"]=@([first[@"text"] length]);
     self.counts[@"firstChapterCues"]=first[@"matched"]?:@0;
@@ -223,10 +226,19 @@ static BOOL SilentPreparation(NSString *path,NSDictionary *cue){
     NSUInteger requests=meter.requests;
     [self step:@"adjacent" label:@"Checking the next chapter from the reading cache…"];
     start=Now();
+    BOOL prepared=[window prepareIfCached:two];
+    self.timings[@"prepareAdjacentTextSeconds"]=@(Now()-start);
+    start=Now();
+    NSDictionary *ahead=[window displayChapter:two error:nil];
+    self.timings[@"preparedForwardSeconds"]=@(Now()-start);
+    if(![self check:@"preparedForward" passed:prepared&&ahead&&window.reusedChapterCount==1])return NO;
+    // Keep an independent uncached render as a reference for content and cost.
+    start=Now();
     NSDictionary *following=[self render:two reader:reader];
     self.timings[@"adjacentChapterSeconds"]=@(Now()-start);
     self.counts[@"adjacentChapterCues"]=following[@"matched"]?:@0;
-    if(![self check:@"adjacentChapterMapped" passed:[following[@"text"] length]>100&&
+    if(![self check:@"adjacentChapterMapped" passed:[ahead[@"selectableText"] isEqual:following[@"selectableText"]]&&
+        [ahead[@"ranges"] isEqual:following[@"ranges"]]&&[ahead[@"matched"] isEqual:following[@"matched"]]&&[following[@"text"] length]>100&&
         [following[@"total"] integerValue]==64&&[following[@"matched"] isEqual:following[@"total"]]])return NO;
     start=Now();
     BOOL primed=[reader prefetchAudio:next protecting:current error:nil];
@@ -236,6 +248,11 @@ static BOOL SilentPreparation(NSString *path,NSDictionary *cue){
     self.timings[@"adjacentAudioSeconds"]=@(Now()-start);
     if(![self check:@"adjacentAudioPrepared" passed:playable])return NO;
     [self step:@"back" label:@"Checking the return to chapter one…"];
+    start=Now();
+    NSDictionary *back=[window displayChapter:one error:nil];
+    self.timings[@"preparedBackSeconds"]=@(Now()-start);
+    if(![self check:@"preparedReturn" passed:back==first&&window.reusedChapterCount==2])return NO;
+    [window invalidate];
     start=Now();
     NSDictionary *again=[self render:one reader:reader];
     self.timings[@"backRenderSeconds"]=@(Now()-start);
@@ -363,6 +380,7 @@ static BOOL SilentPreparation(NSString *path,NSDictionary *cue){
         passed?@"Online reading, illustrations and silent narration preparation passed.":
         @"Online reading check failed. The saved library was left untouched.";
     self.exercise=nil;
+    if(saved&&!self.working)RBFinishStandaloneMeasurement();
 }
 - (void)stop:(NSString *)reason {
     if(self.finished||self.stopReason)return;

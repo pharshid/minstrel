@@ -224,8 +224,8 @@ async def _usb(operation, udid, version, mode, *files):
         if operation != "_check" or not version.startswith("6.") or len(files) != 2:
             raise LaunchError("Unexpected launch helper arguments.")
         material = _legacy_material(_image_pair(*files, version))
-    from pymobiledevice3.lockdown import create_using_usbmux
-    async with await create_using_usbmux(serial=udid, connection_type="USB", autopair=False) as device:
+    from minstrel_usb import open_paired_usb
+    async with await open_paired_usb(serial=udid, connection_type="USB", autopair=False) as device:
         if not device.paired or (device.udid or "").lower() != udid.lower():
             raise LaunchError("Specified device is not paired over USB. No pairing attempted.")
         model = device.product_type or await device.get_value(key="ProductType")

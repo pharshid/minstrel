@@ -18,6 +18,23 @@ static NSString *const RBRequest=@"minstrel-request.json";
 static NSString *const RBStatus=@"minstrel-status.json";
 static NSString *const RBReady=@"minstrel-ready.json";
 
+// Used by the isolated connectivity probe as well as this exit guard.
+NSString *const RBStandaloneHealthArgument=@"--verify-storyteller-health=https://192.168.137.1:18443";
+
+void RBFinishStandaloneMeasurement(void) {
+    // On iOS 6 opening an already running app doesn't pass a second set of
+    // launch arguments. Allow the result label to appear, then exit just the
+    // completed standalone Checks process. The next launch has a fresh cache.
+    NSArray *args=NSProcessInfo.processInfo.arguments;
+    if(![NSBundle.mainBundle.bundleIdentifier isEqual:RBMailboxBundle]||args.count!=2)return;
+    NSString *flag=args.lastObject;
+    if(![flag isEqual:@"--verify-online-fixture"]&&![flag isEqual:@"--verify-online-live"]&&
+       ![flag isEqual:RBStandaloneHealthArgument])return;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW,NSEC_PER_SEC),dispatch_get_main_queue(),^{
+        exit(EXIT_SUCCESS);
+    });
+}
+
 static BOOL RBRegular(NSString *path,struct stat *info) {
     return path.length&&lstat(path.fileSystemRepresentation,info)==0&&S_ISREG(info->st_mode);
 }

@@ -2,6 +2,7 @@
 // The synthetic fixture uses the same range and timestamp contract as Storyteller.
 #ifdef RB_VALIDATION_MAILBOX
 #import "RBRemotePublication.h"
+#import "RBValidationMailbox.h"
 #import "RBTextAudit.h"
 #import "RBParallelDownload.h"
 #import "RBStorytellerLogin.h"
@@ -153,10 +154,11 @@ BOOL RBRunWiFiFixture(NSArray *arguments,UIViewController *controller){
     dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT,0),^{@autoreleasepool{
         [test run];test.report[@"finishedAt"]=[NSDate date];
         NSString *docs=NSSearchPathForDirectoriesInDomains(NSDocumentDirectory,NSUserDomainMask,YES).firstObject;
-        [test.report writeToFile:[docs stringByAppendingPathComponent:@"native-online-fixture.plist"] atomically:YES];
+        BOOL saved=[test.report writeToFile:[docs stringByAppendingPathComponent:@"native-online-fixture.plist"] atomically:YES];
         dispatch_async(dispatch_get_main_queue(),^{
             [UIApplication sharedApplication].idleTimerDisabled=NO;
-            label.text=[test.report[@"ok"] boolValue]?@"Online reading and parallel transfers verified.":@"Online fixture check failed.";
+            label.text=!saved?@"Could not save the test results.":[test.report[@"ok"] boolValue]?@"Online reading and parallel transfers verified.":@"Online fixture check failed.";
+            if(saved)RBFinishStandaloneMeasurement();
         });
     }});
     return YES;

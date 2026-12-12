@@ -128,9 +128,12 @@ static NSString *RBDigest(NSString *file,NSUInteger maximum) {
     [stream close];
     if(n<0||total!=(uint64_t)s.st_size)return nil;
     CC_SHA256_Final(digest,&ctx);
-    NSMutableString *hex=[NSMutableString stringWithCapacity:2*sizeof(digest)];
-    for(NSUInteger i=0;i<sizeof(digest);i++)[hex appendFormat:@"%02x",digest[i]];
-    return hex;
+    static const char digits[]="0123456789abcdef";
+    char hex[2*sizeof(digest)];
+    for(NSUInteger i=0;i<sizeof(digest);i++){
+        hex[2*i]=digits[digest[i]>>4];hex[2*i+1]=digits[digest[i]&15];
+    }
+    return [[NSString alloc] initWithBytes:hex length:sizeof(hex) encoding:NSASCIIStringEncoding];
 }
 // Reading presentation metadata is independent of SMIL cue indexing.
 static CGFloat RBRenderNumber(NSDictionary *options,NSString *key,CGFloat fallback,CGFloat minimum,CGFloat maximum){
@@ -624,6 +627,7 @@ static NSString *RBPublicationCacheRoot(void) {
                 // two files. Cache only the last successful literal reference
                 // of each kind, scoped to this overlay and its relative base.
                 __block NSString *lastText=nil,*lastChapter=nil,*lastAudio=nil,*lastSound=nil;
+                __block NSMutableArray *timeline=nil;
                 RBParVisitor visit=^bool(const RBSMILPar *par){
                     NSString *ref=RBString(par->text);
                     NSRange hash=[ref rangeOfString:@"#"];
@@ -650,13 +654,25 @@ static NSString *RBPublicationCacheRoot(void) {
                         }
                         lastAudio=audio;lastSound=resolved;
                     }
-                    NSString *chapter=lastChapter,*sound=lastSound;
-                    NSMutableDictionary *cue=[@{@"fragment":fragment,@"audio":sound,@"begin":@(par->begin),
-                                              @"role":RBString(par->role)?:@""} mutableCopy];
-                    if(par->hasEnd)cue[@"end"]=@(par->end);
-                    else [requiresDuration addObject:sound];
-                    if(!cues[chapter])cues[chapter]=[NSMutableArray array];
-                    [cues[chapter] addObject:cue];
+                    // Build explicit clips once. If any clip omits its end,
+                    // the later duration pass also checks and clamps explicit
+                    // clips on that source, regardless of cue order.
+                    NSString *role=RBString(par->role)?:@"";
+                    NSDictionary *cue;
+                    if(par->hasEnd){
+                        double end=0;
+                        if(!RBSMILResolveClip(par->begin,true,par->end,false,0,&end)){
+                            failure=@"Invalid resolved audio interval";return false;
+                        }
+                        cue=@{@"fragment":fragment,@"audio":lastSound,@"begin":@(par->begin),@"role":role,@"end":@(end)};
+                    }else{
+                        [requiresDuration addObject:lastSound];
+                        cue=@{@"fragment":fragment,@"audio":lastSound,@"begin":@(par->begin),@"role":role};
+                    }
+                    // Each overlay is associated with exactly one chapter.
+                    // An empty overlay must still fail the missing timeline check.
+                    if(!timeline){timeline=[NSMutableArray array];cues[lastChapter]=timeline;}
+                    [timeline addObject:cue];
                     return true;
                 };
                 size_t visited=0;
@@ -681,12 +697,17 @@ static NSString *RBPublicationCacheRoot(void) {
         if(!duration)return RBFail(error,[NSString stringWithFormat:@"%@: %@",member,problem.localizedDescription?:@"Cannot determine audio duration"]);
         durations[member]=duration;
     }
-    for(NSString *chapter in chapters){
-        for(NSMutableDictionary *cue in cues[chapter]){
+    if(durations.count)for(NSString *chapter in chapters){
+        NSMutableArray *timeline=cues[chapter];
+        for(NSUInteger i=0;i<timeline.count;i++){
+            NSDictionary *cue=timeline[i];
             NSNumber *end=cue[@"end"],*duration=durations[cue[@"audio"]];double resolved=0;
             if(!RBSMILResolveClip([cue[@"begin"] doubleValue],end!=nil,end.doubleValue,duration!=nil,duration.doubleValue,&resolved))
                 return RBFail(error,[NSString stringWithFormat:@"%@: invalid resolved audio interval",chapter]);
-            cue[@"end"]=@(resolved);
+            if(!end||end.doubleValue!=resolved){
+                NSMutableDictionary *updated=[cue mutableCopy];
+                updated[@"end"]=@(resolved);timeline[i]=updated;
+            }
         }
     }
     NSMutableDictionary *titles=[NSMutableDictionary dictionary],*byChapter=[NSMutableDictionary dictionary];
@@ -797,12 +818,17 @@ static NSString *RBPublicationCacheRoot(void) {
     if(!note)RBFail(error,@"This note contains no readable text");return note;
 }
 - (NSDictionary *)renderChapter:(NSString *)chapter error:(NSError **)error {
-    return [self renderChapter:chapter measuring:NO error:error];
+    return [self renderChapter:chapter measuring:NO cachedOnly:NO error:error];
+}
+- (NSDictionary *)renderCachedTextChapter:(NSString *)chapter {
+    if(!self.online||[self.renderOptions[@"findTextOnly"] boolValue]||
+       ![self.online hasCachedChapter:chapter inFolder:self.cache])return nil;
+    return [self renderChapter:chapter measuring:NO cachedOnly:YES error:nil];
 }
 - (void)measureChapterIfTextOnly:(NSString *)chapter {
-    if(self.didMeasureText)[self renderChapter:chapter measuring:YES error:nil];
+    if(self.didMeasureText)[self renderChapter:chapter measuring:YES cachedOnly:NO error:nil];
 }
-- (NSDictionary *)renderChapter:(NSString *)chapter measuring:(BOOL)measuring error:(NSError **)error {
+- (NSDictionary *)renderChapter:(NSString *)chapter measuring:(BOOL)measuring cachedOnly:(BOOL)cachedOnly error:(NSError **)error {
     NSDictionary *presentation=[self.renderOptions copy]?:@{};
     BOOL findTextOnly=self.online&&[presentation[@"findTextOnly"] boolValue];
     CGFloat fontSize=RBRenderNumber(presentation,@"fontSize",23,16,36),spacing=RBRenderNumber(presentation,@"lineHeightMultiple",1,1,1.8);
@@ -814,17 +840,20 @@ static NSString *RBPublicationCacheRoot(void) {
     if(!cues){RBFail(error,@"Unknown publication chapter");return nil;}
     if(self.online){
         if((measuring||findTextOnly)&&![[NSFileManager defaultManager] isReadableFileAtPath:path])return nil;
-        if(!measuring&&!findTextOnly&&![self.online materialize:chapter inFolder:self.cache error:error])return nil;
+        if(!measuring&&!findTextOnly&&!cachedOnly&&![self.online materialize:chapter inFolder:self.cache error:error])return nil;
     }
     NSMutableSet *wanted=[NSMutableSet set];
     for(NSDictionary *cue in cues)[wanted addObject:cue[@"fragment"]];
+    // Only timed fragments consume normalized source text. Navigation,
+    // links and measuring still need all the original range markers.
+    NSSet *timedIDs=!measuring&&wanted.count?[wanted copy]:nil;
     for(NSDictionary *entry in self.navigationEntries)
         if([entry[@"chapter"] isEqual:chapter]&&[entry[@"fragment"] length])[wanted addObject:entry[@"fragment"]];
     xmlDocPtr document=RBReadPublicationXML([NSData dataWithContentsOfFile:path]);
     if(!document){RBFail(error,@"Invalid XHTML");return nil;}
     // Decoding an unseen illustration would evict previews the reader is
     // currently using. Let the next normal render measure these sections.
-    if(measuring){
+    if(measuring||cachedOnly){
         __block BOOL illustrated=NO;
         RBWalk(xmlDocGetRootElement(document),^(xmlNodePtr n){
             if(RBIs(n,"img")||RBIs(n,"svg")||RBIs(n,"image"))illustrated=YES;
@@ -896,8 +925,10 @@ static NSString *RBPublicationCacheRoot(void) {
         NSString *identifier=RBProperty(n,"id");
         if(!identifier||![wanted containsObject:identifier])return;
         if(expected[identifier]){duplicate=YES;return;}
-        expected[identifier]=RBNorm(RBContent(n));
-        semantic[identifier]=RBLogicalSource(n);
+        if([timedIDs containsObject:identifier]){
+            expected[identifier]=RBNorm(RBContent(n));
+            semantic[identifier]=RBLogicalSource(n);
+        }else expected[identifier]=@""; // Keep duplicate detection for every ID.
         NSString *key=[NSString stringWithFormat:@"data-rb-cue-%lu",(unsigned long)++sequence];
         xmlSetProp(n,(const xmlChar *)key.UTF8String,(const xmlChar *)identifier.UTF8String);
     });
@@ -926,8 +957,8 @@ static NSString *RBPublicationCacheRoot(void) {
     }
     NSMutableDictionary *ranges=[NSMutableDictionary dictionary];
     NSMutableSet *discontinuous=[NSMutableSet set];
+    NSDictionary *collections=@{@"data-rb-link-index":links,@"data-rb-image-index":images,@"data-rb-table-index":tables};
     [attributed enumerateAttribute:DTCustomAttributesAttribute inRange:NSMakeRange(0,attributed.length) options:0 usingBlock:^(NSDictionary *attrs,NSRange range,BOOL *stop){
-        NSDictionary *collections=@{@"data-rb-link-index":links,@"data-rb-image-index":images,@"data-rb-table-index":tables};
         for(NSString *key in collections){NSString *marker=attrs[key];NSArray *entries=collections[key];NSInteger index=[marker integerValue];if(marker&&index>=0&&(NSUInteger)index<entries.count){NSMutableDictionary *entry=entries[(NSUInteger)index];NSValue *previous=entry[@"range"];entry[@"range"]=[NSValue valueWithRange:previous?NSUnionRange(previous.rangeValue,range):range];}}
         for(NSString *key in attrs){
             if(![key hasPrefix:@"data-rb-cue-"])continue;

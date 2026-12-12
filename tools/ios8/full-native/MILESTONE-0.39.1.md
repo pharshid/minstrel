@@ -9,6 +9,8 @@ This candidate targets the first-generation iPad mini on iOS 6.1.3. See [the use
 3. To keep the entire book, choose **Download** next to its title or **More → Download for offline reading**. Continue reading while it saves. Wait for **Saved on this iPad** before disconnecting. A matching verified file supplies subsequent chapter and audio requests. A changed file loses its association.
 4. Open the saved file from the local **Library** for all offline tools, including explicit Storyteller position sync. A newly verified signed read-along keeps the online edition’s local reading and listening places, notes, bookmarks, finish mark and style choices. Existing local editions retain their own records. Older receipts require a background digest match before the catalog treats their file as a saved copy.
 
+In paged mode the iPad can keep three small, text-only chapters in memory. It prepares the next one after you pause for a moment, using only text that has already arrived. Each return checks the chapter against the edition and current reading settings. The reader releases these pages on a memory warning, a book or style change, or a switch to the background. Illustrated chapters keep their separate artwork loading behavior.
+
 Changing the server address, account or edition separates private cache and reading identities. Preparing nearby content never publishes your position. A saved filename cannot authorize a position update.
 
 ## Use the available connection

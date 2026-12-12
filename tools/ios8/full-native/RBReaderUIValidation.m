@@ -173,7 +173,6 @@ static BOOL RBSelectStorytellerContentsEntry(UIViewController *reader) {
 @property(nonatomic) BOOL syncPreparing;
 @property(nonatomic) NSUInteger step, anchor;
 @property(nonatomic) double began;
-@property(nonatomic) CGRect originalFrame;
 @property(nonatomic) BOOL done;
 @property(nonatomic) BOOL readableLimitCheckStarted;
 @property(nonatomic,copy) NSString *captionExpected;
@@ -250,10 +249,14 @@ static BOOL RBSelectStorytellerContentsEntry(UIViewController *reader) {
     return value;
 }
 - (BOOL)verifyReaderChrome {
-    UIViewController *r=self.reader;CGRect original=r.view.frame;
+    // The root view on iOS 6 has a nonidentity transform in landscape.
+    // Its frame then belongs to the window and swaps width and height.
+    // Exercise the same local coordinates used by viewDidLayoutSubviews.
+    UIViewController *r=self.reader;CGRect original=r.view.bounds;
     NSMutableArray *details=[NSMutableArray array];BOOL ok=YES;
     for(NSValue *size in @[[NSValue valueWithCGSize:CGSizeMake(320,568)],[NSValue valueWithCGSize:CGSizeMake(768,1024)],[NSValue valueWithCGSize:CGSizeMake(1024,768)]]){
-        CGSize viewport=size.CGSizeValue;r.view.frame=CGRectMake(0,0,viewport.width,viewport.height);[r viewDidLayoutSubviews];
+        CGSize viewport=size.CGSizeValue;r.view.bounds=(CGRect){original.origin,viewport};[r viewDidLayoutSubviews];
+        ok=ok&&CGSizeEqualToSize(r.view.bounds.size,viewport);
         NSMutableArray *frames=[NSMutableArray array];
         for(NSString *key in @[@"libraryButton",@"contentsButton",@"typographyButton",@"moreButton",@"captionsButton",@"fullscreenButton"]){
             UIButton *button=[r valueForKey:key];if(button.hidden)continue;
@@ -283,7 +286,7 @@ static BOOL RBSelectStorytellerContentsEntry(UIViewController *reader) {
         ok=ok&&[[r valueForKey:@"textButton"] isHidden]&&[[r valueForKey:@"resourcesButton"] isHidden]&&[[r valueForKey:@"previousButton"] isHidden]&&[[r valueForKey:@"nextButton"] isHidden];
         [details addObject:@{@"width":@(viewport.width),@"height":@(viewport.height),@"readingHeight":@(text.bounds.size.height),@"chromeHeight":@(overhead),@"pageFooterHeight":@(pageFooterHeight),@"pageNavigationOK":@(pageNavigationOK)}];
     }
-    r.view.frame=original;[r viewDidLayoutSubviews];
+    r.view.bounds=original;[r viewDidLayoutSubviews];
     self.report[[[r valueForKey:@"publication"] timedChapterCount]?@"timedReaderLayout":@"textReaderLayout"]=details;
     return [self check:ok name:([[r valueForKey:@"publication"] timedChapterCount]?@"timedReaderCompactChromeAnd44PointTargets":@"textReaderCompactChromeAnd44PointTargets")];
 }
@@ -666,20 +669,22 @@ static BOOL RBSelectStorytellerContentsEntry(UIViewController *reader) {
         self.report[@"anchorAfterTypography"]=@([r visibleTextAnchor]);
         NSString *old=[self.chapter[@"text"] string],*new=[updated[@"text"] string];
         if(![self check:[old isEqual:new] name:@"typographyPreservesText"])return;
-        self.originalFrame=r.view.frame;
-        NSUInteger portraitPages=[[[r valueForKey:@"pageMap"] pages] count];
+        CGRect savedBounds=r.view.bounds;
         // The first glyph of a reflowed page is not necessarily the saved
         // text anchor. Check the original anchor and the visible page at
         // each size; do not allow accumulating page-start drift.
         NSUInteger before=self.anchor;
         if(![self check:[[r valueForKey:@"preservesReflowAnchor"] boolValue]&&[[r valueForKey:@"reflowAnchor"] unsignedIntegerValue]==before name:@"exactReflowAnchorRetained"])return;
-        r.view.frame=CGRectMake(0,0,1024,768);[r viewDidLayoutSubviews];
+        r.view.bounds=(CGRect){savedBounds.origin,CGSizeMake(768,1024)};[r viewDidLayoutSubviews];
+        NSUInteger portraitPages=[[[r valueForKey:@"pageMap"] pages] count];
+        BOOL portrait=[self pageContains:before]&&[[r valueForKey:@"reflowAnchor"] unsignedIntegerValue]==before;
+        r.view.bounds=(CGRect){savedBounds.origin,CGSizeMake(1024,768)};[r viewDidLayoutSubviews];
         NSUInteger landscapePages=[[[r valueForKey:@"pageMap"] pages] count];
         BOOL landscape=[self pageContains:before]&&[[r valueForKey:@"reflowAnchor"] unsignedIntegerValue]==before;
-        r.view.frame=self.originalFrame;[r viewDidLayoutSubviews];
-        BOOL portrait=[self pageContains:before]&&[[r valueForKey:@"reflowAnchor"] unsignedIntegerValue]==before;
+        r.view.bounds=savedBounds;[r viewDidLayoutSubviews];
+        BOOL restored=[self pageContains:before]&&[[r valueForKey:@"reflowAnchor"] unsignedIntegerValue]==before;
         self.report[@"portraitPageCount"]=@(portraitPages);self.report[@"landscapePageCount"]=@(landscapePages);
-        if(![self check:landscape&&portrait&&landscapePages>0 name:@"viewportReflowPreservesAnchor"])return;
+        if(![self check:landscape&&portrait&&restored&&landscapePages>0&&portraitPages>0 name:@"viewportReflowPreservesAnchor"])return;
         if(![self verifyPageEdges:@"largeTypeReflowKeepsWholeGlyphsAndBlankMargins"])return;
         if(![self check:[[r valueForKey:@"annotationLayers"] count]>0&&[[r valueForKey:@"annotationLayers"] count]<=RBAnnotationLayerLimit name:@"persistentHighlightSurvivesAppearanceAndRotation"])return;
         [r showSelectableText];[self advance];break;

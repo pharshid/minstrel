@@ -10,6 +10,7 @@ import os
 from pathlib import Path
 import plistlib
 import time
+from uuid import UUID
 import zipfile
 
 REFERENCE = "c4df41eab7987b2ce904d59a0dca1e057448047e7ce868193c544c80590bc99a"
@@ -28,6 +29,7 @@ LIVE_CHECKS = {
     "titleImagePending", "imageMaterialized", "imageRendered", "adjacentSpine",
     "firstChapterMapped", "currentAudioPrepared", "adjacentWarmed", "adjacentChapterMapped",
     "adjacentAudioPrepared", "returnedToFirstChapter", "cachedNavigationWithoutRequests",
+    "preparedForward", "preparedReturn",
     "coldCacheReleased", "previewPinned", "previewIndexed", "primedTitle",
     "previewReusedWithoutRequests", "previewCacheReleased", "newPreviewsReleased",
 }
@@ -35,6 +37,7 @@ LIVE_TIMINGS = {
     "catalogSeconds", "coldOpenSeconds", "coldRenderSeconds", "titleImageSeconds",
     "firstChapterSeconds", "currentAudioSeconds", "bothTracksCachedSeconds",
     "adjacentChapterSeconds", "adjacentAudioSeconds", "backRenderSeconds",
+    "prepareAdjacentTextSeconds", "preparedForwardSeconds", "preparedBackSeconds",
     "catalogPreparationSeconds", "primedOpenSeconds", "primedRenderSeconds",
 }
 LIVE_COUNTS = {
@@ -57,6 +60,40 @@ def _read_plist(data):
         return plistlib.loads(data, dict_type=_UniqueKeys)
     except Exception:
         raise ValueError("Unreadable online report") from None
+
+
+def _health_run_id(report):
+    value = report.get("runID") if isinstance(report, dict) else None
+    if type(value) is str and len(value) == 36:
+        try:
+            identifier = UUID(value)
+        except ValueError:
+            return None
+        if identifier.int and str(identifier) == value.lower():
+            return identifier
+
+
+def _health_summary(report):
+    # The private, on-device check includes its origin and a fresh UUID.
+    # Neither is needed by anyone reading the exported result.
+    fields = {"runID", "origin", "ok", "startedAt", "finishedAt", "trustStoreModified", "normalSystemTrust"}
+    if (not _health_run_id(report) or report.keys() != fields or
+            report["origin"] != "https://192.168.137.1:18443" or
+            report["trustStoreModified"] is not False or
+            type(report["startedAt"]) is not datetime or type(report["finishedAt"]) is not datetime or
+            report["finishedAt"] < report["startedAt"]):
+        raise ValueError("Unexpected Storyteller health report")
+    phase = report["normalSystemTrust"]
+    if (not isinstance(phase, dict) or
+            phase.keys() != {"healthy", "httpStatus", "bytes", "explicitAnchorEvaluated", "explicitAnchorSucceeded"} or
+            phase["explicitAnchorEvaluated"] is not False or phase["explicitAnchorSucceeded"] is not False or
+            type(phase["healthy"]) is not bool or type(report["ok"]) is not bool or
+            type(phase["httpStatus"]) is not int or type(phase["bytes"]) is not int):
+        raise ValueError("Unexpected Storyteller health details")
+    if not (report["ok"] and phase["healthy"] and phase["httpStatus"] == 200 and 1 <= phase["bytes"] <= 4096):
+        raise RuntimeError("The iPad did not confirm Storyteller health with system trust")
+    return {"ok": True, "trustStoreModified": False,
+            "normalSystemTrust": {"healthy": True, "httpStatus": 200, "bytes": phase["bytes"]}}
 
 
 def _validate_live(report):
@@ -120,24 +157,36 @@ def make(source, destination):
         f.write(output.getbuffer())
 
 
-async def measure(destination, live=False):
+async def measure(destination, live=False, health=False):
     from minstrel_usb import connect
     from minstrel_classic import launch_online_fixture, launch_online_live
     if destination.exists() or not destination.parent.is_dir():
         raise ValueError("Choose an unused report name in an existing private directory")
-    name = "native-online-live.plist" if live else "native-online-fixture.plist"
+    if health and live:
+        raise ValueError("Select exactly one measurement")
+    name = ("native-storyteller-connectivity.plist" if health else
+            "native-online-live.plist" if live else "native-online-fixture.plist")
     async with connect() as device:
         if (device.model, device.os) != ("iPad2,6", "6.1.3"):
             raise ValueError("Expected the paired development iPad on iOS 6.1.3")
         old = await device.read(name) if name in await device.listdir() else None
-        previous = _previous_finish(old) if live else None
+        previous = _previous_finish(old) if live or health else None
+        previous_id = None
+        if health and old:
+            try:
+                previous_id = _health_run_id(_read_plist(old))
+            except ValueError:
+                pass
         await device._close_files()
-        if live:
+        if health:
+            from minstrel_classic import launch_storyteller_health
+            await launch_storyteller_health(device._device)
+        elif live:
             await launch_online_live(device._device)
             print("Approve the code displayed on the iPad in Storyteller on dev. Keep the code private.", flush=True)
         else:
             await launch_online_fixture(device._device)
-        end = time.monotonic() + (900 if live else 150)
+        end = time.monotonic() + (120 if health else 900 if live else 150)
         while time.monotonic() < end:
             await asyncio.sleep(2)
             if name not in await device.listdir():
@@ -146,7 +195,15 @@ async def measure(destination, live=False):
             if old == data:
                 continue
             result = _read_plist(data)
-            if live:
+            if health:
+                if previous_id and _health_run_id(result) == previous_id:
+                    continue
+                summary = _health_summary(result)
+                if previous and (result["startedAt"] < previous or result["finishedAt"] <= previous):
+                    continue
+                result = summary
+                data = plistlib.dumps(summary, fmt=plistlib.FMT_BINARY)
+            elif live:
                 _validate_live(result)
                 if previous and (result["startedAt"] < previous or result["finishedAt"] <= previous):
                     continue
@@ -155,8 +212,14 @@ async def measure(destination, live=False):
                 data = plistlib.dumps(result, fmt=plistlib.FMT_BINARY)
             with open(destination, "xb", opener=lambda path, flags: os.open(path, flags, 0o600)) as f:
                 f.write(data)
+            # iOS 6 otherwise reopens the prior process without new launch flags.
+            # Let Checks finish its one-second result display before returning.
+            await asyncio.sleep(2)
             if not result.get("ok"):
                 raise RuntimeError("The online check did not pass. Inspect the private report.")
+            if health:
+                print("Storyteller health passed with iPad system trust (HTTP 200).")
+                return
             if live:
                 for group in ("timings", "counts"):
                     for key, value in sorted(result[group].items()):
@@ -165,7 +228,7 @@ async def measure(destination, live=False):
             for key in ("firstRenderSeconds", "primedRenderSeconds", "totalMbps", "diskVerifySeconds", "selected", "retries", "Mbps1", "Mbps2", "Mbps3"):
                 print(key, round(result[key], 3))
             return
-        raise TimeoutError("No fresh Wi-Fi fixture result")
+        raise TimeoutError("No fresh Storyteller health result" if health else "No fresh Wi-Fi fixture result")
 
 
 if __name__ == "__main__":
@@ -176,10 +239,12 @@ if __name__ == "__main__":
     prepare.add_argument("destination", type=Path)
     run = steps.add_parser("run")
     run.add_argument("destination", type=Path)
+    health = steps.add_parser("health", help="Check Storyteller on dev using the iPad system trust store. No login.")
+    health.add_argument("destination", type=Path)
     live = steps.add_parser("live", help="Read the pinned Moby Dick edition from Storyteller after device approval")
     live.add_argument("destination", type=Path)
     args = parser.parse_args()
     if args.action == "prepare":
         make(args.reference, args.destination)
     else:
-        asyncio.run(measure(args.destination, live=args.action == "live"))
+        asyncio.run(measure(args.destination, live=args.action == "live", health=args.action == "health"))

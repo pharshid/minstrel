@@ -463,7 +463,7 @@
     "report": "native-storyteller-connectivity.plist",
     "timeout": 120,
     "group": "external",
-    "notes": "Supply a test HTTPS origin for the live connectivity probe. iOS 6 uses the system trust store."
+    "notes": "External only. Run online-fixture.py health with an unused output path for the dev hotspot and iPad system trust. Other test origins remain available only through the separate manual diagnostic."
   },
   {
     "name": "storyteller-live",

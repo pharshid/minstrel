@@ -29,6 +29,7 @@
 #import "RBAudiobookValidation.h"
 #import "RBOPDSController.h"
 #import "RBRemotePublication.h"
+#import "RBOnlineReadingWindow.h"
 #import "RBOnlineOpen.h"
 #import "RBComics.h"
 #import "RBComicValidation.h"
@@ -271,6 +272,7 @@ static NSUInteger RBContinuousLineIndex(NSArray *lines,CGFloat y) {
 @property(nonatomic,copy) NSString *preparedChapterPath;
 @property(nonatomic,strong) NSDictionary *preparedChapter;
 @property(nonatomic) NSUInteger preparedChapterHits;
+@property(nonatomic,strong) RBOnlineReadingWindow *pagedWindow;
 @property(nonatomic) NSUInteger preparedDecoderCount;
 @property(nonatomic) NSUInteger prefetchCompleted;
 @property(nonatomic) NSUInteger prefetchHits;
@@ -707,7 +709,11 @@ static double RBListeningUptime(void){return [NSProcessInfo processInfo].systemU
     BOOL ready=self.chapter&&!self.busy&&!self.displayLoading&&!self.typographyRendering&&self.playback.state!=RBPlaybackLoading;
     return @{@"ready":@(ready),@"playing":@(self.playback.state==RBPlaybackPlaying),@"readingPosition":self.positionCoordinator.readingPosition?:@{}};
 }
+- (void)discardPagedWindow {
+    [self.pagedWindow invalidate];self.pagedWindow=nil;
+}
 - (void)didReceiveMemoryWarning {
+    [self discardPagedWindow];
     [self.progressIndexer cancel];
     [super didReceiveMemoryWarning];[self commitContinuousBoundaryIfNeeded];[self discardContinuousWindow];
 }
@@ -890,6 +896,7 @@ static double RBListeningUptime(void){return [NSProcessInfo processInfo].systemU
     self.typographyOptions=self.appearanceStore.defaultOptions;
     [self applyDisplayOptions];[self applyReadingColors];
     self.artworkGeneration++;
+    [self discardPagedWindow];
     [self.publication.online cancel];
     self.publication=prepared?:[RBTextAudit new];RBTextAudit *publication=self.publication;
     if(prepared)[self onlineCopySaved:nil];
@@ -1802,6 +1809,7 @@ static NSString *RBBookmarkExcerpt(NSString *text, NSUInteger anchor) {
     if(self.busy||!self.chapter||self.auditRunning)return;
     NSDictionary *previous=self.typographyOptions,*validated=RBValidatedReadingOptions(options);
     if([previous isEqual:validated])return;
+    [self discardPagedWindow];
     NSUInteger anchor=self.preservesReflowAnchor?self.reflowAnchor:[self visibleTextAnchor];
     if(!RBReadingRenderOptionsDiffer(previous,validated)){
         if([previous[@"continuousReading"] boolValue]!=[validated[@"continuousReading"] boolValue])[self discardContinuousWindow];
@@ -2735,6 +2743,7 @@ static NSString *RBBookmarkExcerpt(NSString *text, NSUInteger anchor) {
     }});
 }
 - (void)saveBeforeBackground:(NSNotification *)note {
+    [self discardPagedWindow];
     [self commitContinuousBoundaryIfNeeded];self.continuousManualMotion=NO;
     [self expireSleepAtSectionEnd:NO];
     [self recordReadingPosition];[self savePosition];
@@ -2886,6 +2895,23 @@ static NSString *RBBookmarkExcerpt(NSString *text, NSUInteger anchor) {
         }];
     });
 }
+- (void)prepareNextOnlinePage:(NSUInteger)request {
+    RBOnlineReadingWindow *window=self.pagedWindow;
+    if(!window||self.captionsMode||self.busy)return;
+    NSInteger next=[self continuousAdjacentIndexForward:YES];
+    if(next==NSNotFound)return;
+    NSString *path=self.publication.chapterPaths[next];
+    __weak RBReader *weakSelf=self;
+    // A rapid series of jumps should only prepare the final destination.
+    // Wait for the initial layout, then use the publication's serial worker.
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW,650*NSEC_PER_MSEC),dispatch_get_main_queue(),^{
+        RBReader *r=weakSelf;
+        if(!r||r.pagedWindow!=window||r.chapterRequestGeneration!=request||r.busy||r.auditRunning||
+           r.captionsMode||r.presentedViewController||UIApplication.sharedApplication.applicationState!=UIApplicationStateActive||
+           ![window matchesReader:r.publication options:[r effectiveRenderOptions]])return;
+        dispatch_async(r.work,^{@autoreleasepool{[window prepareIfCached:path];}});
+    });
+}
 - (void)displayChapter:(NSInteger)index anchor:(NSUInteger)anchor completion:(void(^)(void))completion {
     [self cancelAutomaticChapterDisplay];
     [self displayChapter:index anchor:anchor intent:RBChapterDisplayExplicit completion:completion];
@@ -2909,6 +2935,11 @@ static NSString *RBBookmarkExcerpt(NSString *text, NSUInteger anchor) {
     NSDictionary *prepared=scrollPrepared?:([self.preparedChapterPath isEqual:path]?self.preparedChapter:nil);
     if(prepared&&[self.preparedChapterPath isEqual:path]){self.preparedChapter=nil;self.preparedChapterPath=nil;}
     RBTextAudit *publication=self.publication;
+    if(publication.online&&![self.pagedWindow matchesReader:publication options:renderOptions]){
+        [self discardPagedWindow];
+        self.pagedWindow=[[RBOnlineReadingWindow alloc] initWithReader:publication options:renderOptions];
+    }
+    RBOnlineReadingWindow *window=self.pagedWindow;
     void (^apply)(NSDictionary *,NSError *)=^(NSDictionary *r,NSError *error){
         if(self.publication!=publication||request!=self.chapterRequestGeneration)return;
         self.displayLoading=NO;
@@ -2948,6 +2979,7 @@ static NSString *RBBookmarkExcerpt(NSString *text, NSUInteger anchor) {
         if([path isEqual:self.listeningChapterPath]&&self.playback.cueIndex<self.listeningCues.count)
             [self highlight:self.listeningCues[self.playback.cueIndex][@"fragment"] scroll:[self shouldFollowListeningPosition]];
         [publication warmAroundChapter:index];[self loadVisibleArtwork];
+        if(window)[self prepareNextOnlinePage:request];
         if(![self isTestLaunch]&&!publication.online&&publication.bookPath)[[NSUserDefaults standardUserDefaults] setObject:publication.bookPath forKey:@"RBLastPublicationPath"];
         if(completion)completion();
         [self controls];[self savePosition];[self refreshContinuousWindow];
@@ -2956,7 +2988,8 @@ static NSString *RBBookmarkExcerpt(NSString *text, NSUInteger anchor) {
     };
     if(prepared){self.preparedChapterHits++;apply(prepared,nil);}
     else dispatch_async(self.work,^{@autoreleasepool{
-        NSError *error=nil;publication.renderOptions=renderOptions;NSDictionary *rendered=[publication renderChapter:path error:&error];
+        NSError *error=nil;publication.renderOptions=renderOptions;
+        NSDictionary *rendered=window?[window displayChapter:path error:&error]:[publication renderChapter:path error:&error];
         dispatch_async(dispatch_get_main_queue(),^{apply(rendered,error);});
     }});
 }
@@ -3873,6 +3906,7 @@ static NSString *RBBookmarkExcerpt(NSString *text, NSUInteger anchor) {
     [self.progressIndexer cancel];[self.findController invalidate];
     self.renderGeneration++;self.chapterRequestGeneration++;
     self.captionsGeneration++;self.annotationRequestGeneration++;
+    [self discardPagedWindow];
     [self discardContinuousWindow];
     self.playback.assetLoader=nil;self.playback.cueChanged=nil;self.playback.stateChanged=nil;
     self.playback.failed=nil;self.playback.chapterFinished=nil;
@@ -3925,7 +3959,7 @@ UIViewController *RBSTMakeLiveReader(void){
     BOOL needsNarration=[@[@"catalog-synthetic",@"p0",@"speed",@"listening",@"library",@"appearance",@"plain",
                             @"text",@"playback",@"prepared",@"storage-write",@"storage-restore",@"library-observation",
                             @"cache-repair",@"speed-fallback-only",@"lifecycle",@"listening-background",@"endurance"] containsObject:name];
-    if((!synthetic||needsNarration)&&![RBLocalLibrary containsPath:[RBLocalLibrary legacyBookPath]]){
+    if((!synthetic||needsNarration)&&!([name isEqual:@"catalog"]&&RBPrivateCatalogReferencePath())&&![RBLocalLibrary containsPath:[RBLocalLibrary legacyBookPath]]){
         NSString *why=synthetic?@"Missing Minstrel-reference-fixture.epub.":@"The original reference edition is unavailable.";
         return [@{@"ok":@NO,@"unavailable":@YES,@"error":why,@"finishedAt":[NSDate date]}
             writeToFile:RBReportPath(suite[@"report"]) atomically:YES];

@@ -20,7 +20,7 @@ checks=(python3 -B tests/minstrel.py --udid "$UDID" --output "$OUT/runs")
 "${checks[@]}" device status
 ```
 
-Use a current Python 3 interpreter and a host with USB multiplexing support. Run one command at a time. Only the main CLI can omit `--udid` when exactly one USB device is connected.
+Use a current Python 3 interpreter and a host with USB multiplexing support. On Windows, if Apple’s system pairing fails for a connected iOS 6.1.3 device, the tools ask pymobiledevice3 to validate the existing Windows user pairing for that same USB identifier. The test tools do not create or replace pairings. Run one command at a time. Only the main CLI can omit `--udid` when exactly one USB device is connected.
 
 ## Install the isolated build
 
@@ -75,6 +75,8 @@ The timed EPUB must reproduce an exact synthetic sync edition, down to ZIP entry
 The transfer checks sizes, hashes and recognized fixture contents. It uses only the 31 top-level data files listed in `manifest.json` under `documents`. It skips identical files and backs up Documents before replacing recognized fixtures. Leave the intentionally damaged archives intact. The optional `R1/` folder is for [manual tests](R1-FIXTURES.md).
 
 `catalog-synthetic` checks the generated book's metadata, cover and 145 sections, including 137 timed sections. The separate `catalog` gate requires the original Moby Dick edition. Its absence is reported as `unavailable`. Synthetic coverage cannot certify the original edition.
+
+On the dev iPad, the original reference can be temporarily staged in the validation app’s private `Library/Application Support/MinstrelCatalogReference-v1/MobyDick.epub` folder. This is separate from the normal reader. Checks verifies the pinned 1,235,991,820-byte file by SHA-256 on a worker and checks the file identity again after the test. The complete verification read is timed separately from the catalog scan. Use a fresh directory, preserve an ownership receipt and remove only the verified temporary copy after the run. The ordinary reader and the synthetic fixture transfer do not provide this reference.
 
 ## Run process-restart checks
 
@@ -151,12 +153,13 @@ Expect exit 2 from `test all` even when every eligible automatic check passes. T
 
 ## Optional Wi-Fi checks on dev
 
-Use only the separate Minstrel Checks 0.39.1 app. Each launch requires the paired development iPad on iOS 6.1.3, the mounted matching developer image and an unused report path in a private directory. Neither check runs from the mailbox or the automatic suite. Run one at a time.
+Use only the separate Minstrel Checks 0.39.1 app. Each launch requires the paired development iPad on iOS 6.1.3, the mounted matching developer image and an unused report path in a private directory. These checks run separately from the mailbox and automatic suite. Start with Checks closed and run one at a time. After saving its report, the standalone test briefly displays the result and exits so iOS 6 can deliver fresh arguments on the next launch. Run the separate network measurements before starting the long-lived USB mailbox.
 
 1. For the synthetic transfer, run `python3 -B tests/online-fixture.py prepare Minstrel-reference-fixture.epub benchmark-0391.epub`. This accepts only the pinned synthetic source and creates an 84,094,247-byte file. Place it in the native Windows Storyteller deployment’s `scratch` folder. The developer-only Windows helper is kept with the server, outside the app package.
 2. In the native Windows deployment run `python.exe -u -B ops/benchmark-0391.py`. The temporary paired hotspot listener on port 18445 accepts only this test file. Once ready, run `python3 -B tests/online-fixture.py run first.plist` from the native reader source. The helper stops on Enter or after two minutes. Check the first and primed render times, all three connection rates, selected width, total rate, retry count, stream digest and independent disk verification.
 3. Restart the helper with `--drop` and use a new report filename. Require one injected disconnect, at least one client retry, resumed bytes in the affected 4 MiB slice and a successful final digest. The server deliberately ends the request one MiB into the slice beginning at 44 MiB. Compare server offsets with client results to identify replayed bytes. A fully successful transfer without an injected fault cannot establish recovery.
-4. For a live, read-only check, use `python3 -B tests/online-fixture.py live live.plist`. Complete the temporary device authorization yourself in Storyteller on dev. Keep any code private. Checks requests the signed catalog, requires the unique pinned Moby Dick read-along, measures a cold and a primed open, loads the title illustration and checks two adjacent chapters. It silently prepares both narration tracks, verifies cached forward and back navigation and removes its temporary publication caches. It uses a bounded two-track test, separate from the reader’s automatic prefetch policy. Neither a full download nor a shared position update is requested. The host accepts only fresh, allowlisted measurements and test outcomes.
+4. For a read-only connectivity check, run `python3 -B tests/online-fixture.py health health.plist`. Checks contacts the dev server over Wi-Fi and requires a healthy HTTP 200 response with the iPad’s existing system trust. This step requires no sign-in and saves only the outcome, status and response size.
+5. For a live, read-only check, use `python3 -B tests/online-fixture.py live live.plist`. Complete the temporary device authorization yourself in Storyteller on dev. Keep any code private. Checks requests the signed catalog, requires the unique pinned Moby Dick read-along, measures a cold and a primed open, loads the title illustration and checks two adjacent chapters. It silently prepares both narration tracks, verifies cached forward and back navigation and removes its temporary publication caches. Compare `preparedForwardSeconds` and `preparedBackSeconds` with `adjacentChapterSeconds` and `backRenderSeconds`. The latter pair measures independent renders to check the text and cue mappings. These worker timings exclude UIKit page layout and screen drawing. It uses a bounded two-track test, separate from the reader’s automatic prefetch policy. Neither a full download nor a shared position update is requested. The host accepts only fresh, allowlisted measurements and test outcomes.
 
 ### Privacy
 

@@ -10,6 +10,7 @@ from io import BytesIO
 import json
 from pathlib import Path
 import plistlib
+import sys
 import re
 import tempfile
 from types import SimpleNamespace
@@ -48,8 +49,35 @@ def _version(text):
     return tuple(int(n) for n in (text + ".0").split(".")[:3])
 
 
-def _stack():
+async def open_paired_usb(*, serial, connection_type, autopair):
+    """Use only the selected, already trusted USB device, including on Windows."""
+    _check(connection_type == "USB" and autopair is False and serial,
+           "An existing USB pairing is required")
     from pymobiledevice3.lockdown import create_using_usbmux
+
+    options = dict(serial=serial, connection_type="USB", autopair=False)
+    device = await create_using_usbmux(**options)
+    # Apple Mobile Device Service can retain a stale system pairing while the
+    # iPad has already approved this Windows user. Ask the same client library
+    # to validate that user's local pairing for this exact device. Do not
+    # replace the system pairing or initiate pairing in a test command.
+    if (sys.platform != "win32" or device.paired or
+            not re.fullmatch(r"[a-fA-F0-9]{40}", serial) or
+            (device.udid or "").lower() != serial.lower() or device.product_version != "6.1.3"):
+        return device
+    try:
+        from pymobiledevice3.pair_records import create_pairing_records_cache_folder, get_local_pairing_record
+        local = get_local_pairing_record(serial, create_pairing_records_cache_folder())
+    except BaseException:
+        await device.close()
+        raise
+    if not local:
+        return device
+    await device.close()
+    return await create_using_usbmux(**options, pair_record=local)
+
+
+def _stack():
     from pymobiledevice3.services.house_arrest import HouseArrestService
     from pymobiledevice3.services.installation_proxy import InstallationProxyService
     from pymobiledevice3.usbmux import list_devices
@@ -60,7 +88,7 @@ def _stack():
         async def _upload_package(self, afc, remote_path, data, name):
             await _put(afc, remote_path, data)
 
-    return SimpleNamespace(devices=list_devices, open=create_using_usbmux,
+    return SimpleNamespace(devices=list_devices, open=open_paired_usb,
                            house=HouseArrestService, installer=Installer)
 
 

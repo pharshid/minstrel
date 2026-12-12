@@ -34,6 +34,9 @@
 + (NSString *)currentCacheDirectory;
 - (BOOL)prepareBookAtPath:(NSString *)path error:(NSError **)error;
 - (NSDictionary *)renderChapter:(NSString *)chapter error:(NSError **)error;
+// Prepare an adjacent, already verified online text chapter without fetching
+// anything, decoding illustrations, or substituting search-only text.
+- (NSDictionary *)renderCachedTextChapter:(NSString *)chapter;
 // Idle indexing uses the same text pipeline but never renders images or touches their cache.
 - (void)measureChapterIfTextOnly:(NSString *)chapter;
 // Local note popup, including XHTML resources outside the linear spine.

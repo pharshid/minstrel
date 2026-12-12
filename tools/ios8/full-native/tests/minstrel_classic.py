@@ -3,6 +3,7 @@ import asyncio
 from pathlib import PurePosixPath
 
 BUNDLE="local.dev.minstreltext.validation"
+HEALTH_FLAG="--verify-storyteller-health=https://192.168.137.1:18443"
 
 async def _exchange(service, request):
     packet=request.encode('ascii')
@@ -28,7 +29,8 @@ async def _launch(device, args):
     from pymobiledevice3.services.installation_proxy import InstallationProxyService
     if not device.paired or device.product_version.split(".")[:2]!=["6","1"]:
         raise ValueError("A paired iOS 6.1 test iPad is required")
-    if list(args) not in (["--minstrel-remote"],["--verify-online-fixture"],["--verify-online-live"]):
+    args=list(args)
+    if args not in (["--minstrel-remote"],["--verify-online-fixture"],["--verify-online-live"],[HEALTH_FLAG]):
         raise ValueError("Unknown validation launch mode")
     async with InstallationProxyService(device) as ip:
         app=(await ip.get_apps(application_type="User",bundle_identifiers=[BUNDLE])).get(BUNDLE,{})
@@ -49,9 +51,15 @@ async def _launch(device, args):
     finally:await service.close()
 
 async def launch_checks(device,args):
-    if list(args)!=["--minstrel-remote"]:
+    args=list(args)
+    if args!=["--minstrel-remote"]:
         raise ValueError("Unknown validation launch mode")
     await asyncio.wait_for(_launch(device,args),20)
+
+async def launch_storyteller_health(device):
+    """Explicit, unauthenticated GET to the single development health endpoint."""
+    await asyncio.wait_for(_launch(device,[HEALTH_FLAG]),20)
+
 
 async def launch_online_live(device):
     """External read-only test. Requires device approval in Storyteller."""

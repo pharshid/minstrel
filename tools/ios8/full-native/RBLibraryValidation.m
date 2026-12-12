@@ -8,7 +8,59 @@
 #import "RBValidationArguments.h"
 #import <math.h>
 
+#ifdef RB_VALIDATION_MAILBOX
+#import <CommonCrypto/CommonDigest.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <unistd.h>
+#endif
+
 static NSString *RBDir(NSSearchPathDirectory directory){return [NSSearchPathForDirectoriesInDomains(directory,NSUserDomainMask,YES) firstObject];}
+
+#ifdef RB_VALIDATION_MAILBOX
+// One private, temporary reference in Checks. No URL, device identifier,
+// user account or host-selected path is accepted from a mailbox command.
+NSString *RBPrivateCatalogReferencePath(void) {
+    if(![NSBundle.mainBundle.bundleIdentifier isEqual:@"local.dev.minstreltext.validation"])return nil;
+    NSString *base=RBDir(NSApplicationSupportDirectory);
+    NSString *folder=[base stringByAppendingPathComponent:@"MinstrelCatalogReference-v1"];
+    NSString *path=[folder stringByAppendingPathComponent:@"MobyDick.epub"];
+    struct stat s;
+    if(!base.length||lstat(base.fileSystemRepresentation,&s)||!S_ISDIR(s.st_mode)||
+       lstat(folder.fileSystemRepresentation,&s)||!S_ISDIR(s.st_mode)||
+       lstat(path.fileSystemRepresentation,&s)||!S_ISREG(s.st_mode)||
+       s.st_nlink!=1||s.st_size!=1235991820LL)return nil;
+    return path;
+}
+static BOOL RBPrivateCatalogUnchanged(NSString *path,const struct stat *proof){
+    struct stat current;
+    return [path isEqual:RBPrivateCatalogReferencePath()]&&!lstat(path.fileSystemRepresentation,&current)&&
+        current.st_dev==proof->st_dev&&current.st_ino==proof->st_ino&&current.st_size==proof->st_size&&
+        current.st_mtimespec.tv_sec==proof->st_mtimespec.tv_sec&&current.st_mtimespec.tv_nsec==proof->st_mtimespec.tv_nsec&&
+        current.st_ctimespec.tv_sec==proof->st_ctimespec.tv_sec&&current.st_ctimespec.tv_nsec==proof->st_ctimespec.tv_nsec;
+}
+static BOOL RBVerifyPrivateCatalogReference(NSString *path,struct stat *proof){
+    if(NSThread.isMainThread||![path isEqual:RBPrivateCatalogReferencePath()])return NO;
+    int fd=open(path.fileSystemRepresentation,O_RDONLY|O_NOFOLLOW|O_NONBLOCK);
+    if(fd<0)return NO;
+    BOOL valid=!fstat(fd,proof)&&S_ISREG(proof->st_mode)&&RBPrivateCatalogUnchanged(path,proof);
+    CC_SHA256_CTX hash;CC_SHA256_Init(&hash);
+    unsigned char buffer[32768],digest[CC_SHA256_DIGEST_LENGTH];
+    off_t remaining=valid?proof->st_size:0;
+    while(remaining>0){
+        ssize_t n=read(fd,buffer,(size_t)MIN((off_t)sizeof(buffer),remaining));
+        if(n<0&&errno==EINTR)continue;
+        if(n<=0){valid=NO;break;}
+        CC_SHA256_Update(&hash,buffer,(CC_LONG)n);remaining-=n;
+    }
+    if(close(fd)||!valid||!RBPrivateCatalogUnchanged(path,proof))return NO;
+    CC_SHA256_Final(digest,&hash);
+    NSMutableString *hex=[NSMutableString stringWithCapacity:64];
+    for(size_t i=0;i<sizeof(digest);i++)[hex appendFormat:@"%02x",digest[i]];
+    return [hex isEqual:@"f497582d78b60c685d2d879addd57f5c98c8edc8a5d608965df9c8079fed4a4f"];
+}
+#endif
 static NSDictionary *RBInventoryEntry(NSString *path){
     NSString *identity=RBPublicationFileIdentity(path);
     if(!identity)return nil;
@@ -88,11 +140,29 @@ void RBRunLibraryValidation(UIViewController *host){
     // Select the book and its evidence together, before the worker starts.
     // A missing edition must never cause a silent switch to the other test.
     NSString *referencePath=synthetic?[documents stringByAppendingPathComponent:@"Minstrel-reference-fixture.epub"]:[RBLocalLibrary legacyBookPath];
+#ifdef RB_VALIDATION_MAILBOX
+    NSString *privateReference=synthetic?nil:RBPrivateCatalogReferencePath();
+    if(privateReference)referencePath=privateReference;
+#endif
     NSString *reportName=synthetic?@"native-catalog-synthetic-result.plist":@"native-catalog-result.plist";
     NSString *reportPath=[documents stringByAppendingPathComponent:reportName];
     dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT,0),^{@autoreleasepool{
         NSMutableDictionary *report=[@{@"runID":runID,@"mode":synthetic?@"catalog-synthetic":@"catalog",@"startedAt":[NSDate date]} mutableCopy];
         NSMutableDictionary *checks=[NSMutableDictionary dictionary];report[@"checks"]=checks;
+#ifdef RB_VALIDATION_MAILBOX
+        struct stat proof={0};
+        if(privateReference){
+            // Keep the full edition proof separate from bounded catalog reads.
+            double start=NSProcessInfo.processInfo.systemUptime;
+            BOOL verified=RBVerifyPrivateCatalogReference(privateReference,&proof);
+            RBCheck(checks,@"privateOriginalSHA256",verified);
+            report[@"originalHashSeconds"]=@(NSProcessInfo.processInfo.systemUptime-start);
+            if(!verified){
+                report[@"ok"]=@NO;report[@"error"]=@"The private reference edition did not verify.";
+                report[@"finishedAt"]=[NSDate date];[report writeToFile:reportPath atomically:YES];return;
+            }
+        }
+#endif
         NSFileManager *fm=[NSFileManager defaultManager];NSError *error=nil;
         NSString *root=[RBDir(NSCachesDirectory) stringByAppendingPathComponent:@"NativeCatalogValidation"];
         [fm removeItemAtPath:root error:nil];BOOL created=[fm createDirectoryAtPath:root withIntermediateDirectories:YES attributes:nil error:&error];
@@ -260,6 +330,11 @@ void RBRunLibraryValidation(UIViewController *host){
             [protectedBook[@"metadataOK"] boolValue]&&[protectedBook[@"packageReason"] length]>0&&
             [protectedBook[@"title"] isEqual:@"R1 encryption"]);
         protectionCatalog=nil;
+#ifdef RB_VALIDATION_MAILBOX
+        if(privateReference)RBCheck(checks,@"privateOriginalUnchanged",
+            RBPrivateCatalogUnchanged(privateReference,&proof)&&
+            [reference[@"identity"] isEqual:RBPublicationFileIdentity(privateReference)]);
+#endif
         report[@"coverBytes"]=@([reference[@"cover"] length]);report[@"actualTitle"]=reference[@"title"]?:@"";report[@"actualAuthor"]=reference[@"author"]?:@"";
         report[@"readingIndicator"]=a[@"readingText"]?:@"";report[@"listeningIndicator"]=a[@"listeningText"]?:@"";
         if(error)report[@"lastError"]=error.localizedDescription;

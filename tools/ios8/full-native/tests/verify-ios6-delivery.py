@@ -60,7 +60,8 @@ def check(path, validation):
                 (prefix + "MinstrelSuites.json" in names) == validation and
                 (b"RBValidationMailbox" in binary) == validation,
                 "USB runner isolation failed")
-        for marker in (b"--verify-online-live", b"--verify-online-fixture", b"native-online-live.plist"):
+        for marker in (b"--verify-online-live", b"--verify-online-fixture", b"native-online-live.plist",
+                       b"--verify-storyteller-health=https://192.168.137.1:18443"):
             require((marker in binary) == validation, "External reading check leaked or missing")
         if validation:
             manifest = Path(__file__).with_name("minstrel-suites.json")
