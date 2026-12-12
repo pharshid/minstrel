@@ -16,6 +16,9 @@
 static NSString *const Server=@"https://192.168.137.1:18443";
 static NSString *const Edition=@"f497582d78b60c685d2d879addd57f5c98c8edc8a5d608965df9c8079fed4a4f";
 static NSTimeInterval Now(void){return NSProcessInfo.processInfo.systemUptime;}
+// Comparisons and logical operators produce int in Objective-C. The private
+// report schema uses property-list booleans for every result flag.
+static NSNumber *Flag(BOOL passed){return passed?@YES:@NO;}
 static NSString *CachePath(NSString *part){
     NSString *base=NSSearchPathForDirectoriesInDomains(NSCachesDirectory,NSUserDomainMask,YES).firstObject;
     return [base stringByAppendingPathComponent:part];
@@ -156,7 +159,7 @@ static BOOL SilentPreparation(NSString *path,NSDictionary *cue){
 @implementation RBOnlineExercise
 - (void)cancel {self.cancelled=YES;[self.active cancel];}
 - (BOOL)check:(NSString *)name passed:(BOOL)passed {
-    self.checks[name]=@(passed);return passed&&!self.cancelled;
+    self.checks[name]=Flag(passed);return passed&&!self.cancelled;
 }
 - (void)step:(NSString *)phase label:(NSString *)label {
     self.phase=phase;
@@ -284,7 +287,7 @@ static BOOL SilentPreparation(NSString *path,NSDictionary *cue){
     }@finally{
         clean=[remote discard];
         self.active=nil;
-        self.checks[preview?@"previewCacheReleased":@"coldCacheReleased"]=@(clean);
+        self.checks[preview?@"previewCacheReleased":@"coldCacheReleased"]=Flag(clean);
         self.counts[preview?@"previewPayloadBytes":@"coldPayloadBytes"]=@(meter.bytes);
         self.counts[preview?@"previewRequests":@"coldRequests"]=@(meter.requests);
     }
@@ -307,7 +310,7 @@ static BOOL SilentPreparation(NSString *path,NSDictionary *cue){
     }@finally{
         for(NSString *file in self.generatedImages)
             if([fm fileExistsAtPath:file]&&![fm removeItemAtPath:file error:nil])clean=NO;
-        self.checks[@"newPreviewsReleased"]=@(clean);
+        self.checks[@"newPreviewsReleased"]=Flag(clean);
     }
     return ok&&clean&&session.isValid&&!self.cancelled;
 }
@@ -351,7 +354,7 @@ static BOOL SilentPreparation(NSString *path,NSDictionary *cue){
     if(done.checks)[self.checks addEntriesFromDictionary:done.checks];
     if(done.timings)[self.timings addEntriesFromDictionary:done.timings];
     NSDictionary *report=@{@"startedAt":self.startedAt,@"finishedAt":[NSDate date],
-        @"phase":self.stopReason?:phase,@"ok":@(passed&&!self.stopReason),
+        @"phase":self.stopReason?:phase,@"ok":Flag(passed&&!self.stopReason),
         @"checks":self.checks,@"timings":self.timings,@"counts":done.counts?:@{}};
     NSString *docs=NSSearchPathForDirectoriesInDomains(NSDocumentDirectory,NSUserDomainMask,YES).firstObject;
     BOOL saved=[report writeToFile:[docs stringByAppendingPathComponent:@"native-online-live.plist"] atomically:YES];
@@ -427,7 +430,7 @@ static BOOL SilentPreparation(NSString *path,NSDictionary *cue){
             if([item[@"kind"] integerValue]==RBOPDSCatalog&&[page.path isEqual:url.path]&&
                page.query.length&&[page.query rangeOfString:@"page="].location!=NSNotFound)valid=NO;
         }
-        owner.checks[@"catalog"]=@(valid);
+        owner.checks[@"catalog"]=Flag(valid);
         if(!valid){[owner finish:NO phase:@"catalog"];return;}
         NSUInteger matches=0;NSURL *file=nil;
         for(NSDictionary *row in rows){
@@ -437,7 +440,7 @@ static BOOL SilentPreparation(NSString *path,NSDictionary *cue){
                 matches++;file=candidate;
             }
         }
-        owner.checks[@"uniqueReadAlong"]=@(matches==1);
+        owner.checks[@"uniqueReadAlong"]=Flag(matches==1);
         if(matches!=1){[owner finish:NO phase:@"selection"];return;}
         [owner startReading:file];
     });
@@ -461,7 +464,7 @@ static BOOL SilentPreparation(NSString *path,NSDictionary *cue){
             if(!owner||owner.finished||owner.stopReason){[session invalidate];return;}
             owner.account=session;
             BOOL valid=session.isValid&&[session.origin.absoluteString isEqual:Server];
-            owner.checks[@"approved"]=@(valid);
+            owner.checks[@"approved"]=Flag(valid);
             if(!valid){[owner finish:NO phase:@"approval"];return;}
             [owner.navigationController popToViewController:owner animated:NO];
             [owner loadCatalog];
