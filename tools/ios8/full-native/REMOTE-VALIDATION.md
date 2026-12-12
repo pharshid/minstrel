@@ -143,6 +143,8 @@ Keep Checks Timer installed for the full plan. Use `all` alone in place of indiv
 
 Each command prints a new private run directory under `$OUT/runs`. Start with `summary.json` in the test run. Each executed suite has a request UUID and its own folder. The host checks the version, suite, request ID, process session, expected filename, length and SHA-256 of each completed report. Inspect `result.json`, `status.json` and `report.plist` for the underlying assertions. For `text`, the initial playback report must also match the completed audit's run ID. The CLI stops on a transport or protocol error, so an interrupted summary may be partial.
 
+For `preview-page-last` on iPad2,6 with iOS 6.1.3, the runner also checks the visible text of the final paragraph. On the recognized landscape TIFF, `lastPageInk` records two bands of text. Missing or partial text fails the check and keeps the screenshot for diagnosis. A complete image remains `captured` until reviewed. Other image layouts are marked `unassessed` and need visual review.
+
 | Exit code | Interpretation |
 | --- | --- |
 | 0 | All selected automated checks passed. |

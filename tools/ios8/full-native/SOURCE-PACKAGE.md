@@ -114,7 +114,7 @@ CFLAGS='-O2 -Wall -Wextra -Werror' \
   python3 tools/ios8/full-native/tests/run-host.py
 ```
 
-This runs 23 native C suites, 107 offline Python tests and a synthetic SQLite recovery check. It needs no iOS SDK, signer, device or external DT source checkout.
+This runs 23 native C suites, 111 offline Python tests and a synthetic SQLite recovery check. It needs no iOS SDK, signer, device or external DT source checkout.
 
 For host checks, a build and two-path reproducibility verification together:
 

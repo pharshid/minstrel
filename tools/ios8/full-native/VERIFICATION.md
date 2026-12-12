@@ -65,7 +65,9 @@ CBZ and ABZ launches skip ordinary EPUB startup and the user's reading store. Mi
 
 ## Screenshots and rendered-page evidence
 
-Use system-level iOS screenshots for visual acceptance of the rendered book page. DTCoreText uses tiled drawing; an in-app UIKit hierarchy or layer snapshot can omit its text tiles and is not sufficient evidence that the actual screen is blank. Keep in-app captures as layout diagnostics, and retain the system screenshot with its candidate, device/OS, orientation, dimensions and named reader state.
+Use system-level iOS screenshots for visual acceptance of the rendered page. Keep in-app captures as layout diagnostics. A UIKit snapshot can omit tiled text. Retain the system screenshot with the candidate, device, OS, orientation, dimensions and named reader state.
+
+On iOS 6.1.3, the paged reader draws one visible area on the main thread. The reader suite checks the size, hierarchy, current text layout and hit-testing behavior of the surface at the first, middle and last pages, including after reflow. Continuous reading must release the surface. For the final page observation, repeat the rapid jump and inspect all four lines of paragraph 60. The original issue could remove text at the 8192-point tile boundary even after the geometry checks passed. Check the actual screenshot after returning to the final page.
 
 For 0.25, inspect the actual page, native selection/menu, Contents, Reading tools, appearance, library, note editor, playback and caption states. Check both page and caption text, clipping, target separation, icon legibility, selection handles and long-caption scrolling. A component's passing frame assertions do not establish the final visible composition.
 

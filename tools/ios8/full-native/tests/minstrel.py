@@ -115,7 +115,41 @@ def failed_checks(data, prefix=""):
     return failed
 
 
-async def capture(usb, request, session, folder):
+def last_page_ink(raw):
+    """Check the four lines in the isolated page-last fixture on iOS 6."""
+    # The iPad's big-endian TIFF is exactly an eight-byte header, 24
+    # contiguous strips of 32 rows of 1024 RGBA pixels, and a 370-byte
+    # directory (orientation 1). Pin the header *and* complete directory,
+    # including offsets, strides and bit depths. Never parse arbitrary TIFF
+    # offsets or apply landscape coordinates to an unfamiliar screenshot.
+    end=8+1024*768*4
+    if (len(raw)!=end+370 or hashlib.sha256(raw[:8]+raw[end:]).hexdigest()!=
+            "c870e2d89869835e624a1b5d62b5ced6c22b0833513ddaab33f6db1b4cd844d9"):
+        return {"state":"unassessed","reason":"Unsupported screenshot layout"}
+
+    def band(top,bottom):
+        dark=rows=0
+        for y in range(top,bottom):
+            offset=8+4*(y*1024+48)
+            row=raw[offset:offset+4*928]
+            # Integer BT.601 luma, rounded to the nearest byte, below 150.
+            n=sum(19595*r+38470*g+7471*b < 150*65536-32768
+                  for r,g,b in zip(row[0::4],row[1::4],row[2::4]))
+            dark+=n
+            rows+=n>50
+        return {"darkPixels":dark,"inkRows":rows}
+
+    # The measured good frame had 6729 and 6756 dark pixels. A clip after
+    # y=117 left 6485 in the first band and none in the second. Require both,
+    # allowing antialiasing variance but excluding solid blocks and thin rules.
+    upper,lower=band(64,118),band(118,186)
+    visible=all(4800<=b["darkPixels"]<=9400 and 18<=b["inkRows"]<=40 for b in (upper,lower))
+    opaque=raw[11:end:4]==b"\xff"*(1024*768)
+    return {"state":"sufficient" if visible and opaque else "failed",
+            "upper":upper,"lower":lower,"opaque":opaque}
+
+
+async def capture(usb, request, session, folder, measurements=None):
     """Only keep an image bracketed by live Checks foreground heartbeats."""
     from pymobiledevice3.services.screenshot import ScreenshotService
 
@@ -138,6 +172,9 @@ async def capture(usb, request, session, folder):
     ext="png" if raw.startswith(b"\x89PNG\r\n\x1a\n") else "tiff" if raw[:4] in (b"II*\0",b"MM\0*") else None
     require(ext and 256<len(raw)<32*1024*1024,"Unexpected screenshot data")
     (folder/("screen."+ext)).write_bytes(raw)
+    if (measurements is not None and request["suite"]=="preview-page-last" and
+            (getattr(usb,"model",None),getattr(usb,"os",None))==("iPad2,6","6.1.3")):
+        measurements["lastPageInk"]=last_page_ink(raw)
     return hashlib.sha256(raw).hexdigest()
 
 
@@ -165,6 +202,7 @@ async def execute(usb, spec, ready, output, opts):
     session=ready["session"]
     began=time.monotonic()
     observed=None
+    measurements={}
     capture_error=None
     restarted=False
     recent=began
@@ -189,7 +227,7 @@ async def execute(usb, spec, ready, output, opts):
                 require(spec["group"]=="observation" and opts.with_observations and
                         current.get("session")==session,"Unexpected foreground observation")
                 try:
-                    observed=await asyncio.wait_for(capture(usb,request,session,folder),9)
+                    observed=await asyncio.wait_for(capture(usb,request,session,folder,measurements),9)
                 except Exception as exc:
                     capture_error=type(exc).__name__+": "+str(exc)[:180]
                 continue
@@ -220,6 +258,10 @@ async def execute(usb, spec, ready, output, opts):
                     expected=(result.get("observationOnly") and result.get("preview")==name[8:]
                               if name.startswith("preview-") else
                               result.get("ok") and result.get("mode")=="catalog-observation")
+                    # Pixel evidence can disprove a successful layout report.
+                    # Sufficient ink cannot turn an observation into a pass.
+                    if observed and measurements.get("lastPageInk",{}).get("state")=="failed":
+                        failed.append("lastPageInk")
                     outcome="captured" if observed and expected and not failed else "failed"
                     if not observed:
                         failed.append("screenshot")
@@ -232,6 +274,7 @@ async def execute(usb, spec, ready, output, opts):
                              seconds=round(time.monotonic()-began,2),failed=failed)
                 if observed:
                     summary["screenSHA256"]=observed
+                    summary.update(measurements)
                 if capture_error:
                     summary["error"]=capture_error
                 if result.get("error"):

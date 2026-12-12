@@ -10,6 +10,12 @@ UIColor *RBReadingBackground(NSDictionary *options);
 UIColor *RBReadingForeground(NSDictionary *options);
 
 @interface RBAccessibleTextView : DTAttributedTextView
+#ifdef RB_IOS6
+// Paint the visible page in one pass. Continuous mode uses DT's scrolling tiles.
+@property(nonatomic,strong,readonly) UIView *classicPageSurface;
+- (void)displayClassicPage;
+- (void)clearClassicPage;
+#endif
 @property(nonatomic,copy) BOOL (^pageTurn)(BOOL forward);
 @property(nonatomic,copy) NSArray *readingAccessibilityElements;
 // DT resets its natural contentSize on relayout. The reader can extend the

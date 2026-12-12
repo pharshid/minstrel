@@ -2475,7 +2475,11 @@ static NSString *RBBookmarkExcerpt(NSString *text, NSUInteger anchor) {
     for(CALayer *layer in self.findLayers)[layer removeFromSuperlayer];
     self.findLayers=nil;
     NSDictionary *page=[self.pageMap pageAtIndex:index];
-    if(!page){self.reader.selectionScope=NSMakeRange(0,self.reader.selectionText.length);self.pageLabel.text=@"Continuous";[self updatePageAccessibility];[self refreshPersonalHighlights];return;}
+    if(!page){
+#ifdef RB_IOS6
+        [self.reader clearClassicPage];
+#endif
+        self.reader.selectionScope=NSMakeRange(0,self.reader.selectionText.length);self.pageLabel.text=@"Continuous";[self updatePageAccessibility];[self refreshPersonalHighlights];return;}
     NSUInteger selectionStart=MIN(self.reader.selectionText.length,[page[@"start"] unsignedIntegerValue]);
     NSUInteger selectionEnd=MIN(self.reader.selectionText.length,[page[@"end"] unsignedIntegerValue]);
     self.reader.selectionScope=self.reader.scrollEnabled?NSMakeRange(0,self.reader.selectionText.length):NSMakeRange(selectionStart,MAX(selectionStart,selectionEnd)-selectionStart);
@@ -2511,6 +2515,9 @@ static NSString *RBBookmarkExcerpt(NSString *text, NSUInteger anchor) {
     self.pageMask.frame=CGRectMake(CGRectGetMinX(bounds),bottom,bounds.size.width,CGRectGetMaxY(bounds)-bottom);
     [self.reader bringSubviewToFront:self.pageTopMask];[self.reader bringSubviewToFront:self.pageMask];
     self.pageMask.hidden=self.pageTopMask.hidden=self.reader.scrollEnabled;
+#ifdef RB_IOS6
+    [self.reader displayClassicPage];
+#endif
     [self refreshPersonalHighlights];
     [self updatePageAccessibility];[self controls];
     if(persist){[self recordReadingPosition];[self savePosition];}

@@ -21,6 +21,8 @@ An older receipt now shows **Checking…** during background verification. Readi
 
 The classic theme uses light icons on dark pages and darker icons on paper. Image captions and table headers follow reading preferences within the panel’s space. Long image descriptions scroll separately.
 
+A rapid jump to the last page exposed missing text on the physical iPad. The old tiled view could drop one or both pieces of the final paragraph at the 8192-point boundary. The paged reader now uses an ordinary UIKit view the size of the visible text area. It draws directly from the current Core Text layout, below links and highlights. Switching to continuous reading releases this view. The runner checks both sides of the original boundary in real iPad screenshots.
+
 ## Use the available connection
 
 When at least 48 MiB remain, the offline receiver compares one, two and three concurrent requests using 12 MiB of real download data at each width. It favors the fewest connections within 4% of the fastest sample. A sustained throughput drop can trigger up to two more comparisons. Writes remain in order. At most two 4 MiB pieces wait out of order. Up to two books can download at a time.
@@ -33,18 +35,18 @@ The host integration check rebuilt and CRC-checked every entry in the current 1,
 
 ## Physical iPad results
 
-On the paired iPad mini running iOS 6.1.3, the Windows Storyteller gateway passed the system trust check. The authenticated reading test requested 980,073 bytes for the Moby Dick title. The cold native render took 4.01 seconds. Catalog preparation took 3.85 seconds in a separate run. Opening the prepared title then took 0.100 seconds. These timings exclude the approval step, UI animations and display drawing.
+On the paired iPad mini running iOS 6.1.3, the Windows Storyteller gateway passed the system trust check. The approved, read-only Moby Dick test ran on build 41 at revision `145b00c`, before the paged drawing change. It requested 980,073 bytes for the title. The online reading engine and the live measurement routine were unchanged by the display correction. The cold native render took 4.01 seconds. Catalog preparation took 3.85 seconds in a separate run. Opening the prepared title then took 0.100 seconds. These timings exclude the approval step, UI animations and display drawing.
 
 The first two chapters matched all 106 and 64 narration cues. Both audio tracks were cached in 4.92 seconds and the player prepared them silently. The adjacent chapter took 0.469 seconds to prepare. Once prepared, text retrieval on the worker took 0.50 ms forward and 0.68 ms back. Independent renders took 0.432 and 0.657 seconds. Forward and back navigation sent no new requests. The test read only two audio tracks and made no server position writes.
 
-The synthetic Wi-Fi transfer measured actual device writes. Each row represents a full 84,094,247-byte test file. Rates are in megabits per second. The one-, two- and three-request samples are part of the transfer.
+The synthetic Wi-Fi transfer was repeated after the display correction and measured actual device writes. Each row represents a full 84,094,247-byte test file. Rates are in megabits per second. The one-, two- and three-request samples are part of the transfer.
 
 | Run | One | Two | Three | Selected | Overall | Retries |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Normal | 37.36 | 35.44 | 37.54 | 1 | 35.04 | 0 |
-| Interrupted | 31.25 | 29.07 | 31.18 | 1 | 30.13 | 1 |
+| Normal | 35.56 | 35.14 | 32.88 | 1 | 35.05 | 0 |
+| Interrupted | 36.98 | 34.22 | 35.16 | 1 | 29.90 | 1 |
 
-The normal run used one connection after measuring a three-connection gain under 0.5%. The interrupted run selected one connection as the fastest sample. In the second run the test server closed one request after sending the first MiB of a 4 MiB range. The receiver kept that MiB. Both runs transferred exactly 84,508,874 bytes inclusive of reading setup, used up to three concurrent requests and passed the independent disk check. The test used the hotspot and an isolated Windows listener. It did not repeat the full personal book download.
+Both transfers selected one connection because the one-request sample was fastest. The receiver can use two or three on links where they make a larger difference. In the second run the test server closed one request after sending the first MiB of a 4 MiB range. The receiver kept that MiB. Both runs transferred exactly 84,508,874 bytes inclusive of reading setup, used up to three concurrent requests and passed the independent disk check. The test used the hotspot and an isolated Windows listener. It did not repeat the full personal book download.
 
 The catalog validated the original title, author, cover, 145 sections and 137 timed sections. The original file’s SHA-256 verification runs separately from the cold catalog scan. See the `catalog` entry in `device-results.json` for both measurements. The isolated development build could not persist a Keychain session. Session-only access worked, so expect a new approval after quitting.
 

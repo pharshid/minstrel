@@ -92,6 +92,29 @@
 - (void)rbHighlight:(id)sender;
 - (void)rbListen:(id)sender;
 @end
+#ifdef RB_IOS6
+// Check the production view hierarchy without forcing a draw. The observation
+// suite separately captures system screenshots of the rendered glyphs.
+static NSDictionary *RBClassicSurfaceSample(RBAccessibleTextView *reader,NSUInteger page) {
+    DTAttributedTextContentView *content=reader.attributedTextContentView;
+    UIView *surface=reader.classicPageSurface;
+    CGRect viewport=[reader convertRect:reader.bounds toView:content];
+    CGRect visible=CGRectIntersection(content.bounds,viewport);
+    CGRect frame=surface?surface.frame:CGRectZero;
+    BOOL covers=!CGRectIsNull(visible)&&!CGRectIsEmpty(visible)&&CGRectContainsRect(frame,visible)&&
+        CGRectEqualToRect(frame,CGRectIntegral(visible))&&CGRectContainsRect(CGRectInset(viewport,-1,-1),frame);
+    BOOL attached=surface&&surface.superview==content&&[content.subviews firstObject]==surface&&
+        surface.layer.superlayer==content.layer&&surface.layer.zPosition==0&&
+        !surface.hidden&&surface.opaque&&surface.alpha==1&&!content.hidden&&content.alpha==1&&
+        reader.window&&surface.window==reader.window;
+    BOOL current=[surface respondsToSelector:NSSelectorFromString(@"textLayout")]&&
+        [surface valueForKey:@"textLayout"]==content.layoutFrame&&content.layoutFrame!=nil;
+    BOOL passive=!surface.userInteractionEnabled&&!surface.isAccessibilityElement&&surface.accessibilityElementsHidden;
+    return @{@"page":@(page+1),@"frame":NSStringFromCGRect(frame),@"visible":NSStringFromCGRect(visible),
+             @"covers":@(covers),@"attachedBelowLinks":@(attached),@"passive":@(passive),
+             @"currentLayout":@(current),@"ok":@(!reader.scrollEnabled&&covers&&attached&&current&&passive)};
+}
+#endif
 static BOOL RBVisibleGlyphPoint(RBAccessibleTextView *view,NSUInteger index,CGPoint *point){
     for(DTCoreTextLayoutLine *line in view.attributedTextContentView.layoutFrame.lines){
         if(!NSLocationInRange(index,line.stringRange))continue;
@@ -327,7 +350,14 @@ static BOOL RBSelectStorytellerContentsEntry(UIViewController *reader) {
     if(![self check:switchStyles name:@"displaySwitchesUseConsistentAccessibleToggleStyling"])return NO;
     if(![self check:settingActions name:@"displaySwitchesCommitContinuousAndFullscreenOptions"])return NO;
     NSMutableDictionary *continuous=[original mutableCopy];continuous[@"continuousReading"]=@YES;
+#ifdef RB_IOS6
+    UIView *pagedSurface=reader.classicPageSurface;
+#endif
     [r applyTypographyOptions:continuous];[r.view layoutIfNeeded];
+#ifdef RB_IOS6
+    if(![self check:pagedSurface&&!reader.classicPageSurface&&!pagedSurface.superview
+               name:@"classicPageSurfaceRemovedForContinuousReading"])return NO;
+#endif
     BOOL continuousReady=reader.scrollEnabled&&reader.showsVerticalScrollIndicator&&
         NSEqualRanges(reader.selectionScope,NSMakeRange(0,reader.selectionText.length))&&
         [[r valueForKey:@"pageMask"] isHidden]&&[[r valueForKey:@"pageTopMask"] isHidden]&&
@@ -430,6 +460,23 @@ static BOOL RBSelectStorytellerContentsEntry(UIViewController *reader) {
     self.windowPhase=0;self.windowOptions=nil;self.windowSnapshot=nil;self.windowListening=nil;
     return [self check:cleared name:name(@"ExitClearsPreviewExtentsAndRestoresOriginalPositions")];
 }
+#ifdef RB_IOS6
+- (BOOL)verifyClassicLastPage:(NSString *)key {
+    UIViewController *r=self.reader;RBAccessibleTextView *reader=[r valueForKey:@"reader"];
+    RBPageMap *map=[r valueForKey:@"pageMap"];NSDictionary *page=map.pages.lastObject;
+    NSUInteger index=[[r valueForKey:@"pageIndex"] unsignedIntegerValue];
+    NSDictionary *sample=RBClassicSurfaceSample(reader,index);
+    DTAttributedTextContentView *content=reader.attributedTextContentView;
+    UIView *mask=[r valueForKey:@"pageMask"];
+    CGFloat end=content.frame.origin.y+[page[@"clipBottom"] doubleValue];
+    BOOL final=page&&index+1==map.pages.count&&[page[@"end"] unsignedIntegerValue]==content.attributedString.length&&
+        NSMaxRange(reader.selectionScope)==content.attributedString.length&&!mask.hidden&&
+        fabs(CGRectGetMinY(mask.frame)-end)<.51&&fabs(CGRectGetMaxY(mask.frame)-CGRectGetMaxY(reader.bounds))<.51;
+    self.report[[key stringByAppendingString:@"Details"]]=@{@"sample":sample,@"bottomMargin":@(mask.frame.size.height),
+        @"viewportHeight":@(reader.bounds.size.height),@"endAligned":@(final)};
+    return [self check:final&&[sample[@"ok"] boolValue] name:key];
+}
+#endif
 - (BOOL)verifyPageEdges:(NSString *)name {
     UIViewController *r=self.reader;RBAccessibleTextView *reader=[r valueForKey:@"reader"];
     DTAttributedTextContentView *content=reader.attributedTextContentView;
@@ -442,6 +489,9 @@ static BOOL RBSelectStorytellerContentsEntry(UIViewController *reader) {
     CGFloat expectedWidth=reader.bounds.size.width-reader.contentInset.left-reader.contentInset.right;
     ok=ok&&fabs(content.frame.size.width-expectedWidth)<.51;
     NSMutableArray *samples=[NSMutableArray array],*widowOrphanBreaks=[NSMutableArray array];NSUInteger lineCount=0,textEnd=0;
+#ifdef RB_IOS6
+    BOOL covered=YES;NSMutableArray *surfaces=[NSMutableArray array];
+#endif
     NSString *rendered=content.attributedString.string;BOOL widowOrphanSafe=YES;
     for(NSUInteger i=0;i<pages.count;i++){
         NSDictionary *page=pages[i];NSUInteger first=[page[@"firstLine"] unsignedIntegerValue],count=[page[@"lineCount"] unsignedIntegerValue];
@@ -472,6 +522,10 @@ static BOOL RBSelectStorytellerContentsEntry(UIViewController *reader) {
         lineCount+=count;textEnd=[page[@"end"] unsignedIntegerValue];
         if(i==0||i==pages.count/2||i+1==pages.count){
             [r showPage:i persist:NO];[reader layoutIfNeeded];
+#ifdef RB_IOS6
+            NSDictionary *surface=RBClassicSurfaceSample(reader,i);
+            [surfaces addObject:surface];covered=covered&&[surface[@"ok"] boolValue];
+#endif
             CGRect bounds=reader.bounds;CGFloat visibleTop=CGRectGetMaxY(top.frame)-content.frame.origin.y,visibleBottom=CGRectGetMinY(bottom.frame)-content.frame.origin.y;
             CGPoint hiddenTop=CGPointMake(CGRectGetMidX(bounds),CGRectGetMinY(bounds)+1);
             CGPoint hiddenBottom=CGPointMake(CGRectGetMidX(bounds),CGRectGetMaxY(bounds)-1);
@@ -488,6 +542,21 @@ static BOOL RBSelectStorytellerContentsEntry(UIViewController *reader) {
     ok=ok&&lineCount==lines.count&&textEnd==content.attributedString.length&&widowOrphanSafe;
     [r showPage:priorPage persist:NO];
     [r setValue:@YES forKey:@"preservesReflowAnchor"];[r setValue:@(anchor) forKey:@"reflowAnchor"];
+#ifdef RB_IOS6
+    NSString *surfaceKey=self.step?@"classicReflowPageSurfaces":@"classicPageSurfaces";
+    self.report[[surfaceKey stringByAppendingString:@"Details"]]=surfaces;
+    if(ok&&![self check:covered&&surfaces.count==MIN((NSUInteger)3,pages.count) name:surfaceKey])return NO;
+    // The page observations below already navigate to the requested target.
+    // Also cover first -> middle -> last -> prior -> last in the full suite.
+    BOOL observePage=NO;
+    for(NSString *argument in RBValidationArguments())if([argument hasPrefix:@"--observe-reader-ui=page"])observePage=YES;
+    if(ok&&!observePage){
+        [r showPage:pages.count-1 persist:NO];
+        if(![self verifyClassicLastPage:self.step?@"classicReflowRapidLastPage":@"classicRapidLastPage"])return NO;
+        [r showPage:priorPage persist:NO];
+        [r setValue:@YES forKey:@"preservesReflowAnchor"];[r setValue:@(anchor) forKey:@"reflowAnchor"];
+    }
+#endif
     ok=ok&&[positions.snapshot isEqual:snapshot];
     self.report[[name stringByAppendingString:@"Details"]]=@{@"pageCount":@(pages.count),@"lineCount":@(lineCount),@"textWidth":@(content.frame.size.width),@"expectedTextWidth":@(expectedWidth),@"samples":samples,@"widowOrphanSafe":@(widowOrphanSafe),@"widowOrphanBreaks":widowOrphanBreaks,@"unsafeBoundary":@(map.unsafeBoundary),@"oversizedLine":@(map.oversizedLine)};
     return [self check:ok name:name];
@@ -622,7 +691,13 @@ static BOOL RBSelectStorytellerContentsEntry(UIViewController *reader) {
         NSArray *previewArgs=RBValidationArguments();
         RBPageMap *previewMap=[r valueForKey:@"pageMap"];
         if([previewArgs containsObject:@"--observe-reader-ui=page-middle"]){[r showPage:previewMap.pages.count/2 persist:NO];if([self capture:@"page-middle"])return;}
-        if([previewArgs containsObject:@"--observe-reader-ui=page-last"]){[r showPage:previewMap.pages.count-1 persist:NO];if([self capture:@"page-last"])return;}
+        if([previewArgs containsObject:@"--observe-reader-ui=page-last"]){
+            [r showPage:previewMap.pages.count-1 persist:NO];
+#ifdef RB_IOS6
+            if(![self verifyClassicLastPage:@"classicRapidLastPage"])return;
+#endif
+            if([self capture:@"page-last"])return;
+        }
         if([self capture:@"page"])return;
         self.chapter=[r valueForKey:@"chapter"];self.options=[[r valueForKey:@"typographyOptions"] copy];
         NSArray *images=self.chapter[@"images"],*tables=self.chapter[@"tables"],*links=self.chapter[@"links"];

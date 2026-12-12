@@ -59,6 +59,46 @@ UIColor *RBReadingBackground(NSDictionary *options) {
 UIColor *RBReadingForeground(NSDictionary *options) {
     return [options[@"theme"] isEqual:@"night"]?[UIColor colorWithWhite:0.91 alpha:1]:[UIColor colorWithWhite:0.12 alpha:1];
 }
+#ifdef RB_IOS6
+// A rapid jump across a 1024-point CATiledLayer boundary on the classic
+// iPad can leave either text tile missing even with a correct layout frame.
+// Keep DT's content view for layout, links, hit testing and scrolling. In
+// paged mode a single ordinary backing store draws just the visible area.
+@interface RBClassicTextContent : DTAttributedTextContentView
+@property(atomic,strong) UIColor *pagePaper;
+@end
+@implementation RBClassicTextContent
+- (void)drawLayer:(CALayer *)layer inContext:(CGContextRef)context {
+    // DT tile callbacks can run off the main thread. Take one retained
+    // snapshot of the paper without touching the UIKit view hierarchy.
+    UIColor *paper=self.pagePaper;
+    if(!paper){[super drawLayer:layer inContext:context];return;}
+    CGContextSetFillColorWithColor(context,paper.CGColor);
+    CGContextFillRect(context,CGContextGetClipBoundingBox(context));
+}
+@end
+
+@interface RBClassicPageSurface : UIView
+@property(nonatomic,strong) DTCoreTextLayoutFrame *textLayout;
+@property(nonatomic) DTCoreTextLayoutFrameDrawingOptions drawingOptions;
+@property(nonatomic) CGPoint textOffset;
+@end
+@implementation RBClassicPageSurface
+- (void)drawRect:(CGRect)dirty {
+    CGContextRef context=UIGraphicsGetCurrentContext();
+    if(!context||!self.textLayout)return;
+    CGContextSaveGState(context);
+    CGContextSetFillColorWithColor(context,self.backgroundColor.CGColor);
+    CGContextFillRect(context,dirty);
+    // DT queries the transformed clip to locate the visible lines. The
+    // layout and its attachment coordinates remain in chapter space.
+    CGContextTranslateCTM(context,self.textOffset.x-self.frame.origin.x,self.textOffset.y-self.frame.origin.y);
+    [self.textLayout drawInContext:context options:self.drawingOptions];
+    CGContextRestoreGState(context);
+}
+@end
+#endif
+
 @interface RBAccessibleTextView ()
 @property(nonatomic) NSRange selectedRange,initialSelection;
 @property(nonatomic,strong) CAShapeLayer *selectionLayer;
@@ -67,12 +107,67 @@ UIColor *RBReadingForeground(NSDictionary *options) {
 @property(nonatomic) CGRect menuRect;
 @end
 @implementation RBAccessibleTextView
+#ifdef RB_IOS6
+- (Class)classForContentView {return [RBClassicTextContent class];}
+- (void)clearClassicPage {
+    if(!_classicPageSurface)return;
+    RBClassicTextContent *content=(RBClassicTextContent *)_classicPageSurface.superview;
+    [_classicPageSurface removeFromSuperview];_classicPageSurface=nil;
+    content.pagePaper=nil;
+    [content setNeedsDisplay];
+}
+- (void)displayClassicPage {
+    if(self.scrollEnabled){[self clearClassicPage];return;}
+    RBClassicTextContent *content=(RBClassicTextContent *)self.attributedTextContentView;
+    CGRect visible=CGRectIntersection(content.bounds,[self convertRect:self.bounds toView:content]);
+    if(CGRectIsEmpty(visible)||CGRectIsInfinite(visible)||!content.layoutFrame){
+        [self clearClassicPage];return;
+    }
+    CGRect frame=CGRectIntegral(visible);
+    UIColor *paper=self.backgroundColor?:[UIColor whiteColor];
+    RBClassicPageSurface *surface=(RBClassicPageSurface *)_classicPageSurface;
+    if(!surface||surface.superview!=content){
+        [self clearClassicPage];
+        surface=[[RBClassicPageSurface alloc] initWithFrame:frame];
+        surface.userInteractionEnabled=NO;
+        surface.isAccessibilityElement=NO;
+        surface.accessibilityElementsHidden=YES;
+        surface.opaque=YES;
+        surface.contentMode=UIViewContentModeRedraw;
+        _classicPageSurface=surface;
+        // Link views stay interactive. Annotation and narration layers
+        // remain above the text and the scroll view still owns the masks.
+        [content insertSubview:surface atIndex:0];
+    }
+    DTCoreTextLayoutFrameDrawingOptions options=DTCoreTextLayoutFrameDrawingDefault;
+    if(!content.shouldDrawImages)options|=DTCoreTextLayoutFrameDrawingOmitAttachments;
+    if(!content.shouldDrawLinks)options|=DTCoreTextLayoutFrameDrawingOmitLinks;
+    DTCoreTextLayoutFrame *layout=content.layoutFrame;
+    if(surface.textLayout==layout&&CGRectEqualToRect(surface.frame,frame)&&
+       CGPointEqualToPoint(surface.textOffset,content.layoutOffset)&&surface.drawingOptions==options&&
+       [surface.backgroundColor isEqual:paper])return;
+    content.pagePaper=paper;
+    surface.backgroundColor=paper;
+    surface.frame=frame;
+    surface.textLayout=layout;
+    surface.textOffset=content.layoutOffset;
+    surface.drawingOptions=options;
+    [surface setNeedsDisplay];
+}
+- (void)layoutSubviews {
+    [super layoutSubviews];
+    if(_classicPageSurface)[self displayClassicPage];
+}
+#endif
 - (void)setContentSize:(CGSize)size {
     size.height=MAX(size.height,MAX(self.continuationTrailingEnd,self.minimumContinuousContentHeight));
     [super setContentSize:size];
 }
 - (BOOL)canBecomeFirstResponder {return self.selectedRange.length>0;}
 - (void)setAttributedString:(NSAttributedString *)string {
+#ifdef RB_IOS6
+    [self clearClassicPage];
+#endif
     [self clearSelection];self.selectionText=nil;self.selectionScope=NSMakeRange(0,string.length);
     [super setAttributedString:string];
 }
