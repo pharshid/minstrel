@@ -66,6 +66,10 @@ def book(case):
         chapters = [("first", 4), ("supplement", 60), ("last", 96)]
     elif case == "late-crc":
         chapters.append(("last", 4))
+    elif case == "package-fxl":
+        chapters += [("right", 2), ("left", 2)]
+    elif case == "spine-fxl":
+        chapters.append(("flow", 2))
 
     nav = "toc.ncx" if legacy else "nav.xhtml"
     toc = ' toc="nav"' if legacy else ''
@@ -79,9 +83,14 @@ def book(case):
         manifest += f'<item id="{name}" href="{name}.xhtml" media-type="application/xhtml+xml"/>'
         ref = "missing" if case == "dangling-id" else name
         attrs = ' linear="no"' if name == "supplement" else ''
-        if case == "spine-fxl":
+        if case == "spine-fxl" and name == "first":
             attrs = ' properties="page-spread-right rendition:layout-pre-paginated"'
+        if case == "package-fxl" and name in ("left", "right"):
+            attrs = f' properties="page-spread-{name} rendition:spread-both"'
         spine += f'<itemref idref="{ref}"{attrs}/>'
+
+    if case == "package-fxl":
+        manifest += '<item id="swatches" href="swatches.svg" media-type="image/svg+xml"/>'
 
     package = (
         f'<package xmlns="http://www.idpf.org/2007/opf" version="{version}" unique-identifier="uid">'
@@ -89,6 +98,8 @@ def book(case):
         f'<dc:identifier id="uid">{uid}</dc:identifier><dc:title>R1 {case}</dc:title>'
         f'<dc:language>en</dc:language>{metadata}</metadata>'
         f'<manifest>{manifest}</manifest><spine{toc}>{spine}</spine></package>')
+    if case == "package-fxl":
+        package = package.replace("<spine>", '<spine page-progression-direction="rtl">')
     members = {
         "mimetype": "application/epub+zip",
         "META-INF/container.xml": (
@@ -102,7 +113,19 @@ def book(case):
         alternate = '<rootfile full-path="Book/alternate.opf" media-type="application/oebps-package+xml"/>'
         members["META-INF/container.xml"] = members["META-INF/container.xml"].replace(
             "</rootfiles>", alternate + "</rootfiles>")
-        members["Book/alternate.opf"] = package.replace("R1 multiple", "R1 alternate")
+        members["META-INF/container.xml"] = members["META-INF/container.xml"].replace(
+            "</container>", '<links><link rel="mapping" href="Book/map.xhtml"/></links></container>')
+        members["Book/alternate.opf"] = (package.replace("R1 multiple", "R1 alternate")
+            .replace("first.xhtml", "bonjour.xhtml").replace(">en<", ">fr<")
+            .replace("</manifest>", '<item id="extra" href="extra.xhtml" media-type="application/xhtml+xml"/></manifest>')
+            .replace("</spine>", '<itemref idref="extra"/><itemref idref="extra" linear="no"/></spine>'))
+        members["Book/extra.xhtml"] = chapter("Supplement", 2, False)
+        members["Book/bonjour.xhtml"] = chapter("Bonjour", 2, False).replace('id="start"', 'id="salut"')
+        members["Book/map.xhtml"] = (
+            '<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops">'
+            '<head><title>Map</title></head><body><nav epub:type="resource-map"><ul><li>'
+            '<a href="first.xhtml#start">First</a><a href="bonjour.xhtml#salut">Bonjour</a>'
+            '</li></ul></nav></body></html>')
     if case == "encryption":
         # Declaration only. The reader explicitly rejects encryption.xml.
         members["META-INF/encryption.xml"] = (
@@ -110,7 +133,23 @@ def book(case):
     for name, count in chapters:
         prefix = ('<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.1//EN" '
                   '"http://www.w3.org/TR/xhtml11/DTD/xhtml11.dtd">' if legacy else '')
-        members[f"Book/{name}.xhtml"] = prefix + chapter(name, count, case.endswith("-fxl"))
+        members[f"Book/{name}.xhtml"] = prefix + chapter(name, count, case.endswith("-fxl") and name != "flow")
+
+    if case == "package-fxl":
+        # Two distinct author viewports catch any shared-scale or page-order
+        # regression. The SVG has known pixels on each side at every scale.
+        members["Book/swatches.svg"] = (
+            '<svg xmlns="http://www.w3.org/2000/svg" width="240" height="120" viewBox="0 0 240 120">'
+            '<rect x="0" y="0" width="120" height="120" fill="#ed2020"/>'
+            '<rect x="120" y="0" width="120" height="120" fill="#2020ed"/></svg>')
+        members["Book/right.xhtml"] = members["Book/right.xhtml"].replace(
+            "width=768,height=1024", "width=960,height=640").replace(
+            '<h1 id="start">', '<h1 id="start" style="position:absolute;left:96px;top:360px;'
+            'width:480px;height:72px;font-size:30px">')
+        members["Book/left.xhtml"] = members["Book/left.xhtml"].replace(
+            "width=768,height=1024", "width=600,height=900").replace(
+            "</body>", '<img id="colors" src="swatches.svg" alt="Red and blue" '
+            'style="position:absolute;left:120px;top:420px;width:240px;height:120px"/></body>')
 
     buffer = io.BytesIO()
     with ZipFile(buffer, "w") as archive:
@@ -140,7 +179,11 @@ def generate(output):
         name = f"Minstrel-R1-{case}.epub"
         data = book(case)
         (output / name).write_bytes(data)
-        expected[name] = dict(package=verdict, reader=outcome, sha256=hashlib.sha256(data).hexdigest())
+        # The narrated renderer and the separate workspace have different
+        # capabilities. Keep the legacy negative tests and record both.
+        expected[name] = dict(package=verdict, reader=outcome,
+                              workspacePackage=("supported" if case.endswith("-fxl") or case == "multiple" else verdict),
+                              sha256=hashlib.sha256(data).hexdigest())
         publications.append({"metadata": {"title": f"R1 {case}"},
                              "links": [{"href": name, "type": "application/epub+zip",
                                         "rel": "http://opds-spec.org/acquisition/open-access"}]})

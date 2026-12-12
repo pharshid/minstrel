@@ -3,6 +3,9 @@
 BOOL RBVerifyFindHit(NSString *text, NSDictionary *hit);
 NSArray *RBFindMatches(NSString *text, NSString *query, NSUInteger limit, NSOperation *token);
 
+// The cursor is the first unexamined UTF-16 position, ready for another page.
+NSArray *RBFindMatchesFrom(NSString *text,NSString *query,NSUInteger limit,NSOperation *token,NSUInteger *cursor);
+
 @interface RBRenderedFind : UITableViewController <UISearchBarDelegate>
 - (void)invalidate;
 - (instancetype)initWithPublication:(RBTextAudit *)publication options:(NSDictionary *)options

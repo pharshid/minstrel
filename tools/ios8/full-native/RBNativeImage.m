@@ -244,6 +244,14 @@ static BOOL RBImageWritePreview(UIImage *image,NSString *path){
     NSData *encoded=UIImagePNGRepresentation(image);return encoded&&encoded.length<=4*1024*1024&&[encoded writeToFile:path options:NSDataWritingAtomic error:nil];
 }
 @implementation RBNativeImage
++ (UIImage *)pageImageForData:(NSData *)data svg:(BOOL)svg maximum:(NSUInteger)maximum error:(NSError **)error {
+    maximum=MIN(MAX(maximum,64u),1280u);
+    if(svg)return RBImageSVG(data,CGSizeMake(maximum,maximum),error);
+    CGImageRef decoded=RBImageDecodeData(data,maximum);
+    if(!decoded){if(error)*error=RBImageError(@"Page image could not be decoded within the size limit");return nil;}
+    UIImage *result=[UIImage imageWithCGImage:decoded];CGImageRelease(decoded);
+    return result;
+}
 + (NSData *)thumbnailForData:(NSData *)data svg:(BOOL)svg error:(NSError **)error {
     if(!data.length||data.length>8*1024*1024)return nil;
     CGSize maximum=CGSizeMake(160,240);

@@ -93,6 +93,8 @@ class ReliabilityFixtures(unittest.TestCase):
                 siblings = [Path(p).name for p in archive.namelist() if Path(p).parent == Path(opf).parent]
                 package, _ = self.inspect("encrypted" if encrypted else "package", archive.read(opf), siblings)
                 self.assertEqual(package, "supported" if case == "multiple" else verdict)
+                workspace, _ = self.inspect("encrypted" if encrypted else "workspace", archive.read(opf), siblings)
+                self.assertEqual(workspace, self.expected[name]["workspacePackage"])
                 if case == "unequal":
                     siblings.remove("last.xhtml")
                     self.assertEqual(self.inspect("package", archive.read(opf), siblings)[0], "corrupt")
@@ -105,6 +107,37 @@ class ReliabilityFixtures(unittest.TestCase):
                     self.assertIsNone(archive.testzip())
                     for member in archive.namelist()[1:]:
                         ET.fromstring(archive.read(member))
+
+    def test_fixed_mixed_and_multiple_renditions(self):
+        with ZipFile(self.corpus / "Minstrel-R1-package-fxl.epub") as archive:
+            spine = ET.fromstring(archive.read("Book/package.opf")).find(OPF + "spine")
+            self.assertEqual(spine.get("page-progression-direction"), "rtl")
+            self.assertEqual([r.get("idref") for r in spine], ["first", "right", "left"])
+            for side, viewport in (("left", "width=600,height=900"), ("right", "width=960,height=640")):
+                page = ET.fromstring(archive.read(f"Book/{side}.xhtml"))
+                self.assertEqual(page.find(".//*[@name='viewport']").get("content"), viewport)
+                if side == "left":
+                    resource = page.find(".//*[@id='colors']").get("src")
+                    self.assertEqual(resource, "swatches.svg")
+                    self.assertEqual(len(ET.fromstring(archive.read("Book/" + resource))), 2)
+                else:
+                    self.assertIn("left:96px", page.find(".//*[@id='start']").get("style"))
+        with ZipFile(self.corpus / "Minstrel-R1-spine-fxl.epub") as archive:
+            spine = ET.fromstring(archive.read("Book/package.opf")).find(OPF + "spine")
+            self.assertIn("rendition:layout-pre-paginated", spine[0].get("properties"))
+            self.assertIsNone(spine[1].get("properties"))
+        with ZipFile(self.corpus / "Minstrel-R1-multiple.epub") as archive:
+            mapping = ET.fromstring(archive.read("Book/map.xhtml"))
+            anchors = [node.get("href") for node in mapping.iter(XHTML + "a")]
+            self.assertEqual(anchors, ["first.xhtml#start", "bonjour.xhtml#salut"])
+            for target in anchors:
+                name, fragment = target.split("#")
+                section = ET.fromstring(archive.read("Book/" + name))
+                self.assertIsNotNone(section.find(f".//*[@id='{fragment}']"))
+            names = [Path(p).name for p in archive.namelist()]
+            alternate = archive.read("Book/alternate.opf")
+            self.assertEqual(self.inspect("workspace", alternate, names)[0], "supported")
+            self.assertEqual(self.inspect("package", alternate, names)[0], "unsupported")
 
     def test_navigation_and_linear_spine(self):
         with ZipFile(self.corpus / "Minstrel-R1-single.epub") as archive:

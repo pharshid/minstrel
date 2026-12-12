@@ -1,0 +1,219 @@
+#import "RBTransferRecord.h"
+#import "RBTransferCore.h"
+#import <CommonCrypto/CommonDigest.h>
+#include <sys/stat.h>
+#include <fcntl.h>
+#include <unistd.h>
+#include <errno.h>
+
+NSString *RBTransferHeader(NSHTTPURLResponse *response,NSString *name) {
+    for(NSString *field in response.allHeaderFields)
+        if([field caseInsensitiveCompare:name]==NSOrderedSame)return [response.allHeaderFields[field] description];
+    return nil;
+}
+static NSString *Digest(CC_SHA256_CTX hash) {
+    unsigned char result[CC_SHA256_DIGEST_LENGTH];CC_SHA256_Final(result,&hash);
+    NSMutableString *hex=[NSMutableString string];
+    for(size_t i=0;i<sizeof result;i++)[hex appendFormat:@"%02x",result[i]];
+    return hex;
+}
+NSString *RBTransferIdentity(NSString *text) {
+    NSData *utf8=[text dataUsingEncoding:NSUTF8StringEncoding];if(!utf8.length)return nil;
+    CC_SHA256_CTX hash;CC_SHA256_Init(&hash);CC_SHA256_Update(&hash,utf8.bytes,(CC_LONG)utf8.length);
+    return Digest(hash);
+}
+BOOL RBTransferPublicURL(NSURL *url) {
+    return url&&!url.query&&!url.fragment&&!url.user&&!url.password&&!url.parameterString&&
+           [url.absoluteString rangeOfString:@"?"].location==NSNotFound&&RBOPDSURL(url.absoluteString,nil)!=nil;
+}
+static NSString *Folder(void) {
+    NSString *base=NSSearchPathForDirectoriesInDomains(NSLibraryDirectory,NSUserDomainMask,YES).firstObject;
+    return [base stringByAppendingPathComponent:@"MinstrelTransfers"];
+}
+static BOOL EnsureFolder(NSString *folder) {
+    if(!folder.length)return NO;
+    struct stat s;
+    if(lstat(folder.fileSystemRepresentation,&s)==0)return S_ISDIR(s.st_mode);
+    if(errno!=ENOENT||mkdir(folder.fileSystemRepresentation,0700))return NO;
+    [[NSURL fileURLWithPath:folder] setResourceValue:@YES forKey:NSURLIsExcludedFromBackupKey error:nil];
+    return YES;
+}
+static BOOL HashFile(NSString *path,uint64_t size,BOOL allowExcess,CC_SHA256_CTX *hash,BOOL (^cancel)(void)) {
+    int fd=open(path.fileSystemRepresentation,O_RDONLY|O_NOFOLLOW);
+    if(fd<0)return NO;
+    struct stat s;
+    BOOL ok=!fstat(fd,&s)&&S_ISREG(s.st_mode)&&s.st_size>=0&&
+        (allowExcess?(uint64_t)s.st_size>=size:(uint64_t)s.st_size==size);
+    CC_SHA256_Init(hash);
+    unsigned char buffer[32768];
+    while(ok&&size){
+        if(cancel&&cancel()){ok=NO;break;}
+        ssize_t n=read(fd,buffer,(size_t)MIN(size,sizeof buffer));
+        if(n<0&&errno==EINTR)continue;
+        if(n<=0){ok=NO;break;}
+        CC_SHA256_Update(hash,buffer,(CC_LONG)n);size-=(uint64_t)n;
+    }
+    close(fd);return ok;
+}
+@interface RBTransferRecord () {
+    CC_SHA256_CTX _hash;
+}
+@property(nonatomic,readwrite,copy) NSURL *source;
+@property(nonatomic,readwrite,copy) NSString *title,*partial,*etag;
+@property(nonatomic,copy) NSString *manifest,*digest;
+@property(nonatomic,readwrite) RBOPDSKind kind;
+@property(nonatomic,readwrite) uint64_t bytes,total;
+@property(nonatomic,readwrite) BOOL persistent;
+@end
+@implementation RBTransferRecord
+- (instancetype)initWithURL:(NSURL *)url kind:(RBOPDSKind)kind title:(NSString *)title sessionOnly:(BOOL)sessionOnly {
+    if((self=[super init])){
+        _source=[url copy];_title=[title copy];_kind=kind;
+        _persistent=!sessionOnly&&RBTransferPublicURL(url);
+        [self useBase:[Folder() stringByAppendingPathComponent:[NSUUID UUID].UUIDString]];
+        CC_SHA256_Init(&_hash);
+    }return self;
+}
+- (void)useBase:(NSString *)base {
+    self.partial=[base stringByAppendingPathExtension:@"part"];
+    self.manifest=[base stringByAppendingPathExtension:@"plist"];
+}
+- (BOOL)save:(NSString *)publishing {
+    if(!self.persistent)return YES;
+    NSMutableDictionary *record=[@{@"address":self.source.absoluteString,@"title":self.title,@"kind":@(self.kind),
+        @"bytes":@(self.bytes),@"total":@(self.total),@"etag":self.etag?:@"",@"sha256":self.digest?:@""} mutableCopy];
+    if(publishing)record[@"publishing"]=publishing;
+    return [record writeToFile:self.manifest atomically:YES];
+}
++ (NSArray *)restoreRecords {return [self restoreFolder:Folder()];}
++ (NSArray *)restoreFolder:(NSString *)folder {
+    if(!EnsureFolder(folder))return @[];
+    NSFileManager *files=[NSFileManager defaultManager];
+    NSArray *names=[files contentsOfDirectoryAtPath:folder error:nil];
+    NSMutableArray *jobs=[NSMutableArray array];NSMutableSet *owned=[NSMutableSet set];
+    for(NSString *name in names){
+        NSString *uuid=name.stringByDeletingPathExtension;
+        if(![name.pathExtension isEqual:@"plist"]||![[NSUUID alloc] initWithUUIDString:uuid])continue;
+        NSString *path=[folder stringByAppendingPathComponent:name];
+        struct stat s;
+        if(lstat(path.fileSystemRepresentation,&s)||!S_ISREG(s.st_mode)||s.st_size>65536)continue;
+        NSDictionary *row=[NSDictionary dictionaryWithContentsOfFile:path];BOOL valid=row!=nil;
+        for(NSString *field in @[@"address",@"title",@"etag",@"sha256"])if(![row[field] isKindOfClass:NSString.class])valid=NO;
+        for(NSString *field in @[@"kind",@"bytes",@"total"])if(![row[field] isKindOfClass:NSNumber.class])valid=NO;
+        if(!valid)continue;
+        NSURL *url=RBOPDSURL(row[@"address"],nil);
+        RBOPDSKind kind=[row[@"kind"] unsignedIntValue];
+        if(!RBTransferPublicURL(url)||!RBOPDSFileExtension(kind)||[row[@"title"] length]>4096)continue;
+        RBTransferRecord *job=[[self alloc] initWithURL:url kind:kind title:row[@"title"] sessionOnly:NO];
+        [job useBase:[folder stringByAppendingPathComponent:uuid]];
+        job.bytes=[row[@"bytes"] unsignedLongLongValue];job.total=[row[@"total"] unsignedLongLongValue];
+        job.etag=row[@"etag"];job.digest=row[@"sha256"];
+        // A crash may land between durable publication and manifest cleanup.
+        NSString *published=row[@"publishing"];
+        if([published isKindOfClass:NSString.class]&&[published.lastPathComponent isEqual:published]&&
+           [published.pathExtension isEqual:RBOPDSFileExtension(kind)]&&job.bytes>0&&job.bytes<=RBOPDSDownloadLimit){
+            NSString *docs=NSSearchPathForDirectoriesInDomains(NSDocumentDirectory,NSUserDomainMask,YES).firstObject;
+            CC_SHA256_CTX hash;
+            if(HashFile([docs stringByAppendingPathComponent:published],job.bytes,NO,&hash,nil)&&[Digest(hash) isEqual:job.digest]){
+                [job discard];continue;
+            }
+        }
+        [owned addObject:job.partial.lastPathComponent];[jobs addObject:job];
+    }
+    // Never delete a part while an unreadable manifest may still own it.
+    NSSet *all=[NSSet setWithArray:names];
+    for(NSString *name in names){
+        NSString *uuid=name.stringByDeletingPathExtension;
+        if([name.pathExtension isEqual:@"part"]&&[[NSUUID alloc] initWithUUIDString:uuid]&&
+           ![owned containsObject:name]&&![all containsObject:[uuid stringByAppendingPathExtension:@"plist"]])
+            unlink([folder stringByAppendingPathComponent:name].fileSystemRepresentation);
+    }
+    return jobs;
+}
+- (BOOL)prepareWithCancellation:(BOOL (^)(void))cancel {
+    if(!EnsureFolder(self.partial.stringByDeletingLastPathComponent))return NO;
+    BOOL usable=self.bytes&&self.bytes<self.total&&self.total<=RBOPDSDownloadLimit&&
+        RBTransferStrongTag(self.etag.UTF8String)&&HashFile(self.partial,self.bytes,YES,&_hash,cancel)&&
+        [Digest(_hash) isEqual:self.digest];
+    if(cancel&&cancel())return NO;
+    if(!usable){self.bytes=0;self.total=0;self.etag=nil;self.digest=nil;CC_SHA256_Init(&_hash);}
+    return [self save:nil];
+}
+- (void)applyRange:(NSMutableURLRequest *)request {
+    if(!self.bytes||![request.URL.absoluteString isEqual:self.source.absoluteString])return;
+    [request setValue:[NSString stringWithFormat:@"bytes=%llu-",self.bytes] forHTTPHeaderField:@"Range"];
+    [request setValue:self.etag forHTTPHeaderField:@"If-Range"];
+}
+- (BOOL)acceptsPartial:(NSHTTPURLResponse *)response {
+    return response.statusCode==206&&[self.source.absoluteString isEqual:response.URL.absoluteString]&&
+        RBTransferMatchesRange(RBTransferHeader(response,@"Content-Range").UTF8String,self.bytes,self.total,
+        response.expectedContentLength,self.etag.UTF8String,RBTransferHeader(response,@"ETag").UTF8String);
+}
+- (int)openForResponse:(NSHTTPURLResponse *)response {
+    BOOL append=[self acceptsPartial:response];
+    if(!append&&response.statusCode!=200)return -1;
+    if(!append){
+        self.bytes=0;self.total=response.expectedContentLength>0?(uint64_t)response.expectedContentLength:0;
+        NSString *tag=RBTransferHeader(response,@"ETag");
+        self.etag=[response.URL.absoluteString isEqual:self.source.absoluteString]&&RBTransferStrongTag(tag.UTF8String)?tag:nil;
+        self.digest=nil;CC_SHA256_Init(&_hash);
+        if(![self save:nil])return -1;
+        if(unlink(self.partial.fileSystemRepresentation)&&errno!=ENOENT)return -1;
+    }
+    int fd=open(self.partial.fileSystemRepresentation,O_WRONLY|O_NOFOLLOW|(append?0:(O_CREAT|O_EXCL)),0600);
+    if(fd<0)return -1;
+    struct stat st;
+    if(fstat(fd,&st)||!S_ISREG(st.st_mode)||st.st_nlink!=1||(uint64_t)st.st_size<self.bytes||
+       ftruncate(fd,(off_t)self.bytes)||lseek(fd,(off_t)self.bytes,SEEK_SET)!=(off_t)self.bytes){
+        close(fd);return -1;
+    }return fd;
+}
+- (void)append:(const void *)bytes length:(NSUInteger)length {
+    CC_SHA256_Update(&_hash,bytes,(CC_LONG)length);self.bytes+=length;
+}
+- (BOOL)checkpoint:(int)fd {
+    if(fd<0||fsync(fd))return NO;
+    self.digest=Digest(_hash);return [self save:nil];
+}
+- (BOOL)verifyWithCancellation:(BOOL (^)(void))cancel {
+    CC_SHA256_CTX actual;
+    return HashFile(self.partial,self.bytes,NO,&actual,cancel)&&[Digest(actual) isEqual:Digest(_hash)];
+}
+- (BOOL)willPublish:(NSString *)name {self.digest=Digest(_hash);return [self save:name];}
+- (void)discard {
+    unlink(self.partial.fileSystemRepresentation);
+    if(self.persistent)unlink(self.manifest.fileSystemRepresentation);
+    self.bytes=0;self.total=0;self.etag=nil;self.digest=nil;
+}
+@end
+
+NSDictionary *RBTransferRecordValidation(void) {
+    NSString *folder=[NSTemporaryDirectory() stringByAppendingPathComponent:[NSUUID UUID].UUIDString];
+    NSURL *url=[NSURL URLWithString:@"https://catalog.example/audio.mp3"];
+    RBTransferRecord *record=[[RBTransferRecord alloc] initWithURL:url kind:RBOPDSMP3 title:@"Fixture" sessionOnly:NO];
+    [record useBase:[folder stringByAppendingPathComponent:[NSUUID UUID].UUIDString]];
+    NSHTTPURLResponse *(^response)(NSInteger,NSString *)=^NSHTTPURLResponse *(NSInteger status,NSString *tag){
+        return [[NSHTTPURLResponse alloc] initWithURL:url statusCode:status HTTPVersion:@"HTTP/1.1"
+            headerFields:@{@"ETag":tag,@"Content-Length":status==200?@"8":@"4",@"Content-Range":@"bytes 4-7/8"}];
+    };
+    NSString *tag=@"\"edition\"";
+    BOOL ok=[record prepareWithCancellation:nil];
+    int fd=ok?[record openForResponse:response(200,tag)]:-1;
+    ok=fd>=0&&write(fd,"abcd",4)==4;[record append:"abcd" length:4];
+    ok=ok&&[record checkpoint:fd]&&write(fd,"x",1)==1;if(fd>=0)close(fd);
+    RBTransferRecord *restored=[RBTransferRecord restoreFolder:folder].firstObject;
+    ok=ok&&[restored prepareWithCancellation:nil]&&restored.bytes==4;
+    NSMutableURLRequest *request=[NSMutableURLRequest requestWithURL:url];[restored applyRange:request];
+    BOOL range=ok&&[[request valueForHTTPHeaderField:@"If-Range"] isEqual:tag]&&
+        [[request valueForHTTPHeaderField:@"Range"] isEqual:@"bytes=4-"]&&[restored acceptsPartial:response(206,tag)]&&
+        ![restored acceptsPartial:response(206,@"\"changed\"")];
+    fd=range?[restored openForResponse:response(206,tag)]:-1;
+    BOOL complete=fd>=0&&write(fd,"efgh",4)==4;if(fd>=0)close(fd);
+    [restored append:"efgh" length:4];
+    complete=complete&&[restored verifyWithCancellation:nil]&&![restored verifyWithCancellation:^BOOL{return YES;}];
+    BOOL changed=ok&&[@"badbytes" writeToFile:record.partial atomically:YES encoding:NSUTF8StringEncoding error:nil]&&
+        ![restored verifyWithCancellation:nil]&&[record prepareWithCancellation:nil]&&!record.bytes;
+    [record discard];[[NSFileManager defaultManager] removeItemAtPath:folder error:nil];
+    return @{@"transferRestoreExactRange":@(range),@"transferFullDigestAndCancellation":@(complete),
+        @"transferCorruptPrefixRestarts":@(changed),@"transferSignedURLNotStored":@(!RBTransferPublicURL([NSURL URLWithString:@"https://catalog.example/f?key=private"]))};
+}

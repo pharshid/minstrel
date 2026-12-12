@@ -16,7 +16,10 @@ parser.add_argument("--refs",type=Path,default=Path.home()/"tools/minstrel-ios8-
 parser.add_argument("--toolchain",type=Path,default=Path.home()/"tools/ipad-reader-build/toolchain/linux/iphone")
 parser.add_argument("--sdk",type=Path,default=Path.home()/"tools/ipad-reader-build/sdk/iPhoneOS10.3.sdk")
 parser.add_argument("--signer",type=Path,default=Path.home()/"tools/ipad-reader-build/ldid")
-parser.add_argument("--ios6",action="store_true",help="build the classic ARMv7 reader for iOS 6.1 and later")
+targets=parser.add_mutually_exclusive_group()
+targets.add_argument("--ios6",dest="ios6",action="store_true",help="build the default iOS 6.1 ARMv7 reader")
+targets.add_argument("--ios8",dest="ios6",action="store_false",help="build the optional iOS 8 reader")
+parser.set_defaults(ios6=True)
 parser.add_argument("--validation-bundle",action="store_true",help="package an isolated test app; never replaces the ordinary reader")
 a=parser.parse_args()
 minimum_os="6.1" if a.ios6 else "8.0"
@@ -195,6 +198,7 @@ for filename,digest in sorted(libron_hashes.items()):
         raise SystemExit("Unexpected Libron asset: "+filename)
     shutil.copy2(asset,app/("Libron-OFL.txt" if filename=="OFL.txt" else filename))
 # Match the existing build's compatibility shim for missing trimmed-SDK symbols.
+sp.run([sys.executable,'-B',here/'tests/prepare-localization.py',here,app/'TranslationTemplate.pot','--stage',src],check=True)
 compat=src/"LegacyCCompat.c"
 compat.write_text("""
 #include <stddef.h>
@@ -208,6 +212,35 @@ void *minstrel_memcpy(void *dst,const void *src,size_t n) { return memcpy(dst,sr
 int minstrel_strcmp(const char *a,const char *b) {
     while(*a && *a==*b) { ++a; ++b; }
     return (unsigned char)*a-(unsigned char)*b;
+}
+#undef strcmp
+#define HIDDEN __attribute__((visibility("hidden")))
+HIDDEN int strcmp(const char *a,const char *b){return minstrel_strcmp(a,b);}
+HIDDEN int strncmp(const char *a,const char *b,size_t n){
+    for(size_t i=0;i<n;i++){
+        unsigned char x=a[i],y=b[i];
+        if(!x||x!=y)return (int)x-(int)y;
+    }
+    return 0;
+}
+HIDDEN char *strchr(const char *s,int c){
+    do{if((unsigned char)*s==(unsigned char)c)return (char *)s;}while(*s++);
+    return NULL;
+}
+HIDDEN void *memchr(const void *src,int c,size_t n){
+    const unsigned char *p=src;
+    while(n--){if(*p==(unsigned char)c)return (void *)p;p++;}
+    return NULL;
+}
+HIDDEN int memcmp(const void *a,const void *b,size_t n){
+    const unsigned char *x=a,*y=b;
+    for(size_t i=0;i<n;i++)if(x[i]!=y[i])return (int)x[i]-(int)y[i];
+    return 0;
+}
+HIDDEN void *memset(void *dst,int c,size_t n){
+    volatile unsigned char *d=dst;
+    while(n--)*d++=(unsigned char)c;
+    return dst;
 }
 """)
 sources.append(compat)
@@ -271,7 +304,7 @@ for attempt in range(3):
     if r.returncode == 0 or "Segmentation fault" not in r.stdout:
         break
 if r.returncode:print(r.stdout[-10000:]);raise SystemExit("Link failed")
-info={"CFBundleExecutable":"NativeText","CFBundleIdentifier":"local.dev.minstreltext","CFBundleName":"MinstrelText","CFBundleDisplayName":"Minstrel Text","CFBundleVersion":"38","CFBundleShortVersionString":"0.37.1","CFBundlePackageType":"APPL","MinimumOSVersion":minimum_os,"UIDeviceFamily":[2],"UIFileSharingEnabled":True,"UIBackgroundModes":["audio"],"UISupportedInterfaceOrientations":["UIInterfaceOrientationPortrait","UIInterfaceOrientationPortraitUpsideDown","UIInterfaceOrientationLandscapeLeft","UIInterfaceOrientationLandscapeRight"]}
+info={"CFBundleExecutable":"NativeText","CFBundleIdentifier":"local.dev.minstreltext","CFBundleName":"MinstrelText","CFBundleDisplayName":"Minstrel Text","CFBundleVersion":"39","CFBundleShortVersionString":"0.38","CFBundlePackageType":"APPL","MinimumOSVersion":minimum_os,"UIDeviceFamily":[2],"UIFileSharingEnabled":True,"UIBackgroundModes":["audio"],"UISupportedInterfaceOrientations":["UIInterfaceOrientationPortrait","UIInterfaceOrientationPortraitUpsideDown","UIInterfaceOrientationLandscapeLeft","UIInterfaceOrientationLandscapeRight"]}
 info["UIAppFonts"]=sorted(n for n in libron_hashes if n.endswith(".ttf"))
 if a.validation_bundle:
     info["CFBundleURLTypes"]=[{"CFBundleURLName":"local.dev.minstreltext.validation.return",

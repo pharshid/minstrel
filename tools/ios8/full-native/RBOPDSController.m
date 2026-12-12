@@ -1,4 +1,6 @@
 #import "RBOPDSController.h"
+#import "RBTransferTask.h"
+#import "RBTransferRecord.h"
 #import <CommonCrypto/CommonDigest.h>
 #import "RBReaderStyle.h"
 #import <math.h>
@@ -16,13 +18,13 @@
 // Cancellation/commit flags have a short lock; that lock never covers file I/O.
 static NSMutableSet *ActivePartials,*ActiveTransfers;
 static BOOL CleanedPartials,OfflineFixtureWindow;
-static NSOperationQueue *TransferQueue(void) {
+NSOperationQueue *RBTransferQueue(void) {
     static NSOperationQueue *queue;static dispatch_once_t once;
     dispatch_once(&once,^{queue=[NSOperationQueue new];queue.maxConcurrentOperationCount=1;queue.name=@"Minstrel.OPDSTransfer";});
     return queue;
 }
 static BOOL OnTransferQueue(void) {
-    return [NSOperationQueue currentQueue]==TransferQueue()||([NSThread isMainThread]&&OfflineFixtureWindow);
+    return [NSOperationQueue currentQueue]==RBTransferQueue()||([NSThread isMainThread]&&OfflineFixtureWindow);
 }
 static void OnMain(void (^work)(void)) {
     if([NSThread isMainThread])work();else dispatch_async(dispatch_get_main_queue(),work);
@@ -57,9 +59,8 @@ static NSString *SafeFilename(NSString *title) {
     NSString *trimmed=[name stringByTrimmingCharactersInSet:[NSCharacterSet characterSetWithCharactersInString:@" .-"]];
     return trimmed.length?trimmed:@"Publication";
 }
-@interface RBOPDSTransfer : NSObject <NSURLSessionDataDelegate,NSURLSessionTaskDelegate>
-@property(nonatomic,strong) NSURL *URL;
-@property(nonatomic,strong) RBStorytellerSession *storytellerSession;
+@interface RBOPDSTransfer () <NSURLSessionDataDelegate,NSURLSessionTaskDelegate>
+@property(nonatomic) BOOL pauseRequested,restarted;
 // Only exact Storyteller readaloud URLs enter the bound acquisition path.
 @property(nonatomic,copy) NSString *storytellerBookUUID;
 @property(nonatomic,strong) NSDictionary *editionDetails,*editionMetadata;
@@ -69,8 +70,7 @@ static NSString *SafeFilename(NSString *title) {
 @property(nonatomic) NSUInteger detailStage; // 1 before file, 2 after verified file
 @property(nonatomic) BOOL detailResponseSeen;
 @property(nonatomic,copy) NSString *bindingDirectory;
-@property(nonatomic) RBOPDSKind kind;
-@property(nonatomic,copy) NSString *directory,*title,*temporary;
+@property(nonatomic,copy) NSString *temporary;
 @property(nonatomic,strong) NSMutableData *feed;
 @property(atomic,strong) NSURLSession *session;
 @property(atomic,strong) NSURLSessionDataTask *task;
@@ -81,10 +81,6 @@ static NSString *SafeFilename(NSString *title) {
 @property(nonatomic) NSUInteger redirects;
 @property(nonatomic) BOOL finished,receivedResponse,started;
 @property(nonatomic) BOOL cancellationIntent,committed;
-@property(nonatomic,copy) void(^progress)(uint64_t,int64_t);
-@property(nonatomic,copy) void(^completion)(NSDictionary *,NSError *);
-- (void)start;
-- (void)cancel;
 - (BOOL)claimPublication;
 @end
 static bool CommitTransfer(void *context) {return [(__bridge RBOPDSTransfer *)context claimPublication];}
@@ -103,11 +99,13 @@ static bool CommitTransfer(void *context) {return [(__bridge RBOPDSTransfer *)co
         if(!authorization)return nil;
         [request setValue:authorization forHTTPHeaderField:@"Authorization"];
     }
+    [self.record applyRange:request];
     return request;
 }
 - (BOOL)cancellationRequested {@synchronized(self){return _cancellationIntent;}}
 - (BOOL)terminalOrCancelled {@synchronized(self){return _finished||_cancellationIntent;}}
 - (BOOL)claimPublication {
+    if(self.storytellerSession&&!self.storytellerSession.isValid)return NO;
     @synchronized(self){if(_finished||_cancellationIntent)return NO;_committed=YES;return YES;}
 }
 - (BOOL)stopIfCancelled {
@@ -119,7 +117,7 @@ static bool CommitTransfer(void *context) {return [(__bridge RBOPDSTransfer *)co
     __weak RBOPDSTransfer *weakSelf=self;
     OnMain(^{RBOPDSTransfer *item=weakSelf;if(item&&![item terminalOrCancelled])progress(bytes,expected);});
 }
-- (void)start {[TransferQueue() addOperationWithBlock:^{[self startOnWork];}];}
+- (void)start {[RBTransferQueue() addOperationWithBlock:^{[self startOnWork];}];}
 - (void)startOnWork {
     if(self.finished||[self stopIfCancelled]||self.started)return;self.started=YES;
     if(!ActiveTransfers)ActiveTransfers=[NSMutableSet set];[ActiveTransfers addObject:self];
@@ -129,9 +127,12 @@ static bool CommitTransfer(void *context) {return [(__bridge RBOPDSTransfer *)co
     configuration.HTTPCookieStorage=nil;configuration.HTTPShouldSetCookies=NO;
     configuration.URLCredentialStorage=nil;configuration.URLCache=nil;
     configuration.timeoutIntervalForResource=60*60;
+    if(self.record&&![self.record prepareWithCancellation:^BOOL{return [self cancellationRequested];}]){
+        [self finish:nil error:TransferError(@"Could not prepare the download. Check free space and retry.")];return;
+    }
     NSMutableURLRequest *request=[self requestForURL:self.URL];
     if(!request){[self finish:nil error:TransferError(@"Sign in again or open an address on the same HTTPS Storyteller server.")];return;}
-    self.session=[NSURLSession sessionWithConfiguration:configuration delegate:self delegateQueue:TransferQueue()];
+    self.session=[NSURLSession sessionWithConfiguration:configuration delegate:self delegateQueue:RBTransferQueue()];
     if(self.storytellerSession&&self.kind==RBOPDSEPUB){
         self.storytellerBookUUID=RBSTReadaloudBookUUID(self.storytellerSession.origin,self.URL);
         if(self.storytellerBookUUID){
@@ -184,6 +185,15 @@ static bool CommitTransfer(void *context) {return [(__bridge RBOPDSTransfer *)co
         }
     }
     [self.task cancel];[self.session invalidateAndCancel];
+    if(self.record){
+        // A foreground pause never commits. Save the verified prefix for retry.
+        BOOL discard=result!=nil||([self cancellationRequested]&&!self.pauseRequested);
+        if(!discard&&self.descriptor>=0&&![self.record checkpoint:self.descriptor])
+            error=TransferError(@"Could not save download progress. Check storage and retry.");
+        if(self.descriptor>=0){close(self.descriptor);self.descriptor=-1;}
+        if(discard)[self.record discard];
+        self.temporary=nil;
+    }
     if(self.descriptor>=0){close(self.descriptor);self.descriptor=-1;}
     if(self.temporary){
         BOOL removed=unlink(self.temporary.fileSystemRepresentation)==0;
@@ -201,11 +211,13 @@ static bool CommitTransfer(void *context) {return [(__bridge RBOPDSTransfer *)co
     self.completion=nil;self.progress=nil;self.feed=nil;
     if(completion)OnMain(^{completion(result,error);});
 }
-- (void)cancel {
-    @synchronized(self){if(_finished||_committed||_cancellationIntent)return;_cancellationIntent=YES;}
+- (void)pause {[self stopPreservingPartial:YES];}
+- (void)cancel {[self stopPreservingPartial:NO];}
+- (void)stopPreservingPartial:(BOOL)preserve {
+    @synchronized(self){if(_finished||_committed||_cancellationIntent)return;_pauseRequested=preserve;_cancellationIntent=YES;}
     [self.task cancel];[self.session invalidateAndCancel];
     void (^cleanup)(void)=^{[self stopIfCancelled];};
-    if(OnTransferQueue())cleanup();else [TransferQueue() addOperationWithBlock:cleanup];
+    if(OnTransferQueue())cleanup();else [RBTransferQueue() addOperationWithBlock:cleanup];
 }
 - (BOOL)spaceAvailable {
     NSDictionary *attributes=[[NSFileManager defaultManager] attributesOfFileSystemForPath:self.directory error:nil];
@@ -283,15 +295,28 @@ static bool CommitTransfer(void *context) {return [(__bridge RBOPDSTransfer *)co
         }
         self.detailResponseSeen=YES;completionHandler(NSURLSessionResponseAllow);return;
     }
+    BOOL append=self.record&&[self.record acceptsPartial:http];
+    if(self.record.bytes&&!self.restarted&&!self.receivedResponse&&
+       (http.statusCode==416||(http.statusCode==206&&!append))){
+        // Reject this response before writing. A single unconditional GET can
+        // recover a changed entity or a server that implements Range incorrectly.
+        self.restarted=YES;[self.record discard];self.URL=self.record.source;
+        completionHandler(NSURLSessionResponseCancel);
+        NSMutableURLRequest *fresh=[self requestForURL:self.URL];
+        if(!fresh||![self.record prepareWithCancellation:nil]){
+            [self finish:nil error:TransferError(@"Reopen the original source to start a new download.")];return;
+        }
+        [self beginFileRequest:fresh];return;
+    }
     if(!http||!url||self.receivedResponse)failure=@"The server did not return a supported HTTP response.";
     else if(self.storytellerSession&&!RBStorytellerSameOrigin(self.storytellerSession.origin,response.URL))failure=@"The response came from outside the signed-in HTTPS server.";
     else if(http.statusCode==401){
         if(self.storytellerSession){BOOL removed=[self.storytellerSession forgetAndInvalidate];failure=removed?@"The Storyteller session expired or was rejected. Sign in again.":@"Session rejected. Saved-account removal failed; forget the account before signing in again.";}
         else failure=@"This catalog requires authentication. For Storyteller, use its Sign In action.";
     }else if(http.statusCode==403)failure=@"The account does not have permission for this catalog or publication.";
-    else if(http.statusCode!=200)failure=[NSString stringWithFormat:@"The server returned HTTP %ld.",(long)http.statusCode];
+    else if(http.statusCode!=200&&!append)failure=[NSString stringWithFormat:@"The server returned HTTP %ld.",(long)http.statusCode];
     if(!failure&&self.storytellerBookUUID){
-        self.editionMetadata=RBSTAcquisitionMetadata(self.editionDetails,http);
+        self.editionMetadata=append?RBSTResumedMetadata(self.editionDetails,http,self.record.bytes):RBSTAcquisitionMetadata(self.editionDetails,http);
         if(!self.editionMetadata)failure=@"The server file, hash or edition details do not agree. Reopen the catalog and retry.";
     }
     uint64_t limit=self.kind==RBOPDSCatalog?RBOPDSFeedLimit:RBOPDSDownloadLimit;
@@ -303,6 +328,14 @@ static bool CommitTransfer(void *context) {return [(__bridge RBOPDSTransfer *)co
         if([field caseInsensitiveCompare:@"Content-Encoding"]==NSOrderedSame&&
            ![[[http.allHeaderFields[field] description] lowercaseString] isEqual:@"identity"])
             self.expected=-1;
+    if(self.record){
+        NSString *encoding=RBTransferHeader(http,@"Content-Encoding");
+        if(encoding.length&&![encoding.lowercaseString isEqual:@"identity"])
+            failure=@"The server must return uncompressed file bytes to support safe downloads.";
+        if(http.statusCode==200&&RBTransferHeader(http,@"Content-Range"))
+            failure=@"The server mixed a full response with a partial range. Retry from the original address.";
+        if(append){self.bytes=self.record.bytes;self.expected=(int64_t)self.record.total;}
+    }
     if(!failure&&self.expected>0&&(uint64_t)self.expected>limit)
         failure=self.kind==RBOPDSCatalog?@"Catalog is larger than 256 KiB. Choose a smaller or paginated feed.":@"Download is larger than the 2 GiB limit.";
     if(!failure&&self.kind!=RBOPDSCatalog){
@@ -311,7 +344,11 @@ static bool CommitTransfer(void *context) {return [(__bridge RBOPDSTransfer *)co
         BOOL generic=!mime.length||[@[@"application/octet-stream",@"binary/octet-stream",@"application/zip"] containsObject:mime];
         if(!generic&&returned!=self.kind)failure=@"The download response has a different file format than the catalog advertised.";
         else if(![self spaceAvailable])failure=@"There is not enough free storage for this download.";
-        else if(![self prepareTemporary])failure=@"Could not create a temporary download file.";
+        else if(self.record){
+            self.descriptor=[self.record openForResponse:http];self.temporary=self.record.partial;
+            if(self.descriptor<0)failure=@"Could not open the private download file.";
+            self.nextDiskCheck=self.bytes+4ULL*1024*1024;
+        }else if(![self prepareTemporary])failure=@"Could not create a temporary download file.";
     }else if(!failure)self.feed=[NSMutableData data];
     if(failure){completionHandler(NSURLSessionResponseCancel);[self finish:nil error:TransferError(failure)];return;}
     if([self cancellationRequested]){completionHandler(NSURLSessionResponseCancel);[self stopIfCancelled];return;}
@@ -327,6 +364,9 @@ static bool CommitTransfer(void *context) {return [(__bridge RBOPDSTransfer *)co
         [self.detailData appendData:data];return;
     }
     uint64_t limit=self.kind==RBOPDSCatalog?RBOPDSFeedLimit:RBOPDSDownloadLimit;
+    if(self.record&&self.expected>=0&&!RBOPDSBytesFit(self.bytes,data.length,(uint64_t)self.expected)){
+        [self finish:nil error:TransferError(@"Received more bytes than promised. Retry the download.")];return;
+    }
     if(!self.receivedResponse||!RBOPDSBytesFit(self.bytes,data.length,limit)){
         [self finish:nil error:TransferError(self.kind==RBOPDSCatalog?@"Catalog exceeded the 256 KiB limit.":@"Download exceeded the 2 GiB limit.")];return;
     }
@@ -338,10 +378,13 @@ static bool CommitTransfer(void *context) {return [(__bridge RBOPDSTransfer *)co
             ssize_t count=write(self.descriptor,cursor,MIN(remaining,(NSUInteger)(64*1024)));
             if(count<0&&errno==EINTR)continue;
             if(count<=0){[self finish:nil error:TransferError(@"Could not write the download. Check free storage.")];return;}
+            [self.record append:cursor length:(NSUInteger)count];
             cursor+=count;remaining-=(NSUInteger)count;self.bytes+=(uint64_t)count;
             if(self.bytes>=self.nextDiskCheck){
-                self.nextDiskCheck=self.bytes+8ULL*1024*1024;
-                if(![self spaceAvailable]){[self finish:nil error:TransferError(@"Free storage became too low. The unfinished download was removed.")];return;}
+                self.nextDiskCheck=self.bytes+4ULL*1024*1024;
+                if(![self spaceAvailable]||(self.record&&![self.record checkpoint:self.descriptor])){
+                    [self finish:nil error:TransferError(@"Free storage became too low. Make space and retry.")];return;
+                }
             }
         }
     }
@@ -354,6 +397,7 @@ static bool CommitTransfer(void *context) {return [(__bridge RBOPDSTransfer *)co
         if([self stopIfCancelled])return;
         NSString *name=i?[NSString stringWithFormat:@"%@ (%lu).%@",base,(unsigned long)i+1,extension]:[base stringByAppendingPathExtension:extension];
         NSString *destination=[self.directory stringByAppendingPathComponent:name];
+        if(self.record&&![self.record willPublish:name])break;
         int result=RBOPDSPublishChecked(self.temporary.fileSystemRepresentation,destination.fileSystemRepresentation,CommitTransfer,(__bridge void *)self);
         if(!result){
             [ActivePartials removeObject:self.temporary];self.temporary=nil;
@@ -383,6 +427,9 @@ static bool CommitTransfer(void *context) {return [(__bridge RBOPDSTransfer *)co
         if(result||closed){[self finish:nil error:TransferError(@"Could not finish saving the download.")];return;}
     }
     [self notifyProgress:self.bytes expected:-2];
+    if(self.record&&![self.record verifyWithCancellation:^BOOL{return [self cancellationRequested];}]){
+        [self finish:nil error:TransferError(@"The downloaded bytes changed. Retry to start a clean copy.")];return;
+    }
     @autoreleasepool {
         NSError *failure=nil;NSDictionary *catalog=nil;BOOL valid=NO;
         if(self.kind==RBOPDSCatalog){catalog=RBOPDSParseCatalog(self.feed,self.URL,&failure);valid=catalog!=nil;}
@@ -419,6 +466,17 @@ void RBSTCancelValidationTransfer(id transfer){
     if([[NSBundle mainBundle].bundleIdentifier isEqual:@"local.dev.minstreltext.validation"]&&[transfer isKindOfClass:[RBOPDSTransfer class]])[transfer cancel];
 }
 
+static NSString *const SavedFeedsKey=@"RBOPDSSavedCatalogs";
+static NSArray *SavedFeeds(void) {
+    NSArray *rows=[NSUserDefaults.standardUserDefaults arrayForKey:SavedFeedsKey];
+    NSMutableArray *safe=[NSMutableArray array];
+    for(NSDictionary *item in rows){
+        if(![item isKindOfClass:NSDictionary.class]||![item[@"title"] isKindOfClass:NSString.class]||
+           ![item[@"address"] isKindOfClass:NSString.class]||!RBTransferPublicURL(RBOPDSURL(item[@"address"],nil)))continue;
+        [safe addObject:item];if(safe.count>=32)break;
+    }
+    return safe;
+}
 @interface RBOPDSController ()
 @property(nonatomic,strong) NSDictionary *catalog;
 @property(nonatomic,strong) NSURL *initialURL;
@@ -474,6 +532,7 @@ void RBSTCancelValidationTransfer(id transfer){
 - (void)viewDidAppear:(BOOL)animated {
     [super viewDidAppear:animated];
     if(self.storytellerSession&&!self.storytellerSession.isValid)[self clearStorytellerCatalog];
+    if(!self.catalog)[self.tableView reloadData];
     NSURL *pending=self.initialURL;self.initialURL=nil;
     if(pending&&!self.transfer)[self loadCatalog:pending];
     [self updateButton];
@@ -491,7 +550,9 @@ void RBSTCancelValidationTransfer(id transfer){
 }
 - (void)signOutStoryteller {
     if(self.transfer||!self.storytellerSession)return;
-    RBStorytellerSession *session=self.storytellerSession;BOOL removed=[session forgetAndInvalidate];
+    RBStorytellerSession *session=self.storytellerSession;
+    [[RBTransferManager sharedManager] forgetSession:session];
+    BOOL removed=[session forgetAndInvalidate];
     RBOPDSController *root=nil;
     for(UIViewController *controller in self.navigationController.viewControllers){
         if(![controller isKindOfClass:[RBOPDSController class]])continue;
@@ -512,10 +573,55 @@ void RBSTCancelValidationTransfer(id transfer){
         self.navigationItem.rightBarButtonItems=@[[[UIBarButtonItem alloc] initWithTitle:@"Sign Out" style:UIBarButtonItemStylePlain target:self action:@selector(signOutStoryteller)]];
     }else if(self.catalog){
         UIBarButtonItem *add=[[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemAdd target:self action:@selector(addSource:)];
-        add.accessibilityLabel=@"Open another catalog";self.navigationItem.rightBarButtonItems=@[add];
+        add.accessibilityLabel=@"Open another catalog";
+        NSString *address=[self.catalog[@"URL"] absoluteString];
+        BOOL saved=[[SavedFeeds() valueForKey:@"address"] containsObject:address];
+        UIBarButtonItem *save=[[UIBarButtonItem alloc] initWithTitle:saved?@"Unsave":@"Save" style:UIBarButtonItemStylePlain target:self action:@selector(toggleCatalog)];
+        save.accessibilityLabel=saved?@"Remove saved catalog":@"Save catalog address";
+        self.navigationItem.rightBarButtonItems=@[add,save];
     }else self.navigationItem.rightBarButtonItems=nil;
     if(self.transfer)[self.activity startAnimating];else{[self.activity stopAnimating];self.progressView.hidden=YES;}
     [self.view setNeedsLayout];
+}
+- (void)toggleCatalog {
+    NSURL *url=self.catalog[@"URL"];
+    if(self.transfer||self.storytellerSession)return;
+    if(!RBTransferPublicURL(url)){
+        [self showMessage:@"Save a public feed without query parameters. Search and signed addresses stay in memory." title:@"Catalog privacy"];return;
+    }
+    NSMutableArray *rows=[SavedFeeds() mutableCopy];
+    NSUInteger index=[[rows valueForKey:@"address"] indexOfObject:url.absoluteString];
+    if(index!=NSNotFound)[rows removeObjectAtIndex:index];
+    else if(rows.count<32)[rows addObject:@{@"title":self.catalog[@"title"],@"address":url.absoluteString}];
+    else{[self showMessage:@"Remove a saved catalog before adding another." title:@"32 saved catalogs"];return;}
+    [NSUserDefaults.standardUserDefaults setObject:rows forKey:SavedFeedsKey];[self updateButton];
+}
+- (void)openPage:(NSURL *)url {
+    if(!url||self.transfer)return;
+    for(UIViewController *controller in self.navigationController.viewControllers){
+        if(![controller isKindOfClass:RBOPDSController.class])continue;
+        RBOPDSController *prior=(RBOPDSController *)controller;
+        if(prior.storytellerSession==self.storytellerSession&&[[prior.catalog[@"URL"] absoluteString] isEqual:url.absoluteString]){
+            if(prior==self)[self setFooterMessage:@"This link returns to the current page."];
+            else [self.navigationController popToViewController:prior animated:YES];
+            return;
+        }
+    }
+    if(self.navigationController.viewControllers.count>=12){[self showMessage:@"Return to an earlier catalog before opening another level." title:@"Catalog depth limit"];return;}
+    RBOPDSController *next=[[RBOPDSController alloc] initWithImportCompletion:self.importCompletion];
+    next.initialURL=url;next.storytellerSession=self.storytellerSession;next.storytellerSessionChanged=self.storytellerSessionChanged;
+    [self.navigationController pushViewController:next animated:YES];
+}
+- (void)searchRow:(NSDictionary *)row {
+    UIAlertController *alert=[UIAlertController alertControllerWithTitle:@"Search catalog" message:[row[@"URL"] host] preferredStyle:UIAlertControllerStyleAlert];
+    [alert addTextFieldWithConfigurationHandler:^(UITextField *field){field.placeholder=@"Search terms";field.autocorrectionType=UITextAutocorrectionTypeNo;}];
+    UITextField *terms=alert.textFields.firstObject;
+    [alert addAction:[UIAlertAction actionWithTitle:@"Search" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action){
+        NSURL *url=RBOPDSExpandSearch(row[@"searchTemplate"],row[@"URL"],[terms.text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet]);
+        if(url)[self openPage:url];else [self setFooterMessage:@"Use between 1 and 256 characters for this search."];
+    }]];
+    [alert addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:nil]];
+    [self presentViewController:alert animated:YES completion:nil];
 }
 - (void)addSource:(UIBarButtonItem *)sender {
     if(self.presentedViewController||self.transfer)return;
@@ -588,7 +694,7 @@ void RBSTCancelValidationTransfer(id transfer){
     [alert addAction:[UIAlertAction actionWithTitle:@"Open" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action){
         NSString *text=[addressField.text stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
         NSURL *url=RBOPDSURL(text,nil);
-        if(url)[self loadCatalog:url];else [self showMessage:@"Enter a complete HTTP or HTTPS address without a username or password." title:@"Catalog address"];
+        if(url)[self openPage:url];else [self showMessage:@"Enter a complete HTTP or HTTPS address without a username or password." title:@"Catalog address"];
     }]];
     [self presentViewController:alert animated:YES completion:nil];
 }
@@ -606,6 +712,11 @@ void RBSTCancelValidationTransfer(id transfer){
     if(self.storytellerSession&&![self.storytellerSession authorizationForURL:url]){
         [self showMessage:@"Sign-in credentials cannot be sent outside the selected HTTPS server. Sign out to browse another catalog anonymously." title:@"Storyteller origin"];return;
     }
+    if(kind!=RBOPDSCatalog){
+        RBTransferController *queue=[[RBTransferController alloc] initWithImportCompletion:self.importCompletion];
+        [queue enqueueURL:url kind:kind title:title session:self.storytellerSession];
+        [self.navigationController pushViewController:queue animated:YES];return;
+    }
     RBOPDSTransfer *transfer=[RBOPDSTransfer new];transfer.URL=url;transfer.kind=kind;transfer.title=title;
     transfer.storytellerSession=self.storytellerSession;
     transfer.directory=[NSSearchPathForDirectoriesInDomains(NSDocumentDirectory,NSUserDomainMask,YES) firstObject];
@@ -614,8 +725,8 @@ void RBSTCancelValidationTransfer(id transfer){
         RBOPDSController *owner=weakSelf;
         if(owner.transfer!=weakTransfer)return;
         owner.progressView.hidden=expected<=0;owner.progressView.progress=expected>0?MIN(1,(double)bytes/(double)expected):0;
-        if(expected==-2)owner.navigationItem.prompt=kind==RBOPDSCatalog?@"Reading catalog…":@"Checking completed file…";
-        else owner.navigationItem.prompt=[NSString stringWithFormat:@"%@ %@%@",kind==RBOPDSCatalog?@"Loading":@"Downloading",
+        if(expected==-2)owner.navigationItem.prompt=@"Reading catalog…";
+        else owner.navigationItem.prompt=[NSString stringWithFormat:@"Loading %@%@",
             [NSByteCountFormatter stringFromByteCount:(long long)bytes countStyle:NSByteCountFormatterCountStyleFile],
             expected>0?[NSString stringWithFormat:@" / %@",[NSByteCountFormatter stringFromByteCount:expected countStyle:NSByteCountFormatterCountStyleFile]]:@""];
     };
@@ -626,30 +737,20 @@ void RBSTCancelValidationTransfer(id transfer){
         if(owner.storytellerSession&&!owner.storytellerSession.isValid)[owner clearStorytellerCatalog];
         [owner updateButton];[owner.tableView reloadData];
         if(error){[owner showMessage:error.localizedDescription title:@"Transfer stopped"];return;}
-        if(kind==RBOPDSCatalog){
-            owner.catalog=result;owner.title=result[@"title"];
-            NSUInteger count=[result[@"rows"] count];
-            owner.navigationItem.prompt=[result[@"partial"] boolValue]?@"Some items could not be shown":nil;
-            [owner setFooterMessage:count?nil:@"No downloadable books or catalogs are available here."];
-            [owner updateButton];[owner.tableView reloadData];
-        }else{
-            NSString *path=result[@"path"];
-            if(owner.importCompletion)owner.importCompletion(path);
-            NSString *message=[NSString stringWithFormat:@"%@ is ready in %@.",path.lastPathComponent,kind==RBOPDSEPUB?@"Library":@"Audiobooks"];
-            if([result[@"editionVerified"] boolValue]){
-                message=[message stringByAppendingString:[result[@"bindingSaved"] boolValue]?@" Progress sync is available in the reader.":@" Progress sync could not be linked. You can still read the downloaded book."];
-            }
-            [owner showMessage:message title:@"Download saved"];
-        }
+        owner.catalog=result;owner.title=result[@"title"];
+        NSUInteger count=[result[@"rows"] count];
+        owner.navigationItem.prompt=[result[@"partial"] boolValue]?@"Some items could not be shown":nil;
+        [owner setFooterMessage:[result[@"restricted"] boolValue]?@"Purchases, loans, protected or unsupported formats and indirect fulfillment links require another app. Only direct file downloads are available.":count?nil:@"No downloadable books or catalogs are available here."];
+        [owner updateButton];[owner.tableView reloadData];
     };
-    NSString *message=kind==RBOPDSCatalog?@"Loading books and catalogs…":@"Keep this screen open until the download finishes.";
+    NSString *message=@"Loading books and catalogs…";
     [self setFooterMessage:message];self.progressView.progress=0;self.progressView.hidden=YES;
-    self.transfer=transfer;self.navigationItem.prompt=kind==RBOPDSCatalog?@"Loading catalog…":@"Starting download…";
+    self.transfer=transfer;self.navigationItem.prompt=@"Loading catalog…";
     [self updateButton];[self.tableView reloadData];[transfer start];
 }
 - (void)loadCatalog:(NSURL *)url {[self beginURL:url kind:RBOPDSCatalog title:nil];}
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
-    return self.catalog?[self.catalog[@"rows"] count]:(self.storytellerSession?1:2);
+    return self.catalog?[self.catalog[@"rows"] count]:(self.storytellerSession?1:2+SavedFeeds().count);
 }
 - (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath {
     UITableViewCell *cell=[tableView dequeueReusableCellWithIdentifier:@"opds"];
@@ -658,12 +759,16 @@ void RBSTCancelValidationTransfer(id transfer){
     if(!self.catalog){
         cell.textLabel.text=self.storytellerSession?@"Open Storyteller library":indexPath.row==0?@"Open catalog":@"Connect Storyteller";
         cell.detailTextLabel.text=self.storytellerSession?@"Try loading your library again":indexPath.row==0?@"Books from an OPDS address":@"Your Storyteller library";
+        if(!self.storytellerSession&&indexPath.row>=2){
+            NSDictionary *saved=SavedFeeds()[indexPath.row-2];
+            cell.textLabel.text=saved[@"title"];cell.detailTextLabel.text=[@"Saved catalog · " stringByAppendingString:[NSURL URLWithString:saved[@"address"]].host];
+        }
         cell.imageView.image=RBReaderIcon(@"library",24);cell.accessoryType=UITableViewCellAccessoryDisclosureIndicator;
     }
     else{
         NSDictionary *row=self.catalog[@"rows"][indexPath.row];RBOPDSKind kind=[row[@"kind"] unsignedIntegerValue];
         cell.textLabel.text=row[@"title"];
-        cell.detailTextLabel.text=[NSString stringWithFormat:@"%@ • %@",kind==RBOPDSCatalog?@"Open catalog":[NSString stringWithFormat:@"Download %@",RBOPDSFormatName(kind)],[row[@"URL"] host]];
+        cell.detailTextLabel.text=[NSString stringWithFormat:@"%@ • %@",row[@"searchTemplate"]?@"Search":kind==RBOPDSCatalog?@"Open catalog":!self.storytellerSession&&kind!=RBOPDSEPUB?@"Stream or download":[NSString stringWithFormat:@"Download %@",RBOPDSFormatName(kind)],[row[@"URL"] host]];
         cell.accessoryType=kind==RBOPDSCatalog?UITableViewCellAccessoryDisclosureIndicator:UITableViewCellAccessoryNone;
         cell.imageView.image=RBReaderIcon(kind==RBOPDSCatalog?@"library":@"download",24);
     }
@@ -675,20 +780,23 @@ void RBSTCancelValidationTransfer(id transfer){
     if(self.transfer)return;
     if(!self.catalog){
         if(self.storytellerSession)[self loadCatalog:[NSURL URLWithString:@"/opds/v2" relativeToURL:self.storytellerSession.origin].absoluteURL];
-        else if(indexPath.row==0)[self enterURL];else [self enterStoryteller];return;
+        else if(indexPath.row==0)[self enterURL];
+        else if(indexPath.row==1)[self enterStoryteller];
+        else [self openPage:RBOPDSURL(SavedFeeds()[indexPath.row-2][@"address"],nil)];return;
     }
     NSDictionary *row=self.catalog[@"rows"][indexPath.row];RBOPDSKind kind=[row[@"kind"] unsignedIntegerValue];
     if(self.storytellerSession&&![self.storytellerSession authorizationForURL:row[@"URL"]]){
         [self showMessage:@"This link points outside the selected HTTPS server and was not opened." title:@"Storyteller origin"];return;
     }
-    if(kind==RBOPDSCatalog){
-        if(self.navigationController.viewControllers.count>=12){[self showMessage:@"Return to an earlier catalog before opening another level." title:@"Catalog depth limit"];return;}
-        RBOPDSController *next=[[RBOPDSController alloc] initWithImportCompletion:self.importCompletion];next.initialURL=row[@"URL"];next.storytellerSession=self.storytellerSession;next.storytellerSessionChanged=self.storytellerSessionChanged;
-        [self.navigationController pushViewController:next animated:YES];return;
-    }
-    NSString *message=[NSString stringWithFormat:@"Save this %@ from %@ for offline use?",RBOPDSFormatName(kind),[row[@"URL"] host]];
+    if(row[@"searchTemplate"]){[self searchRow:row];return;}
+    if(kind==RBOPDSCatalog){[self openPage:row[@"URL"]];return;}
+    BOOL stream=!self.storytellerSession&&(kind==RBOPDSMP3||kind==RBOPDSM4B);
+    NSString *message=[NSString stringWithFormat:stream?@"Stream this %@ from %@ or download for offline use?":@"Save this %@ from %@ for offline use?",RBOPDSFormatName(kind),[row[@"URL"] host]];
     UIAlertController *alert=[UIAlertController alertControllerWithTitle:row[@"title"] message:message preferredStyle:UIAlertControllerStyleAlert];
     [alert addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:nil]];
+    if(stream)[alert addAction:[UIAlertAction actionWithTitle:@"Stream" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action){
+        [RBTransferController streamURL:row[@"URL"] title:row[@"title"] from:self];
+    }]];
     [alert addAction:[UIAlertAction actionWithTitle:@"Download" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action){[self beginURL:row[@"URL"] kind:kind title:row[@"title"]];}]];
     [self presentViewController:alert animated:YES completion:nil];
 }
@@ -696,15 +804,15 @@ void RBSTCancelValidationTransfer(id transfer){
 
 // The synchronous fixture takes an exclusive, bounded test window without
 // pumping the main run loop. No real transfer or delegate operation can overlap
-// the small direct calls below; production always uses TransferQueue().
+// the small direct calls below; production always uses RBTransferQueue().
 static BOOL BeginOfflineFixtureWindow(void) {
     if(![NSThread isMainThread]||OfflineFixtureWindow)return NO;
     NSCondition *gate=[NSCondition new];__block NSUInteger state=0;__block BOOL granted=NO;
     [gate lock];
-    [TransferQueue() addOperationWithBlock:^{
+    [RBTransferQueue() addOperationWithBlock:^{
         [gate lock];
         if(state==0){
-            if(!ActiveTransfers.count&&!ActivePartials.count){OfflineFixtureWindow=YES;[TransferQueue() setSuspended:YES];granted=YES;}
+            if(!ActiveTransfers.count&&!ActivePartials.count){OfflineFixtureWindow=YES;[RBTransferQueue() setSuspended:YES];granted=YES;}
             state=1;[gate signal];
         }
         [gate unlock];
@@ -726,6 +834,9 @@ static BOOL BeginOfflineFixtureWindow(void) {
 @end
 @implementation RBOPDSBoundFixtureTransfer
 - (void)beginFileRequest:(NSURLRequest *)request {self.capturedRequest=request;}
+@end
+@interface RBTransferRecord (OfflineFixture)
+- (void)useBase:(NSString *)base;
 @end
 @interface RBStorytellerSession (OfflineFixture)
 - (instancetype)initWithOrigin:(NSURL *)origin token:(NSString *)token identity:(NSDictionary *)identity;
@@ -814,6 +925,47 @@ static NSDictionary *TransferFixtureChecks(void) {
     // Original, tiny ZIP fixture: real archive CRC and EPUB container/package
     // admission are exercised before the normal completed-file publication path.
     NSData *epub=[[NSData alloc] initWithBase64EncodedString:@"UEsDBBQAAAAAAAAAIShvYassFAAAABQAAAAIAAAAbWltZXR5cGVhcHBsaWNhdGlvbi9lcHViK3ppcFBLAwQUAAAACAAAACEo0NOWG38AAAC5AAAAFgAAAE1FVEEtSU5GL2NvbnRhaW5lci54bWxNjUEOAiEMRa/CjoVB9oRh4U0qU5QMtM1QEr29xpjR3V+8/17MTAqVcDeP3mgsdu4UGEYdgaDjCJoDC9LKeXYkDR8sHDeb4s6spTYcv2nKbM0J6H2xF+bNC+QNbnhmKdZ0XCs4fQouFkRazaCVyTNeZbgvenqHrE/R/+n9kU0vUEsDBBQAAAAIAAAAIShVuyRhlwAAANsAAAAQAAAAQm9vay9wYWNrYWdlLm9wZk2PQQrCMBBFrxK6yULMFF0I0vYuQzNpgk06JIOttzfUou7m8z/vMR3j+MCJ1JNyCUvqm6tpG7XFOZVeexG+A6zraoJlZ5Y8waVtb7Cw00MXSdCiINQTU3BUZOiCUFTB9nr0yEJZK5/JfaPZvMRZq0g24FleTL1G5jmMKNUPe32qfl2p8MMWDok+9Iqrgn/ovj0WcHw0vAFQSwMEFAAAAAgAAAAhKOd/52JYAAAAcAAAABIAAABCb29rL2NoYXB0ZXIueGh0bWyzySjJzVGoyM3JK7ZVzygpKbDS1y8vL9crN9bLL0rXN7S0tNSvAKlRt7PJSE1MsbMpySzJSbVzy6woKS1KtdGHcG30IZJJ+SmVdjYFCOkCoBREUB9kih0AUEsBAhQDFAAAAAAAAAAhKG9hqywUAAAAFAAAAAgAAAAAAAAAAAAAAKSBAAAAAG1pbWV0eXBlUEsBAhQDFAAAAAgAAAAhKNDTlht/AAAAuQAAABYAAAAAAAAAAAAAAKSBOgAAAE1FVEEtSU5GL2NvbnRhaW5lci54bWxQSwECFAMUAAAACAAAACEoVbskYZcAAADbAAAAEAAAAAAAAAAAAAAApIHtAAAAQm9vay9wYWNrYWdlLm9wZlBLAQIUAxQAAAAIAAAAISjnf+diWAAAAHAAAAASAAAAAAAAAAAAAACkgbIBAABCb29rL2NoYXB0ZXIueGh0bWxQSwUGAAAAAAQABAD4AAAAOgIAAAAA" options:0];
+    // Exercise the managed delegate with actual file I/O and a synthetic
+    // disconnect, pause and exact tail. No NSURLSession object is created.
+    NSString *validator=@"\"original\"";
+    NSUInteger split=epub.length/2;
+    NSString *range=[NSString stringWithFormat:@"bytes %lu-%lu/%lu",(unsigned long)split,
+        (unsigned long)epub.length-1,(unsigned long)epub.length];
+    NSHTTPURLResponse *(^media)(NSInteger,NSString *)=^NSHTTPURLResponse *(NSInteger status,NSString *tag){
+        NSMutableDictionary *headers=[@{@"ETag":tag,@"Content-Type":@"application/epub+zip",
+            @"Content-Length":[NSString stringWithFormat:@"%lu",(unsigned long)(status==206?epub.length-split:epub.length)]} mutableCopy];
+        if(status==206)headers[@"Content-Range"]=range;
+        return [[NSHTTPURLResponse alloc] initWithURL:url statusCode:status HTTPVersion:@"HTTP/1.1" headerFields:headers];
+    };
+    RBTransferRecord *(^pausedRecord)(void)=^RBTransferRecord *{
+        RBOPDSTransfer *item=transfer();
+        RBTransferRecord *record=[[RBTransferRecord alloc] initWithURL:url kind:RBOPDSEPUB title:@"Managed" sessionOnly:NO];
+        [record useBase:[directory stringByAppendingPathComponent:[NSUUID UUID].UUIDString]];
+        if(![record prepareWithCancellation:nil])return nil;
+        item.record=record;
+        [item URLSession:nil dataTask:nil didReceiveResponse:media(200,validator) completionHandler:^(NSURLSessionResponseDisposition disposition){}];
+        [item URLSession:nil dataTask:nil didReceiveData:[epub subdataWithRange:NSMakeRange(0,split)]];
+        [item pause];
+        return item.finished&&!item.committed&&[record prepareWithCancellation:nil]&&record.bytes==split?record:nil;
+    };
+    RBTransferRecord *resume=pausedRecord();
+    RBOPDSTransfer *joined=transfer();joined.record=resume;joined.title=@"Managed";
+    __block NSString *managedPath=nil;
+    joined.completion=^(NSDictionary *result,NSError *error){managedPath=error?nil:result[@"path"];};
+    [joined URLSession:nil dataTask:nil didReceiveResponse:media(206,validator) completionHandler:^(NSURLSessionResponseDisposition disposition){}];
+    [joined URLSession:nil dataTask:nil didReceiveData:[epub subdataWithRange:NSMakeRange(split,epub.length-split)]];
+    [joined URLSession:nil task:nil didCompleteWithError:nil];
+    checks[@"opdsManagedPauseResumeFullEPUB"]=@(resume&&joined.committed&&managedPath&&
+        [[NSData dataWithContentsOfFile:managedPath] isEqual:epub]&&![files fileExistsAtPath:resume.partial]);
+    RBOPDSBoundFixtureTransfer *restart=[RBOPDSBoundFixtureTransfer new];
+    restart.record=pausedRecord();restart.kind=RBOPDSEPUB;restart.URL=url;restart.directory=directory;restart.title=@"Restart";
+    [restart URLSession:nil dataTask:nil didReceiveResponse:media(206,@"\"changed\"") completionHandler:^(NSURLSessionResponseDisposition disposition){}];
+    checks[@"opdsManagedChangedTailRetriesUnconditionally"]=@(restart.capturedRequest&&restart.record&&!restart.record.bytes&&
+        ![restart.capturedRequest valueForHTTPHeaderField:@"Range"]&&![restart.capturedRequest valueForHTTPHeaderField:@"If-Range"]);
+    [restart URLSession:nil dataTask:nil didReceiveResponse:media(200,@"\"changed\"") completionHandler:^(NSURLSessionResponseDisposition disposition){}];
+    [restart URLSession:nil dataTask:nil didReceiveData:tiny];[restart cancel];
+    checks[@"opdsManagedCancelDropsPartial"]=@(restart.record&&restart.finished&&!restart.committed&&![files fileExistsAtPath:restart.record.partial]);
+
     // Bound readaloud acquisition fixture. Feed real delegate events from
     // both detail requests and an independently hashed, valid EPUB.
     NSURL *storyOrigin=RBStorytellerOrigin(@"https://story.example");
@@ -912,5 +1064,5 @@ NSDictionary *RBOPDSTransferNativeValidation(void) {
     NSMutableSet *priorActive=ActivePartials;BOOL priorCleaned=CleanedPartials;
     @try {return TransferFixtureChecks();}
     @catch(NSException *exception){return @{@"opdsTransferFixtureCompletedWithoutException":@NO};}
-    @finally {ActivePartials=priorActive;CleanedPartials=priorCleaned;OfflineFixtureWindow=NO;[TransferQueue() setSuspended:NO];}
+    @finally {ActivePartials=priorActive;CleanedPartials=priorCleaned;OfflineFixtureWindow=NO;[RBTransferQueue() setSuspended:NO];}
 }

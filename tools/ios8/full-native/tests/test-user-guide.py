@@ -3,6 +3,7 @@
 
 from pathlib import Path
 import plistlib
+import re
 import runpy
 import subprocess
 import sys
@@ -43,6 +44,19 @@ class UserGuideTests(unittest.TestCase):
                       "More → Bookmarks → Add Bookmark", "More → Notes & highlights",
                       "Library → Sources → Online catalogs → Open catalog"):
             self.assertIn(label, labels)
+
+    def test_contextual_help(self):
+        controller = (here.parent / "RBUserGuide.m").read_text(encoding="utf-8")
+        mapping = controller.split("RBGuideDestinations(void)", 1)[1].split("};", 1)[0]
+        topics = dict(re.findall(r'@"(\w+)":@"([^"]+)"', mapping))
+        self.assertIn("audio", topics)
+        self.assertIn("reading", topics)
+        source = (here.parent / "USER-GUIDE.md").read_text(encoding="utf-8")
+        chapters = plistlib.loads(compile_guide(source))
+        self.assertFalse(set(topics.values()) - {c["title"] for c in chapters})
+        labels = {word for c in chapters for word in bold_labels(c)}
+        self.assertTrue({"Skip", "Finish", "User guide → Language", "User guide → Replay introduction",
+                         "Library → Sources → Book backups", "More → Backup & restore"}.issubset(labels))
 
     def test_unicode_and_lists(self):
         data = compile_guide("# Test\nIntro\n\n## Search\n- 📖 **Open** the **📚 library**.\n")

@@ -1,4 +1,7 @@
 #import "RBStandaloneAudioSession.h"
+#import "RBID3Metadata.h"
+#import "RBRemoteAudioSource.h"
+#import "RBTransferRecord.h"
 #import "RBAudiobookTime.h"
 #import "RBAudioSessionCoordinator.h"
 #import "RBPlaybackControls.h"
@@ -74,6 +77,8 @@ static NSArray *RBAudioChapterGroups(AVAsset *asset,NSDictionary *__autoreleasin
 
 @interface RBStandaloneAudioSession () <AVAudioPlayerDelegate>
 @property(nonatomic,strong) RBAudioItemLease *item;
+@property(nonatomic,strong) RBRemoteAudioSource *stream;
+@property(nonatomic) BOOL restoreStreamTime;
 @property(nonatomic,strong) NSTimer *timer;
 @property(nonatomic,readwrite,copy) NSString *path,*resumeKey,*title,*author,*errorMessage;
 @property(nonatomic,readwrite,copy) NSArray *chapters;
@@ -100,11 +105,21 @@ static NSArray *RBAudioChapterGroups(AVAsset *asset,NSDictionary *__autoreleasin
             [center addObserver:self selector:@selector(handleAudioNotification:) name:name object:nil];
     }return self;
 }
-- (void)dealloc {[[NSNotificationCenter defaultCenter] removeObserver:self];[_timer invalidate];[_item retire];}
-- (BOOL)ready {return self.item.player!=nil&&!self.loading&&!self.failed;}
-- (BOOL)playing {return self.ready&&self.item.player.playing;}
-- (double)duration {double value=self.item.player.duration;return isfinite(value)&&value>0?value:0;}
-- (double)currentTime {return self.finished?self.duration:RBAudiobookPosition(self.item.player.currentTime,self.duration,0);}
+- (void)dealloc {[[NSNotificationCenter defaultCenter] removeObserver:self];[_timer invalidate];[_stream invalidate];[_item retire];}
+- (BOOL)ready {return (self.stream?self.stream.ready:self.item.player!=nil)&&!self.loading&&!self.failed;}
+- (BOOL)streaming {return self.stream!=nil;}
+- (BOOL)seekable {return self.ready&&(!self.stream||self.stream.seekable);}
+- (NSString *)streamStatus {
+    if(!self.stream)return nil;
+    if(self.loading)return @"Checking the direct audio stream…";
+    if(self.stream.buffering)return @"Buffering audio…";
+    if(self.finished)return self.seekable?@"Finished. Tap Play to replay.":@"Finished. Reopen this stream to replay.";
+    if(!self.seekable)return @"Streaming · Seeking is unavailable. Download to listen offline.";
+    return self.resumeKey.length?@"Streaming · Download to listen offline.":@"Streaming · Position is available only in this session.";
+}
+- (BOOL)playing {return self.ready&&(self.stream?self.wantsPlayback:self.item.player.playing);}
+- (double)duration {double value=self.stream?self.stream.duration:self.item.player.duration;return isfinite(value)&&value>0?value:0;}
+- (double)currentTime {return self.finished?self.duration:RBAudiobookPosition(self.stream?self.stream.currentTime:self.item.player.currentTime,self.duration,0);}
 - (double)playbackRate {return RBClampedPlaybackRate(self.selectedRate);}
 - (NSUInteger)activeChapter {
     NSUInteger found=NSNotFound;double time=self.currentTime;
@@ -138,13 +153,55 @@ static NSArray *RBAudioChapterGroups(AVAsset *asset,NSDictionary *__autoreleasin
     for(void (^callback)(void) in callbacks)callback();
 }
 - (void)savePosition {
-    if(!self.item.player||!self.resumeKey.length)return;
+    if(self.stream){if(!self.stream.ready||self.restoreStreamTime)return;}
+    else if(!self.item.player)return;
+    if(!self.resumeKey.length)return;
     NSUserDefaults *settings=[NSUserDefaults standardUserDefaults];
     [settings setDouble:self.currentTime forKey:self.resumeKey];
     [settings setDouble:self.playbackRate forKey:[self.resumeKey stringByAppendingString:@"/rate"]];
 }
+- (void)loadRemoteURL:(NSURL *)url title:(NSString *)title {
+    NSAssert([NSThread isMainThread],@"Streaming requires main thread");
+    url=RBOPDSURL(url.absoluteString,nil);if(!url)return;
+    if((self.ready||self.loading)&&[self.stream.URL.absoluteString isEqual:url.absoluteString])return;
+    [self close];
+    RBRemoteAudioSource *stream=[[RBRemoteAudioSource alloc] initWithURL:url];self.stream=stream;
+    self.path=[@"stream/" stringByAppendingString:RBTransferIdentity(url.absoluteString)];
+    self.title=title.length?title:@"Audio stream";self.author=url.host;
+    self.loading=YES;self.selectedRate=1;self.restoreStreamTime=NO;
+    __weak RBStandaloneAudioSession *weakSelf=self;__weak RBRemoteAudioSource *weakStream=stream;
+    stream.changed=^{
+        RBStandaloneAudioSession *s=weakSelf;RBRemoteAudioSource *current=weakStream;
+        if(!current||s.stream!=current)return;
+        if(s.loading&&current.ready){
+            s.loading=NO;s.playerGeneration++;s.resumeKey=current.editionKey;
+            NSUserDefaults *settings=NSUserDefaults.standardUserDefaults;
+            NSString *key=s.resumeKey;
+            if(key.length){
+                NSString *speed=[key stringByAppendingString:@"/rate"];
+                s.selectedRate=[settings objectForKey:speed]?RBClampedPlaybackRate([settings doubleForKey:speed]):1;
+                s.pendingPosition=RBAudiobookPosition([settings doubleForKey:key],current.duration,1);
+                s.restoreStreamTime=s.pendingPosition>0;
+            }
+        }
+        // Never start audio on a late readiness or seek callback.
+        if(s.restoreStreamTime&&current.seekable&&[current seekTo:s.pendingPosition])s.restoreStreamTime=NO;
+        [s changed];
+    };
+    stream.failed=^(NSString *message){
+        RBStandaloneAudioSession *s=weakSelf;
+        if(!weakStream||s.stream!=weakStream)return;
+        [s pause];s.failed=YES;s.loading=NO;s.errorMessage=message;[s changed];
+    };
+    stream.ended=^{
+        RBStandaloneAudioSession *s=weakSelf;
+        if(weakStream&&s.stream==weakStream)[s finishSourceSuccessfully:YES];
+    };
+    [stream prepare];[self changed];
+}
 - (void)loadFilePath:(NSString *)path resumeKey:(NSString *)resumeKey validateSource:(BOOL(^)(void))validateSource released:(void(^)(void))released {
     NSAssert([NSThread isMainThread],@"Standalone audio commands require main thread");
+    if(self.stream)[self close];
     NSString *identity=RBAudioFileIdentity(path),*key=resumeKey.length?resumeKey:identity;
     BOOL same=[self.path isEqual:path]&&[self.resumeKey isEqual:key]&&[self sourceIsCurrent:self.item];
     if(same&&(self.ready||self.loading)){
@@ -177,6 +234,11 @@ static NSArray *RBAudioChapterGroups(AVAsset *asset,NSDictionary *__autoreleasin
                 else {
                     AVURLAsset *asset=[AVURLAsset URLAssetWithURL:url options:nil];
                     title=RBAudioMetadata(asset.commonMetadata,@"title");author=RBAudioMetadata(asset.commonMetadata,@"artist");
+                    if(!title.length||!author.length){
+                        NSDictionary *tags=RBID3Metadata(item.path);
+                        if(!title.length)title=tags[@"title"];
+                        if(!author.length)author=tags[@"artist"]?:tags[@"albumArtist"];
+                    }
                     for(AVTimedMetadataGroup *group in RBAudioChapterGroups(asset,&chapterMetadata)){
                         double seconds=CMTimeGetSeconds(group.timeRange.start);
                         if(!isfinite(seconds)||seconds<0||seconds>=player.duration)continue;
@@ -202,6 +264,10 @@ static NSArray *RBAudioChapterGroups(AVAsset *asset,NSDictionary *__autoreleasin
     });
 }
 - (void)reload {
+    if(self.stream){
+        NSURL *url=self.stream.URL;NSString *title=self.title;
+        [self close];[self loadRemoteURL:url title:title];return;
+    }
     if(!self.item||self.loading)return;
     double time=self.item.player?self.currentTime:self.pendingPosition,rate=self.playbackRate;
     [self pause];self.item.player.delegate=nil;[self.item.player stop];self.item.player=nil;
@@ -211,29 +277,41 @@ static NSArray *RBAudioChapterGroups(AVAsset *asset,NSDictionary *__autoreleasin
     NSAssert([NSThread isMainThread],@"Standalone audio commands require main thread");
     if(!self.ready)return NO;
     [self expireSleepAtTrackEnd:NO];[self cancelAutomaticResume];
-    if(![self sourceIsCurrent:self.item]){[self pause];self.failed=YES;self.errorMessage=@"This audio file changed or was removed. Open it again from Audiobooks.";[self changed];return NO;}
+    if(!self.stream&&![self sourceIsCurrent:self.item]){[self pause];self.failed=YES;self.errorMessage=@"This audio file changed or was removed. Open it again from Audiobooks.";[self changed];return NO;}
     self.ownsPlayback=YES;
     [[NSNotificationCenter defaultCenter] postNotificationName:RBStandaloneAudioSessionWillPlayNotification object:self];
     if(!self.ownsPlayback||!self.ready)return NO;
-    if(self.finished||self.item.player.currentTime>=self.duration){self.item.player.currentTime=0;self.finished=NO;}
+    if(self.stream){
+        self.restoreStreamTime=NO;
+        if((self.finished||self.currentTime>=self.duration)&&![self.stream seekTo:0]){
+            [self reload];return NO;
+        }
+        self.finished=NO;
+    }else if(self.finished||self.item.player.currentTime>=self.duration){self.item.player.currentTime=0;self.finished=NO;}
     NSError *error=nil;self.item.player.rate=self.playbackRate;
-    BOOL started=[RBAudioSessionCoordinator activatePlayback:&error]&&[self.item.player play];
+    BOOL started=[RBAudioSessionCoordinator activatePlayback:&error]&&(self.stream?[self.stream playAtRate:self.playbackRate]:[self.item.player play]);
     self.wantsPlayback=started;self.errorMessage=started?nil:@"Playback is unavailable. Tap Play to retry.";
     if(started)[self startClock];else [self stopClock];[self changed];return started;
 }
 - (void)pause {
-    [self cancelAutomaticResume];self.wantsPlayback=NO;[self.item.player pause];[self savePosition];
+    [self cancelAutomaticResume];self.wantsPlayback=NO;[self.stream pause];[self.item.player pause];[self savePosition];
     if(_listeningPolicy.mode!=RBSleepCountdown)[self stopClock];[self changed];
 }
 - (void)toggle {if(self.playing||self.wantsPlayback)[self pause];else [self play];}
 - (void)seekTo:(double)seconds {
     if(!self.ready||!isfinite(seconds))return;
     [self cancelAutomaticResume];self.finished=NO;
-    self.item.player.currentTime=RBAudiobookPosition(seconds,self.duration,0);[self savePosition];[self changed];
+    double target=RBAudiobookPosition(seconds,self.duration,0);
+    if(self.stream){
+        if(![self.stream seekTo:target]){self.errorMessage=@"This position is unavailable on the server.";[self changed];return;}
+        self.errorMessage=nil;self.restoreStreamTime=NO;
+    }else self.item.player.currentTime=target;
+    [self savePosition];[self changed];
 }
 - (void)skipBy:(double)seconds {if(isfinite(seconds))[self seekTo:self.currentTime+seconds];}
 - (void)setPlaybackRate:(double)rate {
     if(!isfinite(rate))return;[self cancelAutomaticResume];self.selectedRate=RBClampedPlaybackRate(rate);
+    if(self.stream&&self.wantsPlayback)[self.stream playAtRate:self.selectedRate];
     self.item.player.rate=self.selectedRate;[self savePosition];[self changed];
 }
 - (void)yieldToOtherPlayback {
@@ -242,6 +320,7 @@ static NSArray *RBAudioChapterGroups(AVAsset *asset,NSDictionary *__autoreleasin
 - (void)close {[self closeWithCompletion:nil];}
 - (void)closeWithCompletion:(void(^)(void))completion {
     [self savePosition];[self stopClock];[self cancelAutomaticResume];RBSleepCancel(&_listeningPolicy);self.wantsPlayback=NO;self.ownsPlayback=NO;
+    [self.stream invalidate];self.stream=nil;self.restoreStreamTime=NO;
     RBAudioItemLease *item=self.item;self.item=nil;self.generation++;self.loading=NO;self.failed=NO;self.finished=NO;
     self.path=nil;self.resumeKey=nil;self.title=nil;self.author=nil;self.errorMessage=nil;self.chapters=@[];self.chapterMetadataDiagnostics=@{};
     if(completion)[self.closingCompletions addObject:[completion copy]];
@@ -263,7 +342,7 @@ static NSArray *RBAudioChapterGroups(AVAsset *asset,NSDictionary *__autoreleasin
         if(kind.unsignedIntegerValue==AVAudioSessionInterruptionTypeBegan){
             [RBAudioSessionCoordinator invalidateForNotification:note];
             if(!self.interrupted)self.resumeAfterInterruption=self.ownsPlayback&&self.wantsPlayback&&self.ready;
-            self.interrupted=YES;self.wantsPlayback=NO;[self.item.player pause];[self savePosition];[self stopClock];
+            self.interrupted=YES;self.wantsPlayback=NO;[self.stream pause];[self.item.player pause];[self savePosition];[self stopClock];
             if(self.path)self.errorMessage=@"Playback interrupted";[self changed];
         }else if(kind.unsignedIntegerValue==AVAudioSessionInterruptionTypeEnded){
             BOOL resume=self.interrupted&&self.resumeAfterInterruption&&self.ownsPlayback&&([note.userInfo[AVAudioSessionInterruptionOptionKey] unsignedIntegerValue]&AVAudioSessionInterruptionOptionShouldResume);
@@ -274,6 +353,7 @@ static NSArray *RBAudioChapterGroups(AVAsset *asset,NSDictionary *__autoreleasin
     }
     if([note.name isEqual:AVAudioSessionMediaServicesWereResetNotification]){
         [RBAudioSessionCoordinator invalidateForNotification:note];
+        if(self.stream){[self reload];return;}
         if(!self.item)return;
         double time=self.item.player?self.currentTime:self.pendingPosition,rate=self.playbackRate;[self pause];
         self.item.player.delegate=nil;[self.item.player stop];self.item.player=nil;
@@ -283,6 +363,9 @@ static NSArray *RBAudioChapterGroups(AVAsset *asset,NSDictionary *__autoreleasin
 }
 - (void)audioPlayerDidFinishPlaying:(AVAudioPlayer *)player successfully:(BOOL)ok {
     if(player!=self.item.player)return;
+    [self finishSourceSuccessfully:ok];
+}
+- (void)finishSourceSuccessfully:(BOOL)ok {
     self.finished=ok;self.wantsPlayback=NO;[self cancelAutomaticResume];[self savePosition];[self stopClock];
     self.errorMessage=ok?nil:@"Audio ended unexpectedly. Tap Play to retry.";[self expireSleepAtTrackEnd:ok];[self changed];
 }
@@ -306,6 +389,6 @@ static NSArray *RBAudioChapterGroups(AVAsset *asset,NSDictionary *__autoreleasin
     return info;
 }
 - (NSDictionary *)diagnostics {
-    return @{@"sessionID":self.sessionIdentifier,@"playerGeneration":@(self.playerGeneration),@"loadGeneration":@(self.generation),@"releaseCount":@(self.releaseCount),@"pendingLoads":@(self.pendingLoads),@"sourceValid":@([self sourceIsCurrent:self.item]),@"loading":@(self.loading),@"ready":@(self.ready),@"playing":@(self.playing),@"ownsPlayback":@(self.ownsPlayback),@"wantsPlayback":@(self.wantsPlayback),@"finished":@(self.finished),@"currentTime":@(self.currentTime),@"duration":@(self.duration),@"playbackRate":@(self.playbackRate),@"interrupted":@(self.interrupted),@"resumeAfterInterruption":@(self.resumeAfterInterruption),@"sleepMode":@(self.sleepMode),@"sleepRemaining":@(self.sleepRemaining),@"chapterCount":@(self.chapters.count),@"chapterMetadata":self.chapterMetadataDiagnostics?:@{}};
+    return @{@"sessionID":self.sessionIdentifier,@"playerGeneration":@(self.playerGeneration),@"loadGeneration":@(self.generation),@"releaseCount":@(self.releaseCount),@"pendingLoads":@(self.pendingLoads),@"sourceValid":@(self.stream?self.stream.ready:[self sourceIsCurrent:self.item]),@"streaming":@(self.streaming),@"loading":@(self.loading),@"ready":@(self.ready),@"playing":@(self.playing),@"ownsPlayback":@(self.ownsPlayback),@"wantsPlayback":@(self.wantsPlayback),@"finished":@(self.finished),@"currentTime":@(self.currentTime),@"duration":@(self.duration),@"playbackRate":@(self.playbackRate),@"interrupted":@(self.interrupted),@"resumeAfterInterruption":@(self.resumeAfterInterruption),@"sleepMode":@(self.sleepMode),@"sleepRemaining":@(self.sleepRemaining),@"chapterCount":@(self.chapters.count),@"chapterMetadata":self.chapterMetadataDiagnostics?:@{}};
 }
 @end

@@ -1,6 +1,8 @@
-# Minstrel Text: native iOS 8 reader
+# Minstrel Text for iPad on iOS 6.1.3
 
-**[Minstrel Text 0.37.1, build 38](MILESTONE-0.37.1.md) is a development candidate.** The isolated Minstrel Checks app supports [launching and repeating tests over USB](REMOTE-VALIDATION.md). The [R1 implementation](IMPLEMENTATION-PLAN.md) adds shared EPUB checks, recoverable extraction, reading progress based on manual text positions and a searchable [offline guide](USER-GUIDE.md). Use `--ios6` for the ARMv7 iOS 6.1.3 reader. The default build still targets iOS 8. See the [build instructions](SOURCE-PACKAGE.md) and [device checklist](VERIFICATION.md).
+**[Minstrel Text 0.38, build 39](MILESTONE-0.38.md)** targets iPad mini 1 on iOS 6.1.3. The [native reader](USER-GUIDE.md) adds study tools, illustrated book details, saved CSS, imported fonts, personal backups, downloads, streaming and a two-pane reading workspace. The [implementation checklist](IMPLEMENTATION-PLAN.md) tracks support and remaining limits for the original requests. See [building the iOS 6 reader](SOURCE-PACKAGE.md) and [validating the isolated Checks app over USB](REMOTE-VALIDATION.md). Use `--ios8` for the older secondary build configuration.
+
+[Previous 0.37.1 validation record](MILESTONE-0.37.1.md)
 
 **[0.36 baseline on iOS 8.4.1](MILESTONE-0.36.md).** The playback More drawer and the Reading place / Resume audio buttons are removed. Sleep and Follow are direct dock controls whenever narration is available. Follow Off restores the saved manual reading anchor without pausing audio; Follow On reveals the listening position without autoplay; Play starts/resumes audio independently. The dock is 48 pt at widths >=700 and 88 pt on narrower layouts, with 44-point targets. Reader 119/119, appearance 38/38, playback controls 32/32, storage 42/42, four focused gates, 13 host suites and 159-object reproducibility passed. The ordinary 0.35 database was preserved through in-place upgrade and two paused launches; the validation app was removed. See [0.36 device evidence](tests/evidence/0.36-device-results.json).
 

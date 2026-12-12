@@ -1,5 +1,9 @@
 #import "RBReadingUI.h"
+#import "RBTypographyUI.h"
+#import "RBCSSOverlay.h"
+#import "RBUserFonts.h"
 #import "RBAnnotationUI.h"
+#import "RBLocalization.h"
 #import "RBAnnotationPresentation.h"
 #import "RBReaderStyle.h"
 #import <QuartzCore/QuartzCore.h>
@@ -35,6 +39,7 @@ NSDictionary *RBValidatedReadingOptions(NSDictionary *options) {
     NSString *theme=[options[@"theme"] isKindOfClass:[NSString class]]&&[@[@"day",@"sepia",@"night"] containsObject:options[@"theme"]]?options[@"theme"]:@"sepia";
     NSString *brightnessMode=[options[@"brightnessMode"] isEqual:@"manual"]?@"manual":@"system";
     return @{@"fontFamily":family,@"fontSize":@(RBOptionNumber(options,@"fontSize",22,16,36)),
+      @"overlayVersion":@1,@"customCSS":RBValidatedCustomCSS(options),@"importedFontID":RBValidatedFontID(options[@"importedFontID"]),
       @"lineHeightMultiple":@(RBOptionNumber(options,@"lineHeightMultiple",1.1,1,1.8)),@"theme":theme,
       @"horizontalMargin":@(RBOptionNumber(options,@"horizontalMargin",56,16,96)),
       @"verticalMargin":@(RBOptionNumber(options,@"verticalMargin",20,8,48)),
@@ -163,6 +168,12 @@ UIColor *RBReadingForeground(NSDictionary *options) {
     NSRange previous=self.selectedRange;self.selectedRange=range;
     if(![self drawSelection]){self.selectedRange=previous;return NO;}return YES;
 }
+- (BOOL)restoreSelectionAfterReflow:(NSRange)range quote:(NSString *)quote {
+    if((self.canSelect&&!self.canSelect())||!self.window||!RBAnnotationMatches(self.selectionText,range,quote))return NO;
+    if(![self setSelectionRangeChecked:range])return NO;
+    self.initialSelection=range;
+    [self showSelectionMenu];return YES;
+}
 - (BOOL)selectWordAtIndex:(NSUInteger)index {
     if(self.canSelect&&!self.canSelect())return NO;
     NSString *text=self.selectionText;NSRange scope=self.selectionScope;
@@ -212,9 +223,14 @@ UIColor *RBReadingForeground(NSDictionary *options) {
 - (void)showSelectionMenu {
     if(!self.selectedText.length||!self.window||![self becomeFirstResponder])return;
     UIMenuController *menu=[UIMenuController sharedMenuController];
-    menu.menuItems=@[[[UIMenuItem alloc] initWithTitle:@"Define" action:@selector(rbDefine:)],
-        [[UIMenuItem alloc] initWithTitle:@"Highlight" action:@selector(rbHighlight:)],
-        [[UIMenuItem alloc] initWithTitle:@"Listen from here" action:@selector(rbListen:)]];
+    // UIMenuController supplies overflow arrows on narrow pages.
+    menu.menuItems=@[[[UIMenuItem alloc] initWithTitle:RBL(@"Define") action:@selector(rbDefine:)],
+        [[UIMenuItem alloc] initWithTitle:RBL(@"Save word") action:@selector(rbSaveWord:)],
+        [[UIMenuItem alloc] initWithTitle:RBL(@"Highlight") action:@selector(rbHighlight:)],
+        [[UIMenuItem alloc] initWithTitle:RBL(@"Listen from here") action:@selector(rbListen:)],
+        [[UIMenuItem alloc] initWithTitle:RBL(@"Web search") action:@selector(rbSearchWeb:)],
+        [[UIMenuItem alloc] initWithTitle:RBL(@"Wikipedia") action:@selector(rbWikipedia:)],
+        [[UIMenuItem alloc] initWithTitle:RBL(@"Share") action:@selector(rbShare:)]];
     [menu setTargetRect:self.menuRect inView:self];self.menuOwned=YES;
     [menu setMenuVisible:YES animated:YES];
 }
@@ -222,6 +238,9 @@ UIColor *RBReadingForeground(NSDictionary *options) {
     if(!self.selectedText.length)return NO;
     if(action==@selector(copy:))return YES;
     if(action==@selector(rbDefine:))return self.defineText&&RBLookupTerm(self.selectionText,self.selectedRange)!=nil;
+    if(action==@selector(rbShare:))return self.studyAction!=nil;
+    if(action==@selector(rbSaveWord:)||action==@selector(rbSearchWeb:)||action==@selector(rbWikipedia:))
+        return self.studyAction&&RBLookupTerm(self.selectionText,self.selectedRange)!=nil;
     if(action==@selector(rbHighlight:))return self.highlightText!=nil;
     if(action==@selector(rbListen:))return self.listenFromText&&self.canListenFromText&&self.canListenFromText(self.selectedRange.location);
     return NO;
@@ -236,6 +255,15 @@ UIColor *RBReadingForeground(NSDictionary *options) {
     NSString *term=RBLookupTerm(self.selectionText,self.selectedRange);
     if(term&&self.defineText){void(^action)(NSString *)=self.defineText;[self clearSelection];action(term);}
 }
+- (void)performStudyAction:(NSString *)action {
+    NSString *quote=self.selectedText;NSRange range=self.selectedRange;
+    void (^handler)(NSString *,NSRange,NSString *)=self.studyAction;
+    if(quote.length&&handler){[self clearSelection];handler(action,range,quote);}
+}
+- (void)rbShare:(id)sender {[self performStudyAction:@"share"];}
+- (void)rbSaveWord:(id)sender {[self performStudyAction:@"save"];}
+- (void)rbWikipedia:(id)sender {[self performStudyAction:@"wiki"];}
+- (void)rbSearchWeb:(id)sender {[self performStudyAction:@"web"];}
 - (void)rbHighlight:(id)sender {
     NSString *quote=self.selectedText;NSRange range=self.selectedRange;
     if(quote&&self.highlightText){void(^action)(NSRange,NSString *)=self.highlightText;[self clearSelection];action(range,quote);}
@@ -355,7 +383,7 @@ NSUInteger RBNarrationCueAtTextIndex(NSUInteger index,NSArray *cues,NSDictionary
 }
 - (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView {return 4;}
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
-    return section==0?4:section==1?2:section==2?5:2;
+    return section==0?6:section==1?2:section==2?5:2;
 }
 - (NSString *)tableView:(UITableView *)tableView titleForHeaderInSection:(NSInteger)section {
     return @[@"Typography",@"Margins",@"Display",@"Preview"][section];
@@ -381,15 +409,24 @@ NSUInteger RBNarrationCueAtTextIndex(NSUInteger index,NSArray *cues,NSDictionary
     cell.textLabel.font=[UIFont preferredFontForTextStyle:UIFontTextStyleBody];cell.textLabel.numberOfLines=0;
     if(indexPath.section==3){
         if(indexPath.row==0){
-            cell.textLabel.text=@"Call me Ishmael. Some years ago—never mind how long precisely—having little or no money in my purse…";
             cell.textLabel.numberOfLines=0;cell.textLabel.font=RBReadingFont(self.options[@"fontFamily"],[self.options[@"fontSize"] doubleValue],0);
-            NSMutableParagraphStyle *preview=[NSMutableParagraphStyle new];preview.lineHeightMultiple=[self.options[@"lineHeightMultiple"] doubleValue];
-            cell.textLabel.attributedText=[[NSAttributedString alloc] initWithString:cell.textLabel.text attributes:@{NSFontAttributeName:cell.textLabel.font,NSParagraphStyleAttributeName:preview,NSForegroundColorAttributeName:cell.textLabel.textColor}];
+            cell.textLabel.attributedText=[[[RBCSSOverlay alloc] initWithOptions:self.options] preview];
             cell.accessibilityLabel=[@"Reading preview. " stringByAppendingString:cell.textLabel.text];
         }else{cell.textLabel.text=@"Reset this book to defaults";cell.selectionStyle=UITableViewCellSelectionStyleDefault;}
         return cell;
     }
     NSInteger section=indexPath.section,row=indexPath.row;
+    if(section==0&&(row==4||row==5)){
+        if(row==4){
+            NSString *identifier=self.options[@"importedFontID"];
+            NSString *name=identifier.length?([RBUserFont fontForID:identifier].name?:RBL(@"Unavailable, using built-in typeface")):nil;
+            cell.textLabel.text=name?[NSString stringWithFormat:@"%@ · %@",RBL(@"Fonts"),name]:RBL(@"Fonts");
+        }else cell.textLabel.text=[self.options[@"customCSS"] length]?RBL(@"Custom CSS · Edited"):RBL(@"Custom CSS");
+        cell.accessoryType=UITableViewCellAccessoryDisclosureIndicator;
+        cell.selectionStyle=UITableViewCellSelectionStyleDefault;
+        cell.accessibilityTraits|=UIAccessibilityTraitButton;
+        return cell;
+    }
     if(section==0&&(row==0||row==3)){
         BOOL family=row==0;
         cell.textLabel.text=family?@"Typeface":@"Page";
@@ -397,7 +434,7 @@ NSUInteger RBNarrationCueAtTextIndex(NSUInteger index,NSArray *cues,NSDictionary
         NSArray *values=family?RBReadingFontFamilies():@[@"day",@"sepia",@"night"];
         UISegmentedControl *control=[[UISegmentedControl alloc] initWithItems:labels];
         control.frame=CGRectMake(0,0,MIN(family?320:270,MAX(family?176:168,tableView.bounds.size.width-140)),44);control.tag=row;
-        control.selectedSegmentIndex=[values indexOfObject:self.options[family?@"fontFamily":@"theme"]];
+        control.selectedSegmentIndex=family&&[self.options[@"importedFontID"] length]?UISegmentedControlNoSegment:(NSInteger)[values indexOfObject:self.options[family?@"fontFamily":@"theme"]];
         control.accessibilityLabel=family?@"Typeface":@"Page appearance";
         [control addTarget:self action:@selector(segmentChanged:) forControlEvents:UIControlEventValueChanged];cell.accessoryView=control;return cell;
     }
@@ -427,11 +464,16 @@ NSUInteger RBNarrationCueAtTextIndex(NSUInteger index,NSArray *cues,NSDictionary
     double maximum=tag==1?36:tag==2?1.8:tag==10?96:48;
     UIView *adjuster=[[UIView alloc] initWithFrame:CGRectMake(0,0,96,44)];
     for(NSNumber *direction in @[@0,@1]){
-        BOOL increase=direction.boolValue;UIButton *button=[UIButton buttonWithType:UIButtonTypeSystem];
+        BOOL increase=direction.boolValue;UIButton *button=[UIButton buttonWithType:UIButtonTypeCustom];
         button.frame=CGRectMake(increase?52:0,0,44,44);button.tag=tag*2+(increase?1:0);
         [button setTitle:increase?@"+":@"−" forState:UIControlStateNormal];button.titleLabel.font=[UIFont systemFontOfSize:24];
         button.layer.cornerRadius=10;button.layer.borderWidth=1/[UIScreen mainScreen].scale;button.layer.borderColor=RBReaderSeparator(self.options).CGColor;
+        // iOS 6 custom buttons default to white text and ignore inherited tint.
+        [button setTitleColor:RBReaderAccent(self.options) forState:UIControlStateNormal];
+        [button setTitleColor:RBReadingForeground(self.options) forState:UIControlStateHighlighted];
+        [button setTitleColor:RBReaderSecondary(self.options) forState:UIControlStateDisabled];
         button.enabled=increase?value<maximum-.0001:value>minimum+.0001;
+        if(button.enabled)button.backgroundColor=[RBReaderAccent(self.options) colorWithAlphaComponent:.09];
         button.accessibilityLabel=[NSString stringWithFormat:@"%@ %@",increase?@"Increase":@"Decrease",label.lowercaseString];button.accessibilityValue=cell.textLabel.text;
         [button addTarget:self action:@selector(adjustReadingValue:) forControlEvents:UIControlEventTouchUpInside];[adjuster addSubview:button];
     }
@@ -441,6 +483,7 @@ NSUInteger RBNarrationCueAtTextIndex(NSUInteger index,NSArray *cues,NSDictionary
 - (void)segmentChanged:(UISegmentedControl *)control {
     NSArray *values=control.tag==0?RBReadingFontFamilies():@[@"day",@"sepia",@"night"];
     if(control.selectedSegmentIndex<0||(NSUInteger)control.selectedSegmentIndex>=values.count)return;
+    if(control.tag==0)self.options[@"importedFontID"]=@"";
     self.options[control.tag==0?@"fontFamily":@"theme"]=values[control.selectedSegmentIndex];
     self.tableView.backgroundColor=RBReadingBackground(self.options);self.view.tintColor=RBReaderAccent(self.options);[self.tableView reloadData];
 }
@@ -464,6 +507,23 @@ NSUInteger RBNarrationCueAtTextIndex(NSUInteger index,NSArray *cues,NSDictionary
 - (void)brightnessChanged:(UISlider *)slider {self.options[@"brightness"]=@(slider.value);[self.tableView reloadData];}
 - (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
     [tableView deselectRowAtIndexPath:indexPath animated:YES];
+    if(indexPath.section==0&&(indexPath.row==4||indexPath.row==5)){
+        __weak RBReadingSettingsController *owner=self;
+        UIViewController *controller;
+        if(indexPath.row==4){
+            controller=[[RBUserFontsController alloc] initWithOptions:self.options selected:^(NSString *identifier){
+                owner.options[@"importedFontID"]=identifier;
+                [owner.tableView reloadData];
+            }];
+        }else{
+            controller=[[RBCSSEditorController alloc] initWithOptions:self.options saved:^(NSString *css){
+                owner.options[@"customCSS"]=css;
+                [owner.tableView reloadData];
+            }];
+        }
+        [self.navigationController pushViewController:controller animated:YES];
+        return;
+    }
     if(indexPath.section==2&&indexPath.row!=1){
         UISwitch *toggle=(UISwitch *)[self tableView:tableView cellForRowAtIndexPath:indexPath].accessoryView;
         toggle.on=!toggle.on;[self displayChanged:toggle];return;

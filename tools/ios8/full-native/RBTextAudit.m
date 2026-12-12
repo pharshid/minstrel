@@ -1,4 +1,5 @@
 #import "RBTextAudit.h"
+#import "RBCSSOverlay.h"
 #import "RBReadingUI.h"
 #include "RBPackageInspection.h"
 #import "RBArchiveService.h"
@@ -103,29 +104,7 @@ static NSString *RBLogicalRendered(NSAttributedString *text,NSRange range,BOOL *
     if(valid)*valid=consistent;
     return RBNorm(logical);
 }
-static xmlDocPtr RBXML(NSData *data) {
-    if(!data.length||data.length>4*1024*1024)return NULL;
-    xmlDocPtr doc=xmlReadMemory(data.bytes,(int)data.length,NULL,NULL,XML_PARSE_NONET|XML_PARSE_NOERROR|XML_PARSE_NOWARNING);
-    // Allow a plain HTML5 doctype, but not external subsets or DTD entities.
-    if(doc){
-        xmlDtdPtr dtd=doc->intSubset;
-        BOOL allowed=YES;
-        if(dtd&&(dtd->SystemID||dtd->ExternalID)){
-            NSString *system=RBString(dtd->SystemID),*publicID=RBString(dtd->ExternalID);
-            NSDictionary *known=@{
-              @"http://www.w3.org/TR/xhtml11/DTD/xhtml11.dtd":@"-//W3C//DTD XHTML 1.1//EN",
-              @"http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd":@"-//W3C//DTD XHTML 1.0 Strict//EN",
-              @"http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd":@"-//W3C//DTD XHTML 1.0 Transitional//EN",
-              @"http://www.daisy.org/z3986/2005/ncx-2005-1.dtd":@"-//NISO//DTD ncx 2005-1//EN"
-            };
-            allowed=system&&publicID&&[known[system] isEqual:publicID];
-        }
-        if(!allowed||doc->extSubset||(dtd&&(dtd->entities||dtd->pentities))){
-            xmlFreeDoc(doc);return NULL;
-        }
-    }
-    return doc;
-}
+
 // Source identity changes on ordinary replacement/edit. The cache is not
 // a substitute for authenticating a maliciously modified source archive.
 static NSString *RBIdentity(NSString *path) {return RBPublicationFileIdentity(path);}
@@ -292,6 +271,29 @@ static NSAttributedString *RBReaderTypography(NSAttributedString *source,NSDicti
 @property(nonatomic,strong) RBArchiveService *archive;
 @property(nonatomic,readwrite) NSString *activeAudio;
 @end
+// A custom stylesheet can make even rows and captions inline, and the HTML
+// builder strips some trailing whitespace. Restore only missing cell breaks,
+// before deriving any reader, search, annotation or timed fragment ranges.
+static NSAttributedString *RBTableBreaks(NSAttributedString *source) {
+    NSMutableIndexSet *missing=[NSMutableIndexSet indexSet];
+    __block NSString *previous=nil;
+    NSCharacterSet *space=[NSCharacterSet whitespaceAndNewlineCharacterSet];
+    [source enumerateAttribute:DTCustomAttributesAttribute inRange:NSMakeRange(0,source.length) options:0
+        usingBlock:^(NSDictionary *attrs,NSRange range,BOOL *stop){
+            NSString *cell=attrs[@"data-rb-cell"];
+            if(cell&&previous&&![cell isEqual:previous]&&range.location&&
+               ![space characterIsMember:[source.string characterAtIndex:range.location-1]]&&
+               ![space characterIsMember:[source.string characterAtIndex:range.location]])
+                [missing addIndex:range.location];
+            previous=cell;
+        }];
+    if(!missing.count)return source;
+    NSMutableAttributedString *result=[source mutableCopy];
+    [missing enumerateIndexesWithOptions:NSEnumerationReverse usingBlock:^(NSUInteger i,BOOL *stop){
+        [result replaceCharactersInRange:NSMakeRange(i,0) withString:@"\u2003"];
+    }];
+    return result;
+}
 @implementation RBTextAudit
 - (BOOL)adoptIndex:(NSDictionary *)index members:(NSSet *)members {
     if(![index isKindOfClass:[NSDictionary class]]||[index[@"format"] integerValue]!=5||
@@ -343,7 +345,8 @@ static NSAttributedString *RBReaderTypography(NSAttributedString *source,NSDicti
     NSString *path=[self.cache stringByAppendingPathComponent:@".publication-index-v2.plist"];
     NSString *receiptPath=[self.cache stringByAppendingPathComponent:@".publication-index-receipt-v1.plist"];
     NSDictionary *receipt=[NSDictionary dictionaryWithContentsOfFile:receiptPath];
-    if(![receipt[@"identity"] isEqual:self.publicationIdentity]||![receipt[@"structure"] isEqual:structure])return NO;
+    if(![receipt[@"identity"] isEqual:self.publicationIdentity]||![receipt[@"structure"] isEqual:structure]||
+       ![receipt[@"package"] isEqual:self.packagePath]||![receipt[@"parser"] isEqual:@6])return NO;
     NSString *digest=RBDigest(path,8*1024*1024);
     if(!digest||![digest isEqual:receipt[@"digest"]])return NO;
     NSData *data=[NSData dataWithContentsOfFile:path];
@@ -357,7 +360,7 @@ static NSAttributedString *RBReaderTypography(NSAttributedString *source,NSDicti
     NSData *data=[NSPropertyListSerialization dataWithPropertyList:@{@"format":@5,@"chapters":self.chapterPaths,@"cues":self.cuesByChapter,@"title":self.bookTitle,@"author":self.author,@"chapterTitles":self.chapterTitles,@"navigation":self.navigationEntries,@"nonlinear":self.nonlinearChapters.allObjects,@"omitted":@(self.omittedSpineCount)} format:NSPropertyListBinaryFormat_v1_0 options:0 error:nil];
     if(!data||data.length>8*1024*1024||![data writeToFile:path options:NSDataWritingAtomic error:nil])return;
     NSString *digest=RBDigest(path,8*1024*1024);
-    if(digest)[@{@"identity":self.publicationIdentity,@"structure":structure,@"digest":digest} writeToFile:receiptPath atomically:YES];
+    if(digest)[@{@"identity":self.publicationIdentity,@"structure":structure,@"digest":digest,@"parser":@6,@"package":self.packagePath} writeToFile:receiptPath atomically:YES];
 }
 - (NSString *)durationProbeDirectory {
     NSString *root=[NSSearchPathForDirectoriesInDomains(NSCachesDirectory,NSUserDomainMask,YES) firstObject];
@@ -533,6 +536,7 @@ static NSString *RBPublicationCacheRoot(void) {
     xmlDocPtr package=NULL;
     RBInspectEPUBCache(self.cache,memberSet,&opf,&package,&reason);
     if(!package)return RBFail(error,reason?:@"Cannot verify EPUB package.");
+    _packagePath=[opf copy];
     NSString *structure=RBDigest(marker,8*1024*1024);
     if(self.structureCacheHit&&[self restoreIndexWithStructure:structure members:memberSet]){
         xmlFreeDoc(package);self.indexCacheHit=YES;return YES;
@@ -591,7 +595,7 @@ static NSString *RBPublicationCacheRoot(void) {
     for(NSString *member in orderedOverlays){
         __block NSString *failure=nil;
         @autoreleasepool {
-            xmlDocPtr smil=RBXML([NSData dataWithContentsOfFile:[self.cache stringByAppendingPathComponent:member]]);
+            xmlDocPtr smil=RBReadPublicationXML([NSData dataWithContentsOfFile:[self.cache stringByAppendingPathComponent:member]]);
             if(!smil)failure=@"Invalid SMIL document";
             else {
                 RBParVisitor visit=^bool(const RBSMILPar *par){
@@ -660,7 +664,7 @@ static NSString *RBPublicationCacheRoot(void) {
         if(![byChapter[target] containsObject:entry])[byChapter[target] addObject:entry];
     };
     if(nav&&[memberSet containsObject:nav]){
-        xmlDocPtr toc=RBXML([NSData dataWithContentsOfFile:[self.cache stringByAppendingPathComponent:nav]]);
+        xmlDocPtr toc=RBReadPublicationXML([NSData dataWithContentsOfFile:[self.cache stringByAppendingPathComponent:nav]]);
         if(toc){
             RBWalk(xmlDocGetRootElement(toc),^(xmlNodePtr n){
                 if(!RBIs(n,"nav"))return;
@@ -680,7 +684,7 @@ static NSString *RBPublicationCacheRoot(void) {
     // EPUB 2, or EPUB 3 without usable XHTML navigation, uses its declared NCX.
     NSString *ncx=ncxID?manifest[ncxID]:nil;
     if(!byChapter.count&&ncx&&[memberSet containsObject:ncx]){
-        xmlDocPtr toc=RBXML([NSData dataWithContentsOfFile:[self.cache stringByAppendingPathComponent:ncx]]);
+        xmlDocPtr toc=RBReadPublicationXML([NSData dataWithContentsOfFile:[self.cache stringByAppendingPathComponent:ncx]]);
         if(toc){
             RBWalk(xmlDocGetRootElement(toc),^(xmlNodePtr n){
                 if(!RBIs(n,"navPoint"))return;
@@ -707,7 +711,7 @@ static NSString *RBPublicationCacheRoot(void) {
 }
 - (NSDictionary *)footnoteForChapter:(NSString *)chapter fragment:(NSString *)fragment error:(NSError **)error {
     if(!RBSafeCachedMember(chapter)||![@[@"xhtml",@"html"] containsObject:chapter.pathExtension.lowercaseString]||!fragment.length||fragment.length>4096){RBFail(error,@"This is not a local note target");return nil;}
-    xmlDocPtr document=RBXML([NSData dataWithContentsOfFile:[self.cache stringByAppendingPathComponent:chapter]]);if(!document){RBFail(error,@"The note document is unavailable");return nil;}
+    xmlDocPtr document=RBReadPublicationXML([NSData dataWithContentsOfFile:[self.cache stringByAppendingPathComponent:chapter]]);if(!document){RBFail(error,@"The note document is unavailable");return nil;}
     __block xmlNodePtr match=NULL;__block NSUInteger matches=0;
     RBWalk(xmlDocGetRootElement(document),^(xmlNodePtr node){if([RBProperty(node,"id") isEqual:fragment]){match=node;matches++;}});
     if(matches!=1){xmlFreeDoc(document);RBFail(error,matches?@"The note target is ambiguous":@"The note target was not found");return nil;}
@@ -737,7 +741,7 @@ static NSString *RBPublicationCacheRoot(void) {
     for(NSDictionary *cue in cues)[wanted addObject:cue[@"fragment"]];
     for(NSDictionary *entry in self.navigationEntries)
         if([entry[@"chapter"] isEqual:chapter]&&[entry[@"fragment"] length])[wanted addObject:entry[@"fragment"]];
-    xmlDocPtr document=RBXML([NSData dataWithContentsOfFile:path]);
+    xmlDocPtr document=RBReadPublicationXML([NSData dataWithContentsOfFile:path]);
     if(!document){RBFail(error,@"Invalid XHTML");return nil;}
     // Decoding an unseen illustration would evict previews the reader is
     // currently using. Let the next normal render measure these sections.
@@ -748,7 +752,7 @@ static NSString *RBPublicationCacheRoot(void) {
         });
         if(illustrated){xmlFreeDoc(document);return nil;}
     }
-    __block BOOL unsupported=NO;__block NSUInteger imagePixels=0;
+    __block BOOL unsupported=NO;__block NSUInteger imagePixels=0,cellIndex=0;
     RBWalk(xmlDocGetRootElement(document),^(xmlNodePtr n){
         // Reserved marker attributes always come from this renderer.
         for(xmlAttrPtr attr=n->properties;attr;){xmlAttrPtr next=attr->next;if([RBString(attr->name) hasPrefix:@"data-rb-"])xmlRemoveProp(attr);attr=next;}
@@ -766,7 +770,15 @@ static NSString *RBPublicationCacheRoot(void) {
             else xmlUnsetProp(n,(const xmlChar *)"href");
         }
         if(RBIs(n,"table")&&tables.count<64){NSString *index=[NSString stringWithFormat:@"%lu",(unsigned long)tables.count];xmlSetProp(n,(const xmlChar *)"data-rb-table-index",(const xmlChar *)index.UTF8String);[tables addObject:[RBTableMetadata(n,tables.count+1) mutableCopy]];}
-        if(RBIs(n,"tr")){NSString *style=[(RBProperty(n,"style")?:@"") stringByAppendingString:@";display:block;"];xmlSetProp(n,(const xmlChar *)"style",(const xmlChar *)style.UTF8String);}
+        // DTCoreText treats table cells as inline spans. Normalize a real
+        // boundary before the semantic audit, even for minified XHTML.
+        if(RBIs(n,"td")||RBIs(n,"th")||RBIs(n,"caption")){
+            if(++cellIndex>16000){unsupported=YES;return;}
+            NSString *ordinal=[NSString stringWithFormat:@"%lu",(unsigned long)cellIndex];
+            xmlSetProp(n,BAD_CAST "data-rb-cell",BAD_CAST ordinal.UTF8String);
+            xmlAddChild(n,xmlNewText(BAD_CAST "\xE2\x80\x83"));
+        }
+        if(RBIs(n,"tr")||RBIs(n,"caption")){NSString *style=[(RBProperty(n,"style")?:@"") stringByAppendingString:@";display:block;"];xmlSetProp(n,(const xmlChar *)"style",(const xmlChar *)style.UTF8String);}
         if(RBIs(n,"img")){
             NSString *source=RBResolve(chapter,RBProperty(n,"src")),*local=source?[self.cache stringByAppendingPathComponent:source]:nil;
             NSError *imageError=nil;NSDictionary *preview=nil;
@@ -798,6 +810,8 @@ static NSString *RBPublicationCacheRoot(void) {
         xmlSetProp(n,(const xmlChar *)key.UTF8String,(const xmlChar *)identifier.UTF8String);
     });
     if(duplicate){xmlFreeDoc(document);RBFail(error,@"Duplicate XHTML ID");return nil;}
+    RBCSSOverlay *overlay=[[RBCSSOverlay alloc] initWithOptions:presentation];
+    [overlay markDocument:document];
     // The parsed known EPUB2 doctype need not reach the rendering library.
     if(document->intSubset){
         xmlDtdPtr dtd=document->intSubset;document->intSubset=NULL;
@@ -811,6 +825,8 @@ static NSString *RBPublicationCacheRoot(void) {
     NSDictionary *options=@{DTProcessCustomHTMLAttributes:@YES,DTDefaultFontSize:@23,DTDefaultFontFamily:([family isEqual:@"Libron"]?@"Georgia":family),NSTextSizeMultiplierDocumentOption:@(fontSize/23.0),DTDefaultLineHeightMultiplier:@(spacing),DTMaxImageSize:[NSValue valueWithCGSize:imageMaximum],DTUseiOS6Attributes:@YES,NSBaseURLDocumentOption:[NSURL fileURLWithPath:path]};
     DTHTMLAttributedStringBuilder *builder=[[DTHTMLAttributedStringBuilder alloc] initWithHTML:html options:options documentAttributes:NULL];
     NSAttributedString *attributed=RBReaderTypography([builder generatedAttributedString],presentation);
+    if(cellIndex)attributed=RBTableBreaks(attributed);
+    attributed=[overlay applyToText:attributed];
     if(!attributed.length){RBFail(error,@"Native renderer returned empty text");return nil;}
     if(measuring){
         self.didMeasureText(chapter,attributed.length,presentation);

@@ -2,6 +2,39 @@
 #import "RBArchiveService.h"
 #import "RBOPDSCore.h"
 
+NSString *RBProtectionReason(NSData *encryption) {
+    xmlDocPtr doc=RBParsePackageXML(encryption.bytes,encryption.length);
+    BOOL fonts=RBPackageOnlyObfuscatedFonts(doc);xmlFreeDoc(doc);
+    return fonts?@"EPUB with obfuscated embedded fonts. This reader cannot load those fonts.":
+        @"Encrypted or obfuscated EPUB resources are not supported.";
+}
+static NSString *RBXMLString(const xmlChar *text) {
+    return text?[NSString stringWithUTF8String:(const char *)text]:nil;
+}
+xmlDocPtr RBReadPublicationXML(NSData *data) {
+    if(!data.length||data.length>4*1024*1024)return NULL;
+    xmlDocPtr doc=xmlReadMemory(data.bytes,(int)data.length,NULL,NULL,XML_PARSE_NONET|XML_PARSE_NOERROR|XML_PARSE_NOWARNING);
+    // Allow a plain HTML5 doctype, but not external subsets or DTD entities.
+    if(doc){
+        xmlDtdPtr dtd=doc->intSubset;
+        BOOL allowed=YES;
+        if(dtd&&(dtd->SystemID||dtd->ExternalID)){
+            NSString *system=RBXMLString(dtd->SystemID),*publicID=RBXMLString(dtd->ExternalID);
+            NSDictionary *known=@{
+              @"http://www.w3.org/TR/xhtml11/DTD/xhtml11.dtd":@"-//W3C//DTD XHTML 1.1//EN",
+              @"http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd":@"-//W3C//DTD XHTML 1.0 Strict//EN",
+              @"http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd":@"-//W3C//DTD XHTML 1.0 Transitional//EN",
+              @"http://www.daisy.org/z3986/2005/ncx-2005-1.dtd":@"-//NISO//DTD ncx 2005-1//EN"
+            };
+            allowed=system&&publicID&&[known[system] isEqual:publicID];
+        }
+        if(!allowed||doc->extSubset||(dtd&&(dtd->entities||dtd->pentities))){
+            xmlFreeDoc(doc);return NULL;
+        }
+    }
+    return doc;
+}
+
 NSString *RBPackageAttribute(xmlNodePtr node, const char *name) {
     xmlChar *value=xmlGetNoNsProp(node,BAD_CAST name);
     NSString *s=value?[NSString stringWithUTF8String:(const char *)value]:nil;
@@ -36,6 +69,7 @@ typedef struct {
     __unsafe_unretained NSString *base;
     __unsafe_unretained NSSet *members;
     __unsafe_unretained NSMutableSet *resolved;
+    bool workspace;
 } RBMemberCheckContext;
 
 static RBPackageInspection RBCheckMember(xmlNodePtr item,void *context) {
@@ -46,7 +80,12 @@ static RBPackageInspection RBCheckMember(xmlNodePtr item,void *context) {
         if(!RBPackageCachedPath(name))return RBPackageResult(RBPackageUnsupported,"An EPUB reading resource has an unsupported file extension.");
         if(index->members&&![index->members containsObject:name])
             return RBPackageResult(RBPackageCorrupt,"An EPUB reading section or media overlay is missing from the archive.");
-        if([index->resolved containsObject:name])
+        if(index->workspace){
+            NSString *type=RBPackageAttribute(item,"media-type");
+            if(![@[@"application/xhtml+xml",@"application/smil+xml",@"image/jpeg",@"image/png",@"image/gif",@"image/svg+xml"] containsObject:type])
+                return RBPackageResult(RBPackageUnsupported,"Unsupported media type in the reading order.");
+        }
+        if(!index->workspace&&[index->resolved containsObject:name])
             return RBPackageResult(RBPackageUnsupported,"Repeated EPUB reading resources are not supported.");
         [index->resolved addObject:name];
         return RBPackageResult(RBPackageSupported,NULL);
@@ -90,8 +129,11 @@ static RBPackageStatus RBInspectHeaders(NSData *container,NSSet *members,BOOL do
     xmlDocPtr doc=RBReadHeaderXML(package,download);
     // Keep the Objective-C objects alive for the synchronous C walker.
     __attribute__((objc_precise_lifetime)) NSMutableSet *seen=[NSMutableSet set];
-    RBMemberCheckContext context={opf,members,seen};
-    RBPackageInspection result=RBInspectPackageResources(doc,false,RBCheckMember,&context);
+    // The narrated renderer asks for a DOM and accepts only its original
+    // unambiguous flow profile. Library and acquisition may also route to
+    // the occurrence-aware workspace. Both profiles validate local members.
+    RBMemberCheckContext context={opf,members,seen,document==NULL};
+    RBPackageInspection result=RBInspectPackageProfile(doc,false,context.workspace,RBCheckMember,&context);
     if(result.status==RBPackageSupported){
         if(path)*path=opf;
         if(document){*document=doc;doc=NULL;}
@@ -113,6 +155,10 @@ static RBPackageStatus RBInspectArchive(NSString *path,BOOL download,NSString **
     if(!entries){
         if(reason)*reason=error.localizedDescription?:@"Cannot inspect the EPUB archive.";
         return RBPackageNeedsInspection;
+    }
+    if([entries containsObject:@"META-INF/encryption.xml"]){
+        if(reason)*reason=RBProtectionReason([archive dataForMember:@"META-INF/encryption.xml" archive:path maximumBytes:256*1024 error:nil]);
+        return RBPackageUnsupported;
     }
     if(download){
         NSData *mime=[archive dataForMember:@"mimetype" archive:path maximumBytes:64 error:nil];

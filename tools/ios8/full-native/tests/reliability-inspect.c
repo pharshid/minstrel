@@ -25,6 +25,8 @@ int main(int argc, char **argv) {
     RBPackageInspection inspection;
     if (!strcmp(argv[1], "container"))
         inspection = RBInspectContainerDocument(doc, &path);
+    else if (!strcmp(argv[1], "workspace"))
+        inspection = RBInspectPackageProfile(doc, false, true, check_member, argv + 2);
     else if (!strcmp(argv[1], "package") || !strcmp(argv[1], "encrypted"))
         inspection = RBInspectPackageResources(doc, !strcmp(argv[1], "encrypted"), check_member, argv + 2);
     else {

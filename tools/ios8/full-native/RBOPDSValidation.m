@@ -1,4 +1,6 @@
 #import "RBOPDSCatalog.h"
+#import "RBTransferRecord.h"
+#import "RBRemoteAudioSource.h"
 #import "RBPackageInspection.h"
 #import "RBOPDSController.h"
 #import "RBStorytellerLogin.h"
@@ -52,9 +54,19 @@ NSDictionary *RBOPDSNativeValidation(void) {
     checks[@"opdsEPUBUnverified"]=@(RBInspectEPUBHeaders(containerData,nil,members,&reason)==RBPackageNeedsInspection&&reason.length);
     NSString *fixed=[package stringByReplacingOccurrencesOfString:@"<itemref " withString:@"<itemref properties='rendition:layout-pre-paginated' "];
     NSData *fixedData=[fixed dataUsingEncoding:NSUTF8StringEncoding];
-    checks[@"opdsEPUBFixedLayout"]=@(!RBOPDSIsPackageDocument(fixedData)&&RBInspectEPUBHeaders(containerData,fixedData,members,&reason)==RBPackageUnsupported&&reason.length);
+    checks[@"opdsEPUBFixedLayout"]=@(RBOPDSIsPackageDocument(fixedData)&&RBInspectEPUBHeaders(containerData,fixedData,members,&reason)==RBPackageSupported&&!reason);
     NSString *relative=[package stringByReplacingOccurrencesOfString:@"href='chapter.xhtml'" withString:@"href='../Book/%63hapter.xhtml'"];
     checks[@"opdsEPUBResolvedSpine"]=@(RBInspectEPUBHeaders(containerData,[relative dataUsingEncoding:NSUTF8StringEncoding],members,&reason)==RBPackageSupported&&!reason);
+    NSDictionary *search=Parse(@"{\"metadata\":{\"title\":\"Catalog\"},\"publications\":[],\"links\":[{\"rel\":\"search\",\"type\":\"application/opds+json\",\"templated\":true,\"href\":\"../find{?q}\"}]}");
+    NSDictionary *searchRow=[search[@"rows"] firstObject];
+    NSURL *base=searchRow[@"URL"],*expanded=RBOPDSExpandSearch(searchRow[@"searchTemplate"],base,@"a & b");
+    checks[@"opdsTemplatedSearchEscapesTerms"]=@([expanded.host isEqual:@"catalog.example"]&&[expanded.path isEqual:@"/find"]&&
+        [expanded.absoluteString rangeOfString:@"q=a%20%26%20b"].location!=NSNotFound);
+    checks[@"opdsSearchRejectsForeignOriginAndUnsafeSlots"]=@(base&&!RBOPDSExpandSearch(@"https://other.example/?q={searchTerms}",base,@"test")&&
+        !RBOPDSExpandSearch(@"/{searchTerms}",base,@"test")&&!RBOPDSExpandSearch(@"?q={q}&other={q}",base,@"test"));
+    checks[@"opdsExplainsUnsupportedAcquisitions"]=@([atom[@"restricted"] boolValue]&&[json[@"restricted"] boolValue]);
+    [checks addEntriesFromDictionary:RBTransferRecordValidation()];
+    [checks addEntriesFromDictionary:RBRemoteAudioValidation()];
     [checks addEntriesFromDictionary:RBStorytellerLoginNativeValidation()];
     [checks addEntriesFromDictionary:RBOPDSTransferNativeValidation()];
     BOOL ok=YES;for(NSNumber *value in checks.allValues)ok=ok&&value.boolValue;

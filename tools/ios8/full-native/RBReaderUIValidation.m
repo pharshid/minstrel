@@ -628,6 +628,10 @@ static BOOL RBSelectStorytellerContentsEntry(UIViewController *reader) {
         for(NSDictionary *link in links){if([link[@"footnote"] boolValue])self.noteLink=link;else if([link[@"fragment"] isEqual:@"after-note"])self.localLink=link;}
         if(![self check:imageMetadata name:@"rasterAndSVGMetadata"])return;
         if(![self check:tables.count==1&&[tables[0][@"rows"] count]>=2 name:@"tableRowsAndHeaders"])return;
+        NSString *inlineTable=RBAnnotationText(self.chapter);
+        for(NSString *run in @[@"comparisonSetting",@"SettingSmall",@"screenLarge",@"textLine",@"lengthShort",@"ShortShorter",@"ShorterSpacing",@"SpacingComfortable",@"ComfortableAdjustable"])
+            if([inlineTable containsString:run]){[self check:NO name:@"inlineTableCellBoundaries"];return;}
+        if(![self check:[inlineTable containsString:@"Reading comparison"]&&[inlineTable containsString:@"Adjustable"] name:@"inlineTableCellBoundaries"])return;
         if(![self check:self.noteLink&&self.localLink name:@"footnoteAndLocalLinks"])return;
         if(![self check:[self.chapter[@"text"] length]>10000&&self.chapter[@"ranges"][@"paragraph-25"] name:@"longTextAndFragmentIndex"])return;
         [r rebuildPagesAtOffset:[self.chapter[@"ranges"][@"paragraph-25"] rangeValue].location];
@@ -731,8 +735,13 @@ static BOOL RBSelectStorytellerContentsEntry(UIViewController *reader) {
         BOOL highlighted=added&&after.count==before.count+1&&[[r valueForKey:@"annotationLayers"] count]>0;
         if(added)[store changeAnnotation:added[@"id"] book:key note:nil error:nil];
         if(![self check:highlighted&&!r.presentedViewController name:@"inlineHighlightPersistsWithoutPopup"])return;
-        [text selectWordAtPoint:first];[r rebuildPagesAtOffset:[r visibleTextAnchor]];
-        if(![self check:!text.selectedRange.length&&![text valueForKey:@"selectionLayer"] name:@"inlineSelectionClearsOnReflow"])return;
+        [text selectWordAtPoint:first];NSRange originalRange=text.selectedRange;NSString *originalQuote=text.selectedText;
+        [r rebuildPagesAtOffset:[r visibleTextAnchor]];
+        if(![self check:originalRange.length&&NSEqualRanges(originalRange,text.selectedRange)&&
+             [originalQuote isEqual:text.selectedText]&&[text valueForKey:@"selectionLayer"] name:@"verifiedSelectionSurvivesReflow"])return;
+        [text clearSelection];
+        BOOL altered=[text restoreSelectionAfterReflow:originalRange quote:[originalQuote stringByAppendingString:@"!"]];
+        if(![self check:!altered&&!text.selectedRange.length&&![text valueForKey:@"selectionLayer"] name:@"changedSelectionClearedOnReflow"])return;
         self.report[@"selectionImplementation"]=@"CoreText page, in-place range and handles; no duplicated reader";
         [self advance];break;
     }

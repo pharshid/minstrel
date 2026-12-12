@@ -23,9 +23,9 @@ Each filename has the form `Minstrel-R1-<case>.epub`. Transfer admission checks 
 |---|---|---|
 | single | Supported | EPUB 2 with one long chapter and a Halfway NCX destination. Opening at the beginning leaves the book unfinished. |
 | unequal | Supported | EPUB 3 with four introductory paragraphs, a 60-paragraph supplement and 96 final paragraphs. Exclude the supplement from reading progress. |
-| multiple | Needs inspection | OPDS declines the unverified download. A local copy can open the first package, titled R1 multiple. |
-| package-fxl | Unsupported | Reject the package-level fixed layout before adding a download. |
-| spine-fxl | Unsupported | Reject a fixed-layout token among other spine item properties. |
+| multiple | Needs inspection | OPDS declines the unverified download. A local copy offers the primary and alternate package, mapped passages and a repeated non-linear occurrence in the workspace. |
+| package-fxl | Supported | Use the workspace to open the cover, an asymmetric right-to-left spread, a positioned XHTML heading and a two-color SVG. The reflowable renderer declines this package. |
+| spine-fxl | Supported | Open a mixed-layout publication in the workspace. Its second page has a fixed viewport. |
 | encryption | Unsupported | Reject the encryption declaration. The fixture contains no protected media. |
 | dangling-id | Corrupt | Report a missing manifest ID for the spine reference. |
 | late-crc | Supported | Admission can pass. The final stored member `Book/last.xhtml` fails CRC during extraction. The previous good cache must remain reusable. |

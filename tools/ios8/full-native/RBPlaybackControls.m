@@ -88,7 +88,7 @@ static NSString *RBSpokenPlaybackTime(double seconds) {
         [_seekSlider addTarget:self action:@selector(scrubCancelled:) forControlEvents:UIControlEventTouchCancel];
         [self addSubview:_seekSlider];
         _timeLabel=[UILabel new];_durationLabel=[UILabel new];
-        for(UILabel *label in @[_timeLabel,_durationLabel]){label.font=[UIFont systemFontOfSize:13];label.textAlignment=NSTextAlignmentCenter;label.adjustsFontSizeToFitWidth=YES;label.minimumScaleFactor=0.85;label.isAccessibilityElement=NO;[self addSubview:label];}
+        for(UILabel *label in @[_timeLabel,_durationLabel]){label.backgroundColor=[UIColor clearColor];label.font=[UIFont systemFontOfSize:13];label.textAlignment=NSTextAlignmentCenter;label.adjustsFontSizeToFitWidth=YES;label.minimumScaleFactor=0.85;label.isAccessibilityElement=NO;[self addSubview:label];}
         _topRule=[UIView new];[self addSubview:_topRule];_topRule.isAccessibilityElement=NO;
         [self applyReadingOptions:@{}];
         [self updateState:RBPlaybackIdle time:0 duration:0 rate:1 following:YES listeningAvailable:NO];

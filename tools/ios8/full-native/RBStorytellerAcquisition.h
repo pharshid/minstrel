@@ -6,6 +6,8 @@
 NSString *RBSTReadaloudBookUUID(NSURL *origin,NSURL *url);
 NSDictionary *RBSTReadaloudDetails(NSURL *origin,NSString *userID,NSString *bookUUID,NSDictionary *json);
 NSDictionary *RBSTAcquisitionMetadata(NSDictionary *details,NSHTTPURLResponse *response);
+// Exact remaining tail of a verified partial. The caller also checks If-Range.
+NSDictionary *RBSTResumedMetadata(NSDictionary *details,NSHTTPURLResponse *response,uint64_t offset);
 // Exact single-byte range response from the pinned server. The server
 // calculates X-Storyteller-Hash over the complete file even for ranges.
 NSDictionary *RBSTRangeMetadata(NSDictionary *details,NSHTTPURLResponse *response);

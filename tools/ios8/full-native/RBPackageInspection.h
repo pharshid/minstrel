@@ -29,6 +29,44 @@ static inline xmlDocPtr RBParsePackageXML(const void *bytes, size_t length) {
     return doc;
 }
 
+// Distinguish standard font obfuscation from unknown protection schemes.
+// This is diagnostic only. It never authorizes decrypting a resource.
+static inline bool RBPackageOnlyObfuscatedFonts(xmlDocPtr doc) {
+    xmlNodePtr root = doc ? xmlDocGetRootElement(doc) : NULL;
+    if (!root || doc->intSubset || doc->extSubset || !xmlStrEqual(root->name, BAD_CAST "encryption")) return false;
+    unsigned count = 0;
+    const xmlChar *ns = BAD_CAST "http://www.w3.org/2001/04/xmlenc#";
+    for (xmlNodePtr e = root->children; e; e = e->next) {
+        if (e->type != XML_ELEMENT_NODE) continue;
+        if (++count > 512 || !xmlStrEqual(e->name, BAD_CAST "EncryptedData") || !xmlStrEqual(RBPackageNamespace(e), ns)) return false;
+        bool method = false, font = false;
+        for (xmlNodePtr n = e->children; n; n = n->next) {
+            if (n->type != XML_ELEMENT_NODE || !xmlStrEqual(RBPackageNamespace(n), ns)) continue;
+            if (xmlStrEqual(n->name, BAD_CAST "EncryptionMethod")) {
+                if (method) return false;
+                xmlChar *a = xmlGetNoNsProp(n, BAD_CAST "Algorithm");
+                method = xmlStrEqual(a, BAD_CAST "http://www.idpf.org/2008/embedding") ||
+                         xmlStrEqual(a, BAD_CAST "http://ns.adobe.com/pdf/enc#RC");
+                xmlFree(a);
+                if (!method) return false;
+            }
+            if (!xmlStrEqual(n->name, BAD_CAST "CipherData")) continue;
+            for (xmlNodePtr c = n->children; c; c = c->next) {
+                if (c->type != XML_ELEMENT_NODE) continue;
+                if (font || !xmlStrEqual(c->name, BAD_CAST "CipherReference") || !xmlStrEqual(RBPackageNamespace(c), ns)) return false;
+                xmlChar *uri = xmlGetNoNsProp(c, BAD_CAST "URI");
+                const char *suffix = uri ? strrchr((const char *)uri,'.') : NULL;
+                font = suffix && (!xmlStrcasecmp(BAD_CAST suffix,BAD_CAST ".otf") ||
+                       !xmlStrcasecmp(BAD_CAST suffix,BAD_CAST ".ttf") || !xmlStrcasecmp(BAD_CAST suffix,BAD_CAST ".woff"));
+                xmlFree(uri);
+                if (!font) return false;
+            }
+        }
+        if (!method || !font) return false;
+    }
+    return count > 0;
+}
+
 static inline bool RBPackagePathIsValid(const xmlChar *value) {
     if (!value || !*value || strlen((const char *)value) > 4096) return false;
     const xmlChar *part = value;
@@ -94,7 +132,7 @@ static inline bool RBPackageFixedMetadata(xmlNodePtr node) {
     return fixed;
 }
 
-static inline RBPackageInspection RBPackageCheckResource(xmlNodePtr item, xmlHashTablePtr used, bool overlay) {
+static inline RBPackageInspection RBPackageCheckResource(xmlNodePtr item, xmlHashTablePtr used, bool overlay, bool workspace) {
     if (!item) return RBPackageResult(RBPackageCorrupt, overlay ?
         "The EPUB media overlay refers to an unknown manifest ID." :
         "The EPUB spine refers to an unknown manifest ID.");
@@ -103,6 +141,9 @@ static inline RBPackageInspection RBPackageCheckResource(xmlNodePtr item, xmlHas
     bool missing = !type || !*type;
     xmlFree(type);
     if (missing) return RBPackageResult(RBPackageCorrupt, "An EPUB reading resource has no media type.");
+    // The workspace maintains occurrence identity. Unsupported media remain
+    // explicit placeholders there and are never handed to the text renderer.
+    if (workspace && (!overlay || validType)) return RBPackageResult(RBPackageSupported, NULL);
     if (!validType) return RBPackageResult(RBPackageUnsupported, overlay ?
         "Only SMIL media overlays are supported." : "Only XHTML reading sections are supported.");
     xmlChar *href = xmlGetNoNsProp(item, BAD_CAST "href");
@@ -118,8 +159,8 @@ static inline RBPackageInspection RBPackageCheckResource(xmlNodePtr item, xmlHas
 /* No archive I/O here. The native adapter also resolves paths against actual
  * members before the downloader publishes a file or the reader reuses an index. */
 typedef RBPackageInspection (*RBPackageMemberCheck)(xmlNodePtr item, void *context);
-static inline RBPackageInspection RBInspectPackageResources(xmlDocPtr doc, bool encrypted,
-                                                          RBPackageMemberCheck check, void *context) {
+static inline RBPackageInspection RBInspectPackageProfile(xmlDocPtr doc, bool encrypted, bool workspace,
+                                                        RBPackageMemberCheck check, void *context) {
     if (encrypted) return RBPackageResult(RBPackageUnsupported,
         "Encrypted or obfuscated EPUB resources are not supported.");
     xmlNodePtr root = doc ? xmlDocGetRootElement(doc) : NULL;
@@ -145,7 +186,7 @@ static inline RBPackageInspection RBInspectPackageResources(xmlDocPtr doc, bool 
     if (!metadata || !manifest || !spine)
         return RBPackageResult(RBPackageCorrupt, "The EPUB is missing metadata, a manifest or a spine.");
     for (xmlNodePtr n = metadata->children; n; n = n->next) {
-        if (RBPackageFixedMetadata(n))
+        if (!workspace && RBPackageFixedMetadata(n))
             return RBPackageResult(RBPackageUnsupported, "Fixed-layout EPUB is not supported.");
     }
     xmlHashTablePtr ids = xmlHashCreate(64), used = xmlHashCreate(64);
@@ -174,20 +215,24 @@ static inline RBPackageInspection RBInspectPackageResources(xmlDocPtr doc, bool 
     }
     for (xmlNodePtr n = spine->children; n; n = n->next) {
         if (!RBPackageChild(n, "spine") || !xmlStrEqual(n->name, BAD_CAST "itemref")) continue;
-        if (RBItemrefIsPrePaginated(n)) {
+        if (sections >= RBPackageItemLimit) {
+            result = RBPackageResult(RBPackageUnsupported, "Too many EPUB spine entries.");
+            goto done;
+        }
+        if (!workspace && RBItemrefIsPrePaginated(n)) {
             result = RBPackageResult(RBPackageUnsupported, "Fixed-layout EPUB sections are not supported.");
             goto done;
         }
         xmlChar *id = xmlGetNoNsProp(n, BAD_CAST "idref");
         xmlNodePtr item = id ? (xmlNodePtr)xmlHashLookup(ids, id) : NULL;
         xmlFree(id);
-        result = RBPackageCheckResource(item, used, false);
+        result = RBPackageCheckResource(item, used, false, workspace);
         if (result.status == RBPackageSupported && check) result = check(item, context);
         if (result.status != RBPackageSupported) goto done;
         xmlChar *overlay = xmlGetNoNsProp(item, BAD_CAST "media-overlay");
         if (overlay) {
             xmlNodePtr resource = (xmlNodePtr)xmlHashLookup(ids, overlay);
-            result = RBPackageCheckResource(resource, used, true);
+            result = RBPackageCheckResource(resource, used, true, workspace);
             if (result.status == RBPackageSupported && check) result = check(resource, context);
         }
         xmlFree(overlay);
@@ -201,6 +246,11 @@ done:
     return result;
 }
 
+static inline RBPackageInspection RBInspectPackageResources(xmlDocPtr doc, bool encrypted,
+                                                          RBPackageMemberCheck check, void *context) {
+    return RBInspectPackageProfile(doc, encrypted, false, check, context);
+}
+
 static inline RBPackageInspection RBInspectPackageDocument(xmlDocPtr doc, bool encrypted) {
     return RBInspectPackageResources(doc, encrypted, NULL, NULL);
 }
@@ -212,6 +262,8 @@ RBPackageStatus RBInspectEPUBHeaders(NSData *container, NSData *package, NSSet *
 RBPackageStatus RBInspectEPUBDownload(NSString *path, NSString **reason);
 // On success, the caller owns *document and must call xmlFreeDoc.
 RBPackageStatus RBInspectEPUBCache(NSString *folder, NSSet *members, NSString **path, xmlDocPtr *document, NSString **reason);
+xmlDocPtr RBReadPublicationXML(NSData *data);
+NSString *RBProtectionReason(NSData *encryption);
 NSString *RBPackageAttribute(xmlNodePtr node, const char *name);
 NSString *RBPackageReference(NSString *packagePath, NSString *href);
 #endif

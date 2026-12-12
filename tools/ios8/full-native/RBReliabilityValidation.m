@@ -2,10 +2,14 @@
 #import "RBPackageInspection.h"
 #import "RBOPDSCatalog.h"
 #import "RBTextAudit.h"
+#import "RBPublicationPage.h"
 #import "RBLibraryCatalog.h"
 #import "RBLocalLibrary.h"
 #import "RBReadingUI.h"
 #import <math.h>
+#ifdef RB_VALIDATION_MAILBOX
+extern void RBValidateWorkspace(NSArray *models,NSMutableDictionary *checks);
+#endif
 
 // Read through the same metadata, manual position and presentation paths used
 // in the library. Only the derived test catalog is written.
@@ -79,7 +83,8 @@ NSDictionary *RBRunReliabilityValidation(void) {
         NSString *path=[folder stringByAppendingPathComponent:file];
         BOOL crc=[name isEqual:@"late-crc"],multiple=[name isEqual:@"multiple"];
         BOOL linear=[name isEqual:@"single"]||[name isEqual:@"unequal"];
-        RBPackageStatus expected=(linear||crc)?RBPackageSupported:multiple?RBPackageNeedsInspection:
+        BOOL fixed=[name hasSuffix:@"-fxl"];
+        RBPackageStatus expected=(linear||crc||fixed)?RBPackageSupported:multiple?RBPackageNeedsInspection:
             [name isEqual:@"dangling-id"]?RBPackageCorrupt:RBPackageUnsupported;
         NSString *reason=nil;
         RBPackageStatus status=RBInspectEPUBAtPath(path,&reason);
@@ -92,6 +97,39 @@ NSDictionary *RBRunReliabilityValidation(void) {
         BOOL opened=[book prepareBookAtPath:path error:&problem];
         NSString *failure=crc?@"Archive member failed CRC validation":reason;
         BOOL readerOK=(linear||multiple)?opened:(!opened&&failure.length&&[problem.localizedDescription isEqual:failure]);
+        if(fixed||multiple||linear){
+            NSArray *models=[RBPublicationModel modelsAtPath:path error:nil];
+            RBPublicationModel *model=models.firstObject;
+#ifdef RB_VALIDATION_MAILBOX
+            if([name isEqual:@"package-fxl"]||multiple)RBValidateWorkspace(models,checks);
+#endif
+            RBPublicationPage *first=[RBPublicationPage readModel:model occurrence:0 error:nil];
+            checks[[name stringByAppendingString:@"Workspace"]]=@(first.text.length>0&&model.navigation.count>0);
+            if(fixed){
+                // The normal reader still rejects an FXL DOM. The workspace
+                // opens the same member without disturbing the live cache.
+                NSString *expectedError=[name isEqual:@"package-fxl"]?@"Fixed-layout EPUB is not supported.":@"Fixed-layout EPUB sections are not supported.";
+                readerOK=!opened&&[problem.localizedDescription isEqual:expectedError]&&model.requiresWorkspace&&
+                    CGSizeEqualToSize(first.viewport,CGSizeMake(768,1024))&&first.layers.count>=3;
+                if([name isEqual:@"spine-fxl"]){
+                    RBPublicationPage *flow=[RBPublicationPage readModel:model occurrence:1 error:nil];
+                    checks[@"forcedRightPage"]=@([model.spine.firstObject[@"side"] isEqual:@"right"]);
+                    checks[@"mixedLayout"]=@(flow.text.length&&CGSizeEqualToSize(flow.viewport,CGSizeZero));
+                }else checks[@"rtlSpread"]=@(model.rightToLeft&&model.spine.count==3&&
+                    [model.spine[1][@"side"] isEqual:@"right"]&&[model.spine[2][@"side"] isEqual:@"left"]);
+            }
+            if(multiple){
+                RBPublicationModel *alternate=models.lastObject;
+                RBPublicationPage *second=[RBPublicationPage readModel:alternate occurrence:0 error:nil];
+                checks[@"selectableRenditions"]=@(models.count==2&&![model.edition isEqual:alternate.edition]&&
+                    [alternate.title isEqual:@"R1 alternate"]&&[second.text containsString:@"Bonjour"]);
+                checks[@"declaredMapping"]=@(model.mappings.count==1&&[model.mappings[0] count]==2&&
+                    [model.mappings[0][1][@"path"] isEqual:second.path]&&second.anchors[@"salut"]!=nil);
+                checks[@"repeatedOccurrence"]=@(alternate.spine.count==3&&[alternate occurrenceOfPath:@"Book/extra.xhtml"]==NSNotFound&&
+                    [alternate occurrenceOfPath:second.path]==0&&![alternate.spine[2][@"linear"] boolValue]&&
+                    [alternate.spine[2][@"occurrence"] unsignedIntegerValue]==2);
+            }
+        }
         checks[[name stringByAppendingString:@"Reader"]]=@(readerOK);
         if(!readerOK)failures[name]=problem.localizedDescription?:@"Unexpected reader outcome";
         if(!opened){

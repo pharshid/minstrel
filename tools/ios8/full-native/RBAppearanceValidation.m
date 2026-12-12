@@ -1,6 +1,11 @@
 #import "RBAppearanceValidation.h"
 #import "RBClassicFoundation.h"
 #import "RBBookAppearance.h"
+#import "RBBookBackupController.h"
+#import <CommonCrypto/CommonDigest.h>
+#import "RBCSSOverlay.h"
+#import "RBUserFonts.h"
+#import "RBReaderStyle.h"
 #import "RBLocalLibrary.h"
 #import "RBReadingUI.h"
 #import "RBReadingPositionCoordinator.h"
@@ -47,6 +52,14 @@ static NSString *RBAppearanceReport(NSString *name){
     return [[[NSSearchPathForDirectoriesInDomains(NSDocumentDirectory,NSUserDomainMask,YES) firstObject] stringByAppendingPathComponent:name] stringByAppendingPathExtension:@"plist"];
 }
 static BOOL RBNear(double a,double b){return fabs(a-b)<.016;}
+static NSData *RBAppearanceFixtureDigest(NSString *path) {
+    if([[NSFileManager defaultManager] attributesOfItemAtPath:path error:nil].fileSize>4*1024*1024)return nil;
+    NSData *book=[NSData dataWithContentsOfFile:path];
+    if(!book.length)return nil;
+    unsigned char digest[CC_SHA256_DIGEST_LENGTH];
+    CC_SHA256(book.bytes,(CC_LONG)book.length,digest);
+    return [NSData dataWithBytes:digest length:sizeof(digest)];
+}
 static UIView *RBFindControl(UIView *root,Class cls,NSString *label){
     if([root isKindOfClass:cls]&&[root.accessibilityLabel isEqual:label])return root;
     for(UIView *child in root.subviews){UIView *found=RBFindControl(child,cls,label);if(found)return found;}
@@ -59,6 +72,7 @@ static UIView *RBFindControl(UIView *root,Class cls,NSString *label){
 @property(nonatomic,strong) NSDictionary *defaults,*changed,*savedReading,*savedListening,*bookAOptions;
 @property(nonatomic,copy) NSString *bookAPath,*bookBPath,*bookAKey,*bookBKey,*originalText;
 @property(nonatomic) NSUInteger step,anchor;
+@property(nonatomic,copy) NSData *fixtureDigest;
 @property(nonatomic) CGFloat originalWidth,originalHeight,initialBrightness;
 @property(nonatomic) double began,brightnessBegan;
 @property(nonatomic) NSUInteger brightnessPhase;
@@ -159,10 +173,40 @@ static UIView *RBFindControl(UIView *root,Class cls,NSString *label){
         RBBookAppearanceStore *preserve=[[RBBookAppearanceStore alloc] initWithDefaults:nil fallback:custom];
         if(![self check:[preserve.defaultOptions[@"fontFamily"] isEqual:@"Georgia"]&&[preserve.defaultOptions[@"fontSize"] doubleValue]==25 name:@"customTypographyPreserved"])return;
         self.report[@"libronProfile"]=defaultTypography;self.report[@"registeredFaces"]=faces;
+        NSMutableDictionary *draft=[defaultTypography mutableCopy];
+        draft[@"customCSS"]=@"p { margin-bottom: 17pt; } .lead { font-size: 31pt; }";
+        RBCSSOverlay *overlay=[[RBCSSOverlay alloc] initWithOptions:draft];
+        NSAttributedString *preview=overlay.preview;
+        NSRange lead=[preview.string rangeOfString:@"Some years"];
+        UIFont *leadFont=lead.length?[preview attribute:NSFontAttributeName atIndex:lead.location effectiveRange:NULL]:nil;
+        if(![self check:!overlay.diagnostic&&RBNear(leadFont.pointSize,31)&&RBReadingRenderOptionsDiffer(defaultTypography,draft) name:@"customCSSClassPreviewAndReflow"])return;
+        NSUserDefaults *scratch=RBDefaultsForTests(@"local.dev.minstreltext.css-test");
+        RBBookAppearanceStore *styles=[[RBBookAppearanceStore alloc] initWithDefaults:scratch fallback:defaultTypography];
+        NSString *firstCSS=draft[@"customCSS"];
+        [styles saveOptions:draft forBook:@"overlay-probe"];
+        draft[@"customCSS"]=@"p { color:#123; }";
+        [styles saveOptions:draft forBook:@"overlay-probe"];
+        NSString *key=@"RBBookAppearance.v1.overlay-probe";
+        NSMutableDictionary *damaged=[[scratch objectForKey:key] mutableCopy];
+        damaged[@"customCSS"]=@"p {\n display:none; }";
+        [scratch setObject:damaged forKey:key];
+        RBCSSOverlay *bad=[[RBCSSOverlay alloc] initWithOptions:damaged];
+        BOOL recover=[[styles optionsForBook:@"overlay-probe"][@"customCSS"] isEqual:firstCSS];
+        [scratch removeObjectForKey:key];
+        if(![self check:bad.diagnostic.length&&recover&&!RBValidatedCustomCSS(damaged).length name:@"invalidCSSRejectedAndPreviousOverlayRecovered"])return;
+        draft[@"importedFontID"]=[@"" stringByPaddingToLength:64 withString:@"0" startingAtIndex:0];
+        draft[@"customCSS"]=@"";
+        RBCSSOverlay *missing=[[RBCSSOverlay alloc] initWithOptions:draft];
+        if(![self check:[missing applyToText:sample]==sample&&!RBValidatedFontID(@"../a.ttf").length name:@"unavailableFontFallsBackToReaderFace"])return;
+#ifdef RB_VALIDATION_MAILBOX
+        if(![self check:[RBUserFont validateTransientFont] name:@"temporaryUserFontRegistersDeduplicatesAndCleansUp"])return;
+#endif
         self.defaults=options;self.bookAPath=[[r valueForKey:@"publication"] valueForKey:@"bookPath"];
         self.bookAKey=[r valueForKey:@"readingKey"];
         self.bookBPath=[RBLocalLibrary legacyBookPath];
         if(![self check:self.bookAKey.length&&[[NSFileManager defaultManager] fileExistsAtPath:self.bookBPath] name:@"fixtureBooksAvailable"])return;
+        self.fixtureDigest=RBAppearanceFixtureDigest(self.bookAPath);
+        if(![self check:self.fixtureDigest.length&&RBValidateBookBackup(self.bookAPath) name:@"bookBackupChecksumRoundTripCollisionAndCorruption"])return;
         NSDictionary *clamped=RBValidatedReadingOptions(@{@"horizontalMargin":@1000,@"verticalMargin":@-1,@"brightness":@0,@"brightnessMode":@"manual",@"fontSize":@100,@"rotationLocked":@7,@"fullscreen":@"bad"});
         if(![self check:[clamped[@"horizontalMargin"] doubleValue]==96&&[clamped[@"verticalMargin"] doubleValue]==8&&[clamped[@"brightness"] doubleValue]==.1&&[clamped[@"fontSize"] doubleValue]==36&&[clamped[@"rotationLocked"] boolValue]&&![clamped[@"fullscreen"] boolValue] name:@"boundedOptions"])return;
         RBBrightnessTestTarget *target=[RBBrightnessTestTarget new];target.brightness=.64;
@@ -189,9 +233,13 @@ static UIView *RBFindControl(UIView *root,Class cls,NSString *label){
         self.anchor=[r visibleTextAnchor];self.savedReading=positions.readingPosition;self.savedListening=positions.listeningPosition;
         self.originalText=[chapter[@"text"] string];self.originalWidth=text.attributedTextContentView.frame.size.width;self.originalHeight=text.bounds.size.height;
         NSMutableDictionary *changed=[options mutableCopy];changed[@"fontSize"]=@28;changed[@"fontFamily"]=@"Palatino";changed[@"theme"]=@"night";changed[@"lineHeightMultiple"]=@1.4;changed[@"horizontalMargin"]=@80;changed[@"verticalMargin"]=@32;
+        changed[@"customCSS"]=@"p { margin-bottom: 17pt; }";
         self.changed=RBValidatedReadingOptions(changed);[r applyTypographyOptions:self.changed];[self advance];break;
     }
     case 1:{
+        NSRange marker=[text.attributedString.string rangeOfString:@"Paragraph 25."];
+        NSParagraphStyle *style=marker.length?[text.attributedString attribute:NSParagraphStyleAttributeName atIndex:marker.location effectiveRange:NULL]:nil;
+        if(![self check:RBNear(style.paragraphSpacing,17) name:@"customCSSMappedToNativeChapter"])return;
         UIEdgeInsets margins=text.contentInset;
         double expected=text.bounds.size.width-160;
         self.report[@"originalTextWidth"]=@(self.originalWidth);self.report[@"newTextWidth"]=@(text.attributedTextContentView.frame.size.width);
@@ -264,6 +312,7 @@ static UIView *RBFindControl(UIView *root,Class cls,NSString *label){
         // Edit the modal draft; cancellation must not commit.
         UIButton *step=RBFindControl(margin.accessoryView,[UIButton class],@"Decrease side margins");
         if(![self check:step.bounds.size.width>=44&&step.bounds.size.height>=44 name:@"readingAppearance44PointAdjusters"])return;
+        if(![self check:[[step titleColorForState:UIControlStateNormal] isEqual:RBReaderAccent(options)]&&[[step titleColorForState:UIControlStateHighlighted] isEqual:RBReadingForeground(options)] name:@"readingAdjusterContrastStates"])return;
         for(NSUInteger i=0;i<7;i++)[step sendActionsForControlEvents:UIControlEventTouchUpInside];
         if(![self check:[[[settings valueForKey:@"options"] objectForKey:@"horizontalMargin"] doubleValue]==24 name:@"settingsDraftChanged"])return;
         self.bookAOptions=[options copy];
@@ -331,6 +380,7 @@ static UIView *RBFindControl(UIView *root,Class cls,NSString *label){
     case 12:{
         self.report[@"resetExpectedAnchor"]=@(self.anchor);self.report[@"resetVisibleAnchor"]=@([r visibleTextAnchor]);self.report[@"resetPageContainsAnchor"]=@([self pageContains:self.anchor]);self.report[@"resetOptionsMatch"]=@([options isEqual:self.defaults]);self.report[@"resetBrightness"]=@([UIScreen mainScreen].brightness);
         if(![self check:[options isEqual:self.defaults]&&[self pageContains:self.anchor]&&RBNear([UIScreen mainScreen].brightness,self.initialBrightness) name:@"resetDefaultsPreservesAnchor"])return;
+        if(![self check:[self.fixtureDigest isEqual:RBAppearanceFixtureDigest(self.bookAPath)] name:@"bookDigestUnchangedByBackupAndReflow"])return;
         self.report[@"bookAOptions"]=self.bookAOptions;self.report[@"screenBrightnessBefore"]=@(self.initialBrightness);self.report[@"screenBrightnessAfter"]=@([UIScreen mainScreen].brightness);
         [self finish:YES reason:nil];break;
     }

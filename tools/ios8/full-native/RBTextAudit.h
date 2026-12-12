@@ -3,6 +3,7 @@
 @interface RBTextAudit : NSObject
 @property(nonatomic,readonly) NSString *cache;
 @property(nonatomic,readonly) NSString *bookPath;
+@property(nonatomic,readonly) NSString *packagePath;
 @property(nonatomic,readonly) NSString *bookTitle;
 @property(nonatomic,readonly) NSString *author;
 @property(nonatomic,readonly) NSDictionary *chapterTitles;

@@ -12,7 +12,10 @@ import tempfile
 native = Path(__file__).resolve().parents[1]
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--build", type=Path, metavar="OUTPUT", help="build the IPA in OUTPUT")
-parser.add_argument("--ios6", action="store_true", help="target the classic reader in optional builds")
+targets = parser.add_mutually_exclusive_group()
+targets.add_argument("--ios6", dest="ios6", action="store_true", help="target the default classic reader")
+targets.add_argument("--ios8", dest="ios6", action="store_false", help="target iOS 8 in optional builds")
+parser.set_defaults(ios6=True)
 parser.add_argument("--repro", action="store_true", help="compare two independent builds")
 parser.add_argument("--refs", type=Path, default=Path.home() / "tools/minstrel-ios8-build/audit/full-native")
 for option in ("sdk", "toolchain", "signer"):
@@ -44,12 +47,17 @@ def verify():
         ("test-smil", [], [*xml, "-lm"], []),
         ("test-book-search", ["RBBookSearch.c"], xml, []),
         ("test-package-properties", [], xml, []),
+        ("test-publication-workspace", [], xml, []),
         ("test-package-inspection", [], xml, []),
         ("test-classic-base64", [], [], []),
         ("test-reading-progress", [], [], []),
         ("test-cache-generation", ["RBCacheGeneration.c"], [], []),
         ("bookmark-sql", [], sqlite, []),
+        ("test-study-sql", [], sqlite, []),
         ("test-find-limits", [], [], []),
+        ("test-id3", ["RBID3.c"], [], []),
+        ("test-custom-css", ["RBCustomCSS.c"], [], []),
+        ("transfer-core", [], [], []),
         ("test-audiobook-time", [], ["-lm"], []),
         ("catalog-fields", ["RBCatalogFields.c"], xml,
          [native / "tests/catalog-fields.opf"]),
@@ -63,7 +71,7 @@ def verify():
             print("Running", name, flush=True)
             binary = Path(directory) / name
             command = [*compiler, "-std=c99", "-D_POSIX_C_SOURCE=200809L",
-                       *flags("CPPFLAGS"), *flags("CFLAGS"), "-UNDEBUG",
+                       *flags("CPPFLAGS"), *flags("CFLAGS"), "-I", native, "-UNDEBUG",
                        native / "tests" / (name + ".c"), *(native / s for s in sources),
                        *flags("LDFLAGS"), *libraries, "-o", binary]
             if subprocess.run(command).returncode:
@@ -75,7 +83,7 @@ def verify():
     subprocess.run([sys.executable, "-B", "-m", "unittest", "discover", "-v",
                     "-s", native.parents[1] / "opds"], check=True)
 
-    for script in ("verify-store-recovery.py", "test-reliability-fixtures.py", "test-user-guide.py",
+    for script in ("test-epub-profile.py", "test-localization.py", "verify-store-recovery.py", "test-reliability-fixtures.py", "test-user-guide.py",
                    "test-minstrel-usb.py", "test-minstrel-suites.py",
                    "test-minstrel-launch.py", "test-minstrel-client.py",
                    "test-minstrel-observations.py", "background/test-companion.py"):
@@ -88,8 +96,7 @@ def verify():
             if not (refs / checkout).is_dir():
                 raise SystemExit(f"Missing local dependency checkout: {refs / checkout}")
         options = ["--refs", refs]
-        if args.ios6:
-            options.append("--ios6")
+        options.append("--ios6" if args.ios6 else "--ios8")
         for option in ("sdk", "toolchain", "signer"):
             path = getattr(args, option)
             if path:

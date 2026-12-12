@@ -54,7 +54,7 @@ int main(int argc,char **argv){
     const char *bad[]={""," ","-1","+1s",".5s","1.","1e3","1,5s","1 s","1:2","1:02","60:00",
         "01:60","00:00:60","1.5:02:03","01:2:03","00:00:00:01","00:00s","00:00.","01:02.3:04",
         "0x10","NaN","Inf","indefinite","5S","5m","5sec","5msx","1: 02:03","10:00 min",
-        "1000000001s","1000000000001ms","999999999999999999999999999999h","\v1s","\xc2\xa0" "1s"};
+        "1000000001s","1000000000001ms","999999999999999999999999999999h","\v1s","\xc2\xa0\x31s"};
     for(size_t i=0;i<sizeof(bad)/sizeof(*bad);i++)clockBad(bad[i]);
     char longValue[258];memset(longValue,'0',sizeof(longValue));longValue[257]=0;clockBad(longValue);
     double x=-1;

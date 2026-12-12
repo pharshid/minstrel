@@ -56,10 +56,37 @@ static NSArray *Relations(id value) {
     if([value isKindOfClass:[NSArray class]]&&[value count]<=32)return value;
     return @[];
 }
+// Support a single query parameter, never substitution into host, path,
+// scheme or port. Search terms are encoded one UTF-8 byte at a time.
+NSURL *RBOPDSExpandSearch(NSString *pattern,NSURL *base,NSString *terms) {
+    if(!base||!String(pattern).length||!terms.length||terms.length>256)return nil;
+    NSString *value=[pattern stringByReplacingOccurrencesOfString:@"{?searchTerms}" withString:@"?searchTerms={searchTerms}"];
+    value=[value stringByReplacingOccurrencesOfString:@"{?q}" withString:@"?q={q}"];
+    NSRange query=[value rangeOfString:@"?"];
+    if(query.location==NSNotFound||[value rangeOfString:@"#"].location!=NSNotFound)return nil;
+    NSData *utf8=[terms dataUsingEncoding:NSUTF8StringEncoding];const unsigned char *bytes=utf8.bytes;
+    NSMutableString *encoded=[NSMutableString string];
+    for(NSUInteger i=0;i<utf8.length;i++){
+        unsigned char c=bytes[i];
+        if((c>='a'&&c<='z')||(c>='A'&&c<='Z')||(c>='0'&&c<='9')||c=='-'||c=='_'||c=='.'||c=='~')
+            [encoded appendFormat:@"%c",c];
+        else [encoded appendFormat:@"%%%02X",c];
+    }
+    for(NSString *token in @[@"{searchTerms}",@"{searchTerms?}",@"{q}"]){
+        NSRange slot=[value rangeOfString:token];
+        if(slot.location==NSNotFound||slot.location<=query.location||[value characterAtIndex:slot.location-1]!='=')continue;
+        NSString *expanded=[value stringByReplacingCharactersInRange:slot withString:encoded];
+        if([expanded rangeOfCharacterFromSet:[NSCharacterSet characterSetWithCharactersInString:@"{}"]].location!=NSNotFound)return nil;
+        NSURL *url=RBOPDSURL(expanded,base);
+        if([url.scheme.lowercaseString isEqual:base.scheme.lowercaseString]&&[url.host.lowercaseString isEqual:base.host.lowercaseString]&&
+           url.port.integerValue==base.port.integerValue)return url;
+    }
+    return nil;
+}
 static BOOL NavigationRelation(NSArray *relations) {
     for(id item in relations){
         NSString *r=String(item);
-        if([@[@"next",@"previous",@"prev",@"first",@"last",@"start",@"up"] containsObject:r?:@""])return YES;
+        if([@[@"next",@"previous",@"prev",@"first",@"last",@"start",@"up",@"search",@"http://opds-spec.org/facet"] containsObject:r?:@""])return YES;
     }
     return NO;
 }
@@ -78,14 +105,27 @@ static void AddLink(NSMutableArray *rows,NSMutableSet *seen,NSDictionary *link,N
     RBOPDSKind kind=RBOPDSKindForType(type.UTF8String);
     NSArray *relations=Relations(link[@"rel"]);
     NSDictionary *properties=Dictionary(link[@"properties"]);
-    if(TransactionRelation(relations)||([link[@"templated"] respondsToSelector:@selector(boolValue)]&&[link[@"templated"] boolValue])||
-       properties[@"indirectAcquisition"]||properties[@"price"]||link[@"indirectAcquisition"])return;
+    if(TransactionRelation(relations)||properties[@"indirectAcquisition"]||properties[@"price"]||
+       properties[@"encrypted"]||link[@"indirectAcquisition"]){[seen addObject:@"restricted"];return;}
+    if([relations containsObject:@"search"]){
+        NSString *pattern=String(link[@"href"]);
+        if((kind!=RBOPDSCatalog&&type.length)||!RBOPDSExpandSearch(pattern,base,@"example")){*partial=YES;return;}
+        if(rows.count>=RBOPDSRowLimit){*partial=YES;return;}
+        NSString *key=[@"search:" stringByAppendingString:pattern];
+        if(![seen containsObject:key]){
+            [seen addObject:key];
+            [rows addObject:@{@"title":Title(title)?:@"Search catalog",@"URL":base,@"kind":@(RBOPDSCatalog),@"searchTemplate":pattern}];
+        }
+        return;
+    }
+    if([link[@"templated"] respondsToSelector:@selector(boolValue)]&&[link[@"templated"] boolValue]){*partial=YES;return;}
     if(kind==RBOPDSCatalog){
         if(!navigation)return;
     }else{
         BOOL direct=NO;
         for(id value in relations)if(RBOPDSDirectRelation(String(value).UTF8String)){direct=YES;break;}
-        if(!direct||kind==RBOPDSUnsupported)return;
+        if(!direct)return;
+        if(kind==RBOPDSUnsupported){[seen addObject:@"restricted"];return;}
     }
     NSURL *url=RBOPDSURL(String(link[@"href"]),base);
     if(!url){*partial=YES;return;}
@@ -125,7 +165,7 @@ static void AtomLinks(xmlDocPtr doc,xmlNodePtr container,NSURL *source,NSString 
             if(child->type==XML_ELEMENT_NODE&&child->ns&&
                xmlStrEqual(child->ns->href,BAD_CAST "http://opds-spec.org/2010/catalog")&&
                (xmlStrEqual(child->name,BAD_CAST "indirectAcquisition")||xmlStrEqual(child->name,BAD_CAST "price")))indirect=YES;
-        if(indirect)continue;
+        if(indirect){[seen addObject:@"restricted"];continue;}
         NSString *rel=XMLProperty(link,"rel")?:@"alternate";
         NSDictionary *item=@{@"href":XMLProperty(link,"href")?:@"",@"type":XMLProperty(link,"type")?:@"",@"rel":rel};
         xmlChar *rawBase=xmlNodeGetBase(doc,link);
@@ -205,7 +245,7 @@ NSDictionary *RBOPDSParseCatalog(NSData *data,NSURL *source,NSError **error) {
         }
     }
     if(!title.length){if(error)*error=OPDSError(@"Catalog title is missing or unsupported.");return nil;}
-    return @{@"title":title,@"rows":rows,@"partial":@(partial),@"URL":source};
+    return @{@"title":title,@"rows":rows,@"partial":@(partial),@"URL":source,@"restricted":@([seen containsObject:@"restricted"])};
 }
 NSString *RBOPDSEPUBPackagePath(NSData *container) {
     if(container.length>64*1024)return nil;
@@ -219,7 +259,7 @@ NSString *RBOPDSEPUBPackagePath(NSData *container) {
 BOOL RBOPDSIsPackageDocument(NSData *package) {
     if(package.length>RBOPDSFeedLimit)return NO;
     xmlDocPtr doc=RBOPDSReadXML(package.bytes,package.length,NULL);
-    RBPackageInspection result=RBInspectPackageDocument(doc,false);
+    RBPackageInspection result=RBInspectPackageProfile(doc,false,true,NULL,NULL);
     xmlFreeDoc(doc);
     return result.status==RBPackageSupported;
 }

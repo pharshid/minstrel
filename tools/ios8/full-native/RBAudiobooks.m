@@ -1,4 +1,5 @@
 #import "RBAudiobooks.h"
+#import "RBID3Metadata.h"
 #import "RBClassicText.h"
 #import "RBAudiobookTime.h"
 #import "RBStandaloneAudioSession.h"
@@ -29,6 +30,9 @@ static BOOL RBAudioReadableFile(NSString *path) {
 @property(nonatomic,copy) BOOL (^pendingValidation)(void);
 @property(nonatomic,copy) void (^pendingRelease)(void);
 @property(nonatomic,strong) NSArray *rows,*shownChapters;
+@property(nonatomic,strong) NSOperationQueue *audioIndexQueue;
+@property(nonatomic,strong) NSCache *audioIndex;
+@property(nonatomic,strong) NSMutableDictionary *indexRequests;
 @property(nonatomic,strong) RBAudioPositionSlider *position;
 @property(nonatomic,strong) UILabel *timeLabel,*playbackHint;
 @property(nonatomic,strong) RBOrderedAccessibilityView *playerHeader;
@@ -139,7 +143,75 @@ static BOOL RBAudioReadableFile(NSString *path) {
     if(!label){label=[UILabel new];label.font=[UIFont preferredFontForTextStyle:UIFontTextStyleBody];label.textColor=RBReaderSecondary(nil);label.numberOfLines=0;label.textAlignment=NSTextAlignmentCenter;self.tableView.backgroundView=label;}
     label.text=message;
 }
+// Publish paths immediately. Index serially on a worker and promote a row's
+// request when it scrolls into view. Never update a reused or stale cell.
+- (void)indexAudio:(NSString *)path visible:(BOOL)visible {
+    if (!self.audioIndex || [path.pathExtension.lowercaseString isEqual:@"abz"] ||
+        [self.audioIndex objectForKey:path]) return;
+    NSOperation *pending = self.indexRequests[path];
+    if (pending) {
+        if (visible) pending.queuePriority = NSOperationQueuePriorityHigh;
+        return;
+    }
+    NSUInteger generation = self.loadGeneration;
+    __weak RBAudiobooks *weakSelf = self;
+    NSBlockOperation *request = [NSBlockOperation blockOperationWithBlock:^{
+        @autoreleasepool {
+            NSDictionary *metadata = RBID3Metadata(path);
+            dispatch_async(dispatch_get_main_queue(),^{
+                RBAudiobooks *s = weakSelf;
+                if (!s || s.departed || s.loadGeneration != generation) return;
+                [s.indexRequests removeObjectForKey:path];
+                [s.audioIndex setObject:metadata forKey:path cost:1024+[metadata[@"artwork"] length]];
+                if (!metadata.count || !s.tableView.window) return;
+                for (NSIndexPath *index in s.tableView.indexPathsForVisibleRows) {
+                    if ([s isCurrentSection:index.section] || (NSUInteger)index.row >= s.rows.count ||
+                        ![s.rows[index.row] isEqual:path]) continue;
+                    UITableViewCell *cell = [s.tableView cellForRowAtIndexPath:index];
+                    [s showAudio:path metadata:metadata cell:cell];
+                    [cell setNeedsLayout];
+                    break;
+                }
+            });
+        }
+    }];
+    request.queuePriority = visible ? NSOperationQueuePriorityHigh : NSOperationQueuePriorityLow;
+    self.indexRequests[path] = request;
+    [self.audioIndexQueue addOperation:request];
+}
+
+- (void)showAudio:(NSString *)file metadata:(NSDictionary *)metadata cell:(UITableViewCell *)cell {
+    NSString *title = metadata[@"title"] ?: file.lastPathComponent.stringByDeletingPathExtension;
+    cell.textLabel.text = title;
+    NSMutableArray *details = [NSMutableArray array];
+    for (NSString *key in @[@"artist",@"album",@"albumArtist",@"genre"]) {
+        NSString *text = metadata[key];
+        if (text.length && ![details containsObject:text] && ![title isEqual:text]) [details addObject:text];
+    }
+    if (metadata[@"disc"]) [details addObject:[NSString stringWithFormat:@"Disc %@",metadata[@"disc"]]];
+    if (metadata[@"track"]) [details addObject:[NSString stringWithFormat:@"Track %@",metadata[@"track"]]];
+    [details addObject:file.pathExtension.uppercaseString];
+    [details addObject:file.stringByDeletingLastPathComponent.lastPathComponent];
+    cell.detailTextLabel.text = [details componentsJoinedByString:@" · "];
+    cell.accessibilityLabel = [NSString stringWithFormat:@"%@, %@",title,cell.detailTextLabel.text];
+    UIImage *cover = metadata[@"artwork"] ? [UIImage imageWithData:metadata[@"artwork"]] : nil;
+    if (cover) {
+        CGFloat pixels = MAX(CGImageGetWidth(cover.CGImage),CGImageGetHeight(cover.CGImage));
+        cover = [UIImage imageWithCGImage:cover.CGImage scale:MAX(1,pixels/48) orientation:UIImageOrientationUp];
+    }
+    cell.imageView.image = cover ?: RBReaderIcon(@"headphones",24);
+    cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
+    cell.accessibilityHint = @"Opens the audiobook without starting playback";
+}
+
 - (void)loadAudio {
+    [self.audioIndexQueue cancelAllOperations];
+    if (!self.audioIndexQueue) {
+        self.audioIndexQueue = [NSOperationQueue new];
+        self.audioIndexQueue.maxConcurrentOperationCount = 1;
+    }
+    self.indexRequests = [NSMutableDictionary dictionary];
+    self.audioIndex = nil;
     NSUInteger generation=++self.loadGeneration;self.navigationItem.rightBarButtonItem.enabled=NO;self.navigationItem.prompt=@"Updating audiobooks…";
     NSMutableArray *roots=[NSMutableArray arrayWithObject:@"/var/mobile/Media/Downloads"];
     NSString *documents=NSSearchPathForDirectoriesInDomains(NSDocumentDirectory,NSUserDomainMask,YES).firstObject;if(documents)[roots addObject:documents];
@@ -155,9 +227,13 @@ static BOOL RBAudioReadableFile(NSString *path) {
         }
         dispatch_async(dispatch_get_main_queue(),^{
             RBAudiobooks *s=weakSelf;if(!s||s.departed||s.loadGeneration!=generation)return;
+            s.audioIndex = [NSCache new];
+            s.audioIndex.countLimit = 96;
+            s.audioIndex.totalCostLimit = 3*1024*1024;
             s.rows=rows;s.navigationItem.rightBarButtonItem.enabled=YES;[s.refreshControl endRefreshing];
             s.navigationItem.prompt=rows.count?[NSString stringWithFormat:@"%lu %@",(unsigned long)rows.count,rows.count==1?@"audiobook":@"audiobooks"]:nil;
             [s showEmpty:rows.count?nil:@"No audiobooks yet\nAdd MP3, M4B or ABZ files to Documents or Downloads, then refresh."];[s.tableView reloadData];
+            for (NSString *path in rows) [s indexAudio:path visible:NO];
         });
     }});
 }
@@ -168,24 +244,25 @@ static BOOL RBAudioReadableFile(NSString *path) {
     RBStandaloneAudioSession *session=self.session;
     if(![self.shownPath isEqual:session.path]){self.shownPath=session.path;self.scrubbing=NO;}
     self.title=session.title?:@"Now playing";self.navigationItem.prompt=session.loading?@"Loading audiobook…":session.author;
-    self.position.enabled=session.ready;self.position.duration=session.duration;
+    self.position.enabled=session.seekable;self.position.duration=session.duration;
     if(!self.scrubbing)self.position.value=RBAudiobookFraction(session.currentTime,session.duration);
     double displayed=self.scrubbing?RBAudiobookTimeForFraction(self.position.value,session.duration):session.currentTime;
     NSString *time=session.ready?[self timeDescription:displayed]:@"";self.timeLabel.text=time;self.position.accessibilityValue=time;
     for(UIButton *button in @[self.playButton,self.backButton,self.forwardButton,self.rateButton,self.sleepButton])button.enabled=session.ready;
+    self.backButton.enabled=self.forwardButton.enabled=session.seekable;
     [self.playButton setImage:RBReaderIcon(session.playing?@"pause":@"play",24) forState:UIControlStateNormal];
     self.playButton.accessibilityLabel=session.playing?@"Pause audiobook":@"Play audiobook";
     [self.rateButton setTitle:RBPlaybackRateLabel(session.playbackRate) forState:UIControlStateNormal];self.rateButton.accessibilityValue=RBPlaybackRateLabel(session.playbackRate);
     NSString *sleep=session.sleepMode==RBSleepCountdown?[NSString stringWithFormat:@"Sleep: %@ remaining",RBPlaybackTimeLabel(session.sleepRemaining)]:session.sleepMode==RBSleepSectionEnd?@"Sleep: End of this track":@"Sleep timer: Off";
     [self.sleepButton setTitle:sleep forState:UIControlStateNormal];self.sleepButton.accessibilityValue=sleep;
-    NSString *hint=session.errorMessage?:session.loading?@"Preparing audio and chapter markers…":session.finished?@"Finished. Play starts this track again.":session.path?@"Keep listening with the screen locked or while you read.":@"Choose an audiobook to listen.";
+    NSString *hint=session.errorMessage?:session.streamStatus?:session.loading?@"Preparing audio and chapter markers…":session.finished?@"Finished. Play starts this track again.":session.path?@"Keep listening with the screen locked or while you read.":@"Choose an audiobook to listen.";
     BOOL hintChanged=![self.playbackHint.text isEqual:hint];self.playbackHint.text=hint;
     NSArray *items=!session.ready&&!session.loading&&session.path?@[self.closeItem,self.retryItem]:@[self.closeItem];
     if(![self.navigationItem.rightBarButtonItems isEqual:items])self.navigationItem.rightBarButtonItems=items;
     if(self.shownChapters!=session.chapters||self.activeChapter!=session.activeChapter){
         self.shownChapters=session.chapters;self.rows=session.chapters;self.activeChapter=session.activeChapter;[self.tableView reloadData];
     }
-    [self showEmpty:session.loading?nil:session.ready?(session.chapters.count?nil:@"No chapter markers\nUse the timeline to choose a position."):(session.path?@"Unable to open this audiobook\nRetry or choose another file.":@"No audiobook selected")];
+    [self showEmpty:session.loading?nil:session.ready?(session.chapters.count||session.streaming?nil:@"No chapter markers\nUse the timeline to choose a position."):(session.path?@"Unable to open this audiobook\nRetry or choose another file.":@"No audiobook selected")];
     if(hintChanged||session.ready)[self.view setNeedsLayout];
 }
 - (void)beginScrub:(UISlider *)slider {if(self.session.ready)self.scrubbing=YES;}
@@ -238,6 +315,7 @@ static BOOL RBAudioReadableFile(NSString *path) {
 - (void)viewWillDisappear:(BOOL)animated {[super viewWillDisappear:animated];self.scrubbing=NO;[self.session savePosition];}
 - (void)viewDidDisappear:(BOOL)animated {[super viewDidDisappear:animated];if(self.isBeingDismissed||self.navigationController.isBeingDismissed)[self finishBrowsing];}
 - (void)dealloc {
+    [_audioIndexQueue cancelAllOperations];
     [[NSNotificationCenter defaultCenter] removeObserver:self];void (^release)(void)=_pendingRelease;if(release)release();
     void (^closed)(void)=_closed;if(closed){if([NSThread isMainThread])closed();else dispatch_async(dispatch_get_main_queue(),closed);}
 }
@@ -247,15 +325,16 @@ static BOOL RBAudioReadableFile(NSString *path) {
 - (NSString *)tableView:(UITableView *)table titleForHeaderInSection:(NSInteger)section {return [self isCurrentSection:section]?@"Now playing":self.playerScreen?(self.rows.count?@"Chapters":nil):self.session.path.length?@"Audiobooks":nil;}
 - (UITableViewCell *)tableView:(UITableView *)table cellForRowAtIndexPath:(NSIndexPath *)index {
     UITableViewCell *cell=[table dequeueReusableCellWithIdentifier:@"audio"]?:[[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:@"audio"];RBStyleCell(cell);cell.textLabel.numberOfLines=2;
-    cell.detailTextLabel.text=nil;cell.accessoryType=UITableViewCellAccessoryNone;cell.imageView.image=nil;cell.accessibilityHint=nil;
+    cell.accessibilityLabel=nil;cell.detailTextLabel.text=nil;cell.accessoryType=UITableViewCellAccessoryNone;cell.imageView.image=nil;cell.accessibilityHint=nil;
     if([self isCurrentSection:index.section]){
         cell.textLabel.text=self.session.title?:@"Selected audiobook";
         cell.detailTextLabel.text=self.session.loading?@"Loading…":!self.session.ready?@"Needs attention · Open controls":self.session.playing?@"Playing · Return to controls":@"Paused · Return to controls";
         cell.accessoryType=UITableViewCellAccessoryDisclosureIndicator;cell.imageView.image=RBReaderIcon(@"headphones",24);cell.accessibilityHint=@"Opens the current audiobook without changing playback";
     }else if(!self.playerScreen){
-        NSString *file=self.rows[index.row];cell.textLabel.text=file.lastPathComponent.stringByDeletingPathExtension;
-        cell.detailTextLabel.text=[NSString stringWithFormat:@"%@ · %@",file.pathExtension.uppercaseString,file.stringByDeletingLastPathComponent.lastPathComponent];
-        cell.accessoryType=UITableViewCellAccessoryDisclosureIndicator;cell.imageView.image=RBReaderIcon(@"headphones",24);cell.accessibilityHint=@"Opens the audiobook without starting playback";
+        NSString *file = self.rows[index.row];
+        NSDictionary *metadata = [self.audioIndex objectForKey:file];
+        [self showAudio:file metadata:metadata cell:cell];
+        if (!metadata) [self indexAudio:file visible:YES];
     }else{
         cell.textLabel.text=self.rows[index.row][@"name"];cell.detailTextLabel.text=RBPlaybackTimeLabel([self.rows[index.row][@"time"] doubleValue]);
         cell.accessoryType=(NSUInteger)index.row==self.activeChapter?UITableViewCellAccessoryCheckmark:UITableViewCellAccessoryNone;

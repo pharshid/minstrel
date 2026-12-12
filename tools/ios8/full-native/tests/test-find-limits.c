@@ -16,5 +16,28 @@ int main(void) {
     assert(!RBFindSourceFits(2, RBFindTotalSourceLimit - 1));
     assert(!RBFindSourceFits(1, RBFindTotalSourceLimit));
     assert(!RBFindSourceFits(0, UINT32_MAX));
+    assert(RBFindPlan(1, RBFindTotalSourceLimit, 2, 0) == RBFindDefer);
+    assert(RBFindPlan(UINT64_MAX, 0, 0, 0) == RBFindSkip);
+    assert(RBFindWindowEnd(5, 6) == 6);
+    assert(RBFindWindowEnd(UINT32_MAX-1, UINT32_MAX) == UINT32_MAX);
+    assert(RBFindWindowEnd(33, RBFindUnitLimit) == RBFindWindow+33);
+    uint32_t chapters=0, hits=0, batches=1;
+    for (unsigned index=0; index<301; index++) {
+        if (RBFindPlan(1, chapters, chapters, hits) == RBFindDefer) {
+            assert(index == 256);
+            ++batches;
+            chapters=hits=0;
+        }
+        ++chapters;
+        if(index==300)for(unsigned i=0; i<201; ++i) {
+            if(RBFindPlan(1, chapters, chapters, hits) == RBFindDefer) {
+                assert(i==100 || i==200);
+                ++batches;
+                chapters=hits=0;
+            }
+            ++hits;
+        }
+    }
+    assert(batches==4 && hits==1);
     return 0;
 }

@@ -238,14 +238,28 @@ void RBRunLibraryValidation(UIViewController *host){
         NSDictionary *replacement=RBFind(changed,paths[@"a"]),*none=RBFind(changed,paths[@"none"]);
         RBCheck(checks,@"replacementInvalidation",replaced&&![replacement[@"identity"] isEqual:bookA[@"identity"]]&&[replacement[@"title"] isEqual:@"Beta Revised"]&&[replacement[@"cover"] length]>0&&![replacement[@"cover"] isEqual:oldCover]);
         RBCheck(checks,@"incrementalAddedChangedRemoved",removed&&[changedStats[@"metadataScans"] integerValue]==2&&[changedStats[@"cacheHits"] integerValue]==3&&[changedStats[@"invalidated"] integerValue]==1&&[changedStats[@"removed"] integerValue]==1);
-        RBCheck(checks,@"incompatibleMetadataKept",[none[@"packageStatus"] integerValue]==RBPackageUnsupported&&
-            [none[@"packageReason"] length]>0&&[none[@"title"] isEqual:@"No Cover Catalog"]&&[bookA[@"packageStatus"] isEqual:@(RBPackageSupported)]);
+        // Mixed layout now routes to the workspace. Its former rejection is
+        // covered independently below using an actual encryption declaration.
+        RBCheck(checks,@"mixedLayoutMetadataKept",[none[@"packageStatus"] isEqual:@(RBPackageSupported)]&&
+            [none[@"title"] isEqual:@"No Cover Catalog"]&&[bookA[@"packageStatus"] isEqual:@(RBPackageSupported)]);
         RBCheck(checks,@"noCoverPlaceholder",none&&[none[@"metadataOK"] boolValue]&&![none[@"cover"] length]&&[none[@"coverStatus"] isEqual:@"No cover"]);
         NSArray *changedRows=RBCatalogRows(changed,activities,nil);
-        NSDictionary *newRow=RBFind(changedRows,paths[@"a"]),*incompatibleRow=RBFind(changedRows,paths[@"none"]);
+        NSDictionary *newRow=RBFind(changedRows,paths[@"a"]);
         RBCheck(checks,@"oldPositionNotAppliedToReplacement",[newRow[@"readingProgress"] doubleValue]==0&&![newRow[@"listeningExact"] boolValue]);
         [catalog scanInventory:changedInventory statistics:&againStats error:&error];report[@"finalWarm"]=againStats?:@{};
         RBCheck(checks,@"secondWarmNoReads",[againStats[@"metadataScans"] integerValue]==0&&[againStats[@"memberReadAttempts"] integerValue]==0);
+        NSString *fixtureDirectory=[[NSBundle mainBundle].resourcePath stringByAppendingPathComponent:@"R1"];
+        if(![fm fileExistsAtPath:fixtureDirectory])fixtureDirectory=[documents stringByAppendingPathComponent:@"R1"];
+        NSString *protectedPath=[fixtureDirectory stringByAppendingPathComponent:@"Minstrel-R1-encryption.epub"];
+        NSArray *protectionInventory=RBInventory(@[protectedPath]);
+        RBLibraryCatalog *protectionCatalog=[[RBLibraryCatalog alloc] initWithPath:[root stringByAppendingPathComponent:@"protected.sqlite"] error:&error];
+        NSArray *protectedRecords=[protectionCatalog scanInventory:protectionInventory statistics:nil error:&error];
+        NSDictionary *protectedBook=RBFind(protectedRecords,protectedPath);
+        NSDictionary *incompatibleRow=RBFind(RBCatalogRows(protectedRecords,@{},nil),protectedPath);
+        RBCheck(checks,@"incompatibleMetadataKept",[protectedBook[@"packageStatus"] isEqual:@(RBPackageUnsupported)]&&
+            [protectedBook[@"metadataOK"] boolValue]&&[protectedBook[@"packageReason"] length]>0&&
+            [protectedBook[@"title"] isEqual:@"R1 encryption"]);
+        protectionCatalog=nil;
         report[@"coverBytes"]=@([reference[@"cover"] length]);report[@"actualTitle"]=reference[@"title"]?:@"";report[@"actualAuthor"]=reference[@"author"]?:@"";
         report[@"readingIndicator"]=a[@"readingText"]?:@"";report[@"listeningIndicator"]=a[@"listeningText"]?:@"";
         if(error)report[@"lastError"]=error.localizedDescription;
@@ -276,7 +290,7 @@ void RBRunLibraryValidation(UIViewController *host){
             for(NSUInteger i=0;i<warnings.visibleRows.count;i++){
                 UITableViewCell *row=[warnings tableView:warnings.tableView cellForRowAtIndexPath:[NSIndexPath indexPathForRow:i inSection:0]];
                 if([row.accessibilityLabel containsString:@"Unsupported EPUB"])
-                    reasonSpoken=[none[@"packageReason"] length]&&[row.accessibilityLabel containsString:none[@"packageReason"]];
+                    reasonSpoken=[protectedBook[@"packageReason"] length]&&[row.accessibilityLabel containsString:protectedBook[@"packageReason"]];
                 if([row.accessibilityLabel containsString:@"Zeta Catalog"]){
                     unsigned visible=0;
                     for(UIView *view in row.contentView.subviews)

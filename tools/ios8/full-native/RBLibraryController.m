@@ -1,4 +1,6 @@
 #import "RBLibraryController.h"
+#import "RBBookDetails.h"
+#import "RBArchiveService.h"
 #import "RBLibraryCatalog.h"
 #import "RBPackageInspection.h"
 #import "RBReaderStyle.h"
@@ -123,7 +125,7 @@ static CGFloat RBLibraryHeightForBook(NSDictionary *book,CGFloat rowWidth) {
     self.listeningLabel.text=[book[@"listeningText"] stringByReplacingOccurrencesOfString:@"Timed section" withString:@"Section"];
     self.listeningLabel.hidden=self.listeningBar.hidden=!RBLibraryHasListening(book);
     self.readingBar.progress=[book[@"readingProgress"] floatValue];self.listeningBar.progress=[book[@"listeningProgress"] floatValue];
-    self.accessoryType=[book[@"selected"] boolValue]?UITableViewCellAccessoryCheckmark:UITableViewCellAccessoryDisclosureIndicator;
+    self.accessoryType=UITableViewCellAccessoryDetailDisclosureButton;
     self.accessibilityTraits=UIAccessibilityTraitButton|([book[@"selected"] boolValue]?UIAccessibilityTraitSelected:0);
     NSMutableArray *spoken=[NSMutableArray array];
     for(UILabel *label in @[self.bookTitle,self.author,self.metadataLabel,self.compatibilityLabel,self.readingLabel,self.listeningLabel])
@@ -277,6 +279,23 @@ static CGFloat RBLibraryHeightForBook(NSDictionary *book,CGFloat rowWidth) {
     cell.bookTitle.font=[UIFont preferredFontForTextStyle:UIFontTextStyleHeadline];cell.author.font=[UIFont preferredFontForTextStyle:UIFontTextStyleSubheadline];
     for(UILabel *label in @[cell.metadataLabel,cell.compatibilityLabel,cell.readingLabel,cell.listeningLabel])label.font=[UIFont preferredFontForTextStyle:UIFontTextStyleFootnote];
     [cell showBook:self.visibleRows[indexPath.row]];return cell;
+}
+- (void)tableView:(UITableView *)table accessoryButtonTappedForRowWithIndexPath:(NSIndexPath *)indexPath {
+    if((NSUInteger)indexPath.row>=self.visibleRows.count)return;
+    NSDictionary *book=self.visibleRows[indexPath.row];__weak RBLibraryController *weak=self;
+    RBBookDetails *details=[[RBBookDetails alloc] initWithRow:book warning:RBLibraryCompatibility(book) open:^(NSDictionary *target){
+        RBLibraryController *list=weak;if(!list)return;
+        if(RBLibraryRejected(book)){
+            list.navigationController.topViewController.navigationItem.prompt=RBLibraryCompatibility(book);return;
+        }
+        if(![book[@"identity"] isEqual:RBPublicationFileIdentity(book[@"path"])]){
+            list.navigationController.topViewController.navigationItem.prompt=@"Book changed. Refresh Library.";return;
+        }
+        NSMutableDictionary *selection=[book mutableCopy];selection[@"target"]=target;
+        void(^open)(NSDictionary *)=list.selection;
+        [list dismissViewControllerAnimated:YES completion:^{if(open)open(selection);}];
+    }];
+    [self.navigationController pushViewController:details animated:YES];
 }
 - (void)tableView:(UITableView *)table didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
     if(indexPath.row<0||(NSUInteger)indexPath.row>=self.visibleRows.count)return;

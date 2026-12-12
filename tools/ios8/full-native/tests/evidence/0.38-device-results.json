@@ -1,0 +1,623 @@
+{
+  "version": "0.38",
+  "build": 39,
+  "device": {
+    "model": "iPad2,6",
+    "os": "6.1.3",
+    "tested": "Minstrel Checks",
+    "ordinaryReader": {
+      "id": "local.dev.minstreltext",
+      "version": "0.38",
+      "build": "39"
+    },
+    "temporaryTimerRemoved": true
+  },
+  "artifacts": {
+    "reader": {
+      "bundle": "local.dev.minstreltext",
+      "bytes": 2248020,
+      "sha256": "cc1eecaa10ef83ab1855eae5e2cef73c5e5b4c64084995559a205e82f9db2074",
+      "guideSHA256": "438d29ff3ee1f910a889bea4f5c1b16986bdd6cba3e9d0c02abd2941c822b564",
+      "templateSHA256": "108af8ebb6f935ba7d21f4f0c2f6dcee84277fac420e937043d877ae25e97a38",
+      "translationKeys": 786,
+      "bundledTestBooks": 0
+    },
+    "checks": {
+      "bundle": "local.dev.minstreltext.validation",
+      "bytes": 2298495,
+      "sha256": "ec424e77b96ac268b1808b636fd23d9f4a39090586ba49b055cf04396679980d",
+      "guideSHA256": "438d29ff3ee1f910a889bea4f5c1b16986bdd6cba3e9d0c02abd2941c822b564",
+      "templateSHA256": "108af8ebb6f935ba7d21f4f0c2f6dcee84277fac420e937043d877ae25e97a38",
+      "translationKeys": 786,
+      "bundledTestBooks": 8
+    }
+  },
+  "host": {
+    "CStandalone": 21,
+    "python": 83,
+    "storeRecovery": true,
+    "strictWarnings": true,
+    "ASanAndUBSan": true,
+    "reproducedObjects": {
+      "reader": 191,
+      "checks": 193
+    }
+  },
+  "checks": {
+    "total": 59,
+    "states": {
+      "passed": 35,
+      "unavailable": 1,
+      "captured": 13,
+      "not_run": 10
+    },
+    "distinctRequests": 50,
+    "processes": 10,
+    "verifiedColdRelaunches": 9,
+    "repeated": {
+      "catalog-synthetic": 1
+    },
+    "documents": 31,
+    "edition": {
+      "note": "The legacy catalog check looks for an original in shared Downloads. The chosen edition went to the private Storyteller server for Wi-Fi acquisition. Server import and iPad download are separate from this USB check."
+    },
+    "fixtureNote": "The no-cover fixture gained a viewport. The synthetic catalog passed before and after the replacement. The other thirty files were identical.",
+    "manifestSHA256": "75df9506b68ba2e54db04e9d69aa124d11834422d47bb8215987db04d1e0c2eb",
+    "syntheticReliabilityFeatures": {
+      "assets": {
+        "backlinks": 2,
+        "checks": {
+          "cancelRollback": 1,
+          "cleanup": true,
+          "failedReadRollback": 1,
+          "lateCancel": 1,
+          "originalBytes": 1,
+          "rasterOnly": 1
+        },
+        "ok": 1
+      },
+      "id3": {
+        "checks": {
+          "boundedArtwork": 1,
+          "cleanup": true,
+          "largeTag": 1,
+          "malformed": 1,
+          "missing": 1,
+          "v23": 1,
+          "v24UnicodeReplacement": 1
+        },
+        "ok": 1
+      },
+      "language": {
+        "englishFallback": true,
+        "guide": true,
+        "import": true,
+        "introduction": true,
+        "invalidRejected": true,
+        "liveControls": true,
+        "ok": 1,
+        "roundTrip": true,
+        "templateKeys": 786
+      },
+      "merge": {
+        "checks": {
+          "concurrentEditDeletion": 1,
+          "explicitDeletion": 1,
+          "independentEdits": 1,
+          "invalidShape": 1,
+          "mainThread": true,
+          "noImplicitDeletion": 1,
+          "orderIndependent": true,
+          "preferLocalOnlyForConflict": 1,
+          "preferRemoteOnlyForConflict": 1,
+          "secondUploadKeepsUnimportedEdits": true,
+          "staleCopyConflict": true
+        },
+        "ok": 1
+      },
+      "personalServer": {
+        "checks": {
+          "anonymousRead": 1,
+          "createOnly": 1,
+          "explicitCredentialsOnly": 1,
+          "httpsSingleResource": 1,
+          "mainThread": true,
+          "rejectOtherMethods": 1,
+          "rejectWeakOrMissingTag": 1,
+          "replaceAndDelete": 1,
+          "statusAndNoRedirect": 1,
+          "uploadBound": 1
+        },
+        "ok": 1
+      },
+      "restore": {
+        "exact": true,
+        "independent": true,
+        "journal": true,
+        "ok": 1
+      },
+      "snapshots": {
+        "badAnchor": true,
+        "changedPosition": true,
+        "epubRoundTrip": true,
+        "isolation": true,
+        "ok": 1,
+        "revision": true
+      },
+      "sourceAnchors": {
+        "checks": {
+          "ambiguousRejected": 1,
+          "canonicalUTF16": 1,
+          "changedRejected": 1,
+          "containment": 1,
+          "duplicateQuoteById": 1,
+          "inlineObjects": 1,
+          "nestedWhitespace": 1,
+          "serializable": 1,
+          "smallCaps": 1
+        },
+        "ok": 1
+      },
+      "vocabulary": {
+        "checks": {
+          "additiveRoundTrip": 1,
+          "cancelPreservesCursor": 1,
+          "cancelRemovesTemporaryFile": 1,
+          "changedEditionRejected": 1,
+          "explicitTombstones": 1,
+          "legacyJSON": 1,
+          "pendingLabelRecovered": true,
+          "queryEscaping": 1,
+          "rejectMalformed": 1,
+          "resumeOversizedUnicode": 1,
+          "reviewAndEdit": 1,
+          "v2JSONAndText": 1,
+          "wordDeleteIsScoped": 1,
+          "wordResaved": 1,
+          "wordSavedOnce": 1
+        },
+        "ok": 1
+      }
+    }
+  },
+  "suites": [
+    {
+      "name": "reliability",
+      "state": "passed",
+      "elapsedSeconds": 3.0,
+      "process": 1,
+      "reportSHA256": "8ecfcf6ebb4f4b9eb26d25cf1b3a131722a7b4daf400773f6fa46685a68c91ad",
+      "checks": 75
+    },
+    {
+      "name": "reader",
+      "state": "passed",
+      "elapsedSeconds": 68.62,
+      "process": 1,
+      "reportSHA256": "36db292f2a5d7008cdb87e51d7b850112608b8ce49f6c650dbc2fbdf18caafeb"
+    },
+    {
+      "name": "catalog-synthetic",
+      "state": "passed",
+      "elapsedSeconds": 1.78,
+      "process": 10,
+      "reportSHA256": "2b233c80a749eda5fa1d499f4448a3071c6fd6f774c230372fc750ddb68548c7",
+      "checks": 57
+    },
+    {
+      "name": "catalog",
+      "state": "unavailable",
+      "elapsedSeconds": 1.19,
+      "process": 1,
+      "reportSHA256": "b01e01b02cfa59d491cf279f350b25f82aff3be67c5e22f6cb7c749e323108b7",
+      "reason": "Original Moby Dick reference edition absent."
+    },
+    {
+      "name": "appearance",
+      "state": "passed",
+      "elapsedSeconds": 20.12,
+      "process": 1,
+      "reportSHA256": "f3826a5f7e68a3e42e4eaa92a4ebfac930bae24962c79d3d40057e4fe2460571",
+      "checks": 50
+    },
+    {
+      "name": "smil",
+      "state": "passed",
+      "elapsedSeconds": 1.18,
+      "process": 1,
+      "reportSHA256": "58a6dbe8e8da43dcc7bb163760215b12e95c8ee1725b04c2139501001acc2da7",
+      "checks": 20
+    },
+    {
+      "name": "p0",
+      "state": "passed",
+      "elapsedSeconds": 19.94,
+      "process": 1,
+      "reportSHA256": "def4cad2905c1b458c3e85626c1926ef09e914fe88d6f1aa7e577ae7564f748c",
+      "checks": 37
+    },
+    {
+      "name": "speed",
+      "state": "passed",
+      "elapsedSeconds": 45.48,
+      "process": 1,
+      "reportSHA256": "78d9df66746b2c830fd0df8bae7827e4f6bcf576a62862478ce73c557dad9386"
+    },
+    {
+      "name": "listening",
+      "state": "passed",
+      "elapsedSeconds": 22.53,
+      "process": 1,
+      "reportSHA256": "42357a5ca1e8245c96cbfcf19b7d7f9082c2da6f3068b3eaea44b2ab4ccae58b",
+      "checks": 15
+    },
+    {
+      "name": "comics",
+      "state": "passed",
+      "elapsedSeconds": 2.36,
+      "process": 1,
+      "reportSHA256": "b229ba429cdd32607c1ea3394f6d699f430b9fc2d10d98f91f49ce990a3fea8d",
+      "checks": 21
+    },
+    {
+      "name": "abz",
+      "state": "passed",
+      "elapsedSeconds": 0.59,
+      "process": 1,
+      "reportSHA256": "56d189f1eb254ef5c3cde2fcde13783f3d1de5498087c215489ae8cda6f84463",
+      "checks": 13
+    },
+    {
+      "name": "audiobook-mp3",
+      "state": "passed",
+      "elapsedSeconds": 12.42,
+      "process": 1,
+      "reportSHA256": "ff5062f680e9b4b464e48f78ae95257eeed4a48629f6bd96b887ab96eb330772",
+      "checks": 42
+    },
+    {
+      "name": "audiobook-m4b",
+      "state": "passed",
+      "elapsedSeconds": 8.9,
+      "process": 1,
+      "reportSHA256": "0f8831221253f5f5b4a1e28f3520186951cf8dc19017b806978d62be3df1dff9",
+      "checks": 38
+    },
+    {
+      "name": "audiobook-abz",
+      "state": "passed",
+      "elapsedSeconds": 8.96,
+      "process": 1,
+      "reportSHA256": "08ea032c888a49308987ca41538fe764594800d9c4751a817493c668d55be7fb",
+      "checks": 39
+    },
+    {
+      "name": "audiobook-handoff",
+      "state": "passed",
+      "elapsedSeconds": 18.38,
+      "process": 1,
+      "reportSHA256": "f493d0502f3b62122984d1d41cc2a8d43b4e57189cab6127ddb38374f264ce5c",
+      "checks": 64
+    },
+    {
+      "name": "library",
+      "state": "passed",
+      "elapsedSeconds": 5.35,
+      "process": 1,
+      "reportSHA256": "0ea8b107b686e6ca34d0f01752159614f324c181449ec092f9f46268495893c5"
+    },
+    {
+      "name": "plain",
+      "state": "passed",
+      "elapsedSeconds": 9.94,
+      "process": 1,
+      "reportSHA256": "968252a120127c07db043c679553301faa0486528c03d6b5d46993fd58559e04"
+    },
+    {
+      "name": "text",
+      "state": "passed",
+      "elapsedSeconds": 29.29,
+      "process": 1,
+      "reportSHA256": "3b20da794be12de4a14129f4d571c4d770b54e6464c5df7912c94824d3848fa5"
+    },
+    {
+      "name": "playback",
+      "state": "passed",
+      "elapsedSeconds": 16.65,
+      "process": 1,
+      "reportSHA256": "4945fc9c821764f050dea8ff90f82704756a64d079a37e912aa176cd9c3c9a90"
+    },
+    {
+      "name": "prepared",
+      "state": "passed",
+      "elapsedSeconds": 17.79,
+      "process": 1,
+      "reportSHA256": "05554435ac59f2f34104c80c92107a8e3c2eb69df27740805bb72e5dd9816da3"
+    },
+    {
+      "name": "storage-write",
+      "state": "passed",
+      "elapsedSeconds": 6.52,
+      "process": 2,
+      "reportSHA256": "903fb4773c088146627541aa7b460c74735b882fb3eb554ce6dd1e0558183c0b"
+    },
+    {
+      "name": "storage-restore",
+      "state": "passed",
+      "elapsedSeconds": 6.32,
+      "process": 3,
+      "reportSHA256": "63fab8ff6ce38e443391774968cf4e414332e8c2b8748b61bbbb5fc530011043"
+    },
+    {
+      "name": "cache-repair",
+      "state": "passed",
+      "elapsedSeconds": 7.28,
+      "process": 4,
+      "reportSHA256": "5750ff2a8322b8b5e3ae1f82ff1d4353a6ee501191bf82c54ccaffefb253ce2b"
+    },
+    {
+      "name": "audiobook-mp3-seed",
+      "state": "passed",
+      "elapsedSeconds": 5.98,
+      "process": 5,
+      "reportSHA256": "4e6ab4b687ca1e70087d967af5c7fe9f3299810192057832ac9d07ae0ed404c2",
+      "checks": 19
+    },
+    {
+      "name": "audiobook-mp3-restore",
+      "state": "passed",
+      "elapsedSeconds": 7.13,
+      "process": 6,
+      "reportSHA256": "bbf1e6953c6e38160e5b015c92107cd90f4610bb9f642cba9c72c908240800e1",
+      "checks": 21
+    },
+    {
+      "name": "audiobook-m4b-seed",
+      "state": "passed",
+      "elapsedSeconds": 5.93,
+      "process": 7,
+      "reportSHA256": "0e60ab40bf10118cc31144988d7c92bb22bb2248eaf436c90532cdb3d20bf4bb",
+      "checks": 20
+    },
+    {
+      "name": "audiobook-m4b-restore",
+      "state": "passed",
+      "elapsedSeconds": 7.18,
+      "process": 8,
+      "reportSHA256": "1bf5f137f532086cbbc07ebc53ad59953d1c9a07b70e02612f41a9638152db6f",
+      "checks": 22
+    },
+    {
+      "name": "audiobook-abz-seed",
+      "state": "passed",
+      "elapsedSeconds": 6.02,
+      "process": 9,
+      "reportSHA256": "18028821e8dc413adfaaf3742ff043dfe5eb0ffc616aa1d6e8faf6b67806453d",
+      "checks": 20
+    },
+    {
+      "name": "audiobook-abz-restore",
+      "state": "passed",
+      "elapsedSeconds": 6.02,
+      "process": 10,
+      "reportSHA256": "43ca01bbe2293c56623552b6e318ea1579cfa952e7cfabff6ab82d23bd1e4839",
+      "checks": 22
+    },
+    {
+      "name": "listening-background",
+      "state": "passed",
+      "elapsedSeconds": 33.04,
+      "process": 10,
+      "reportSHA256": "a878eefd7f47d967fd3027a2afc57eaf6e2c4f2218d9ef1c21454043ff1b8f5d",
+      "backgroundSeconds": 7.621,
+      "checks": 17
+    },
+    {
+      "name": "lifecycle",
+      "state": "passed",
+      "elapsedSeconds": 73.18,
+      "process": 10,
+      "reportSHA256": "0886b9dbd37461f2dd2708bf8a4fe495bb78e52378ae7b36cbcca21f00130379",
+      "backgroundSeconds": 60.023
+    },
+    {
+      "name": "endurance",
+      "state": "passed",
+      "elapsedSeconds": 195.15,
+      "process": 10,
+      "reportSHA256": "a57179e6a9fcc0f0f3f2fcb683ef3e04526c795b1142e93b93370b9d4320cffd",
+      "backgroundSeconds": 180.068
+    },
+    {
+      "name": "audiobook-mp3-background",
+      "state": "passed",
+      "elapsedSeconds": 79.6,
+      "process": 10,
+      "reportSHA256": "1cd43ca8ca973b90edc48fc1c3766bfb7e99d740e7669fb965deda8d83dbb3ea",
+      "backgroundSeconds": 64.367,
+      "checks": 51
+    },
+    {
+      "name": "audiobook-m4b-background",
+      "state": "passed",
+      "elapsedSeconds": 75.62,
+      "process": 10,
+      "reportSHA256": "b4c5ab758e8faf4e6398e5c7b7c6381976c1a8ed816f900519451183139b5ce2",
+      "backgroundSeconds": 64.377,
+      "checks": 47
+    },
+    {
+      "name": "audiobook-abz-background",
+      "state": "passed",
+      "elapsedSeconds": 76.57,
+      "process": 10,
+      "reportSHA256": "247438ec6b08cc8b762bc1875c88da5ecbcddaf6d2cfb21f7e8d2ce2efc561bc",
+      "backgroundSeconds": 64.379,
+      "checks": 48
+    },
+    {
+      "name": "audiobook-handoff-background",
+      "state": "passed",
+      "elapsedSeconds": null,
+      "process": 10,
+      "reportSHA256": "86f0ecbfaca0dd6b78c6818f639a506387a0bd18e6168e6ef71b7d2e1e7685e5",
+      "note": "The terminal closed while playback continued. The original request and its report were matched after reconnection. Host timing is unavailable.",
+      "backgroundSeconds": 64.372,
+      "checks": 73
+    },
+    {
+      "name": "background-fallback",
+      "state": "not_run",
+      "reason": "Requires the iOS 8 playback backend."
+    },
+    {
+      "name": "real-interruption",
+      "state": "not_run",
+      "reason": "Requires the iOS 8 playback backend."
+    },
+    {
+      "name": "speed-fallback-only",
+      "state": "not_run",
+      "reason": "Requires the iOS 8 playback backend."
+    },
+    {
+      "name": "backend-trace",
+      "state": "not_run",
+      "reason": "Requires the iOS 8 playback backend."
+    },
+    {
+      "name": "storyteller-network",
+      "state": "not_run",
+      "reason": "Network diagnostic excluded after earlier automatic approval review denial."
+    },
+    {
+      "name": "storyteller-health",
+      "state": "not_run",
+      "reason": "Requires an authorized live Storyteller environment."
+    },
+    {
+      "name": "storyteller-live",
+      "state": "not_run",
+      "reason": "Requires an authorized live Storyteller environment."
+    },
+    {
+      "name": "storyteller-reader-live",
+      "state": "not_run",
+      "reason": "Requires an authorized live Storyteller environment."
+    },
+    {
+      "name": "interactive-reading",
+      "state": "not_run",
+      "reason": "Requires manual on-device observations."
+    },
+    {
+      "name": "hardware",
+      "state": "not_run",
+      "reason": "Requires manual on-device observations."
+    },
+    {
+      "name": "library-observation",
+      "state": "captured",
+      "elapsedSeconds": 14.26,
+      "process": 10,
+      "reportSHA256": "e90513b4e6ef0d3502dcb4d327a1042f0c98ac07e0303f4e3ed4f5a800a8ecc1",
+      "imageSHA256": "edc9ea8e1b799cd5ecb650ab39055c1b586777ca5371c6a2fb45115af798eaea"
+    },
+    {
+      "name": "preview-page",
+      "state": "captured",
+      "elapsedSeconds": 38.2,
+      "process": 10,
+      "reportSHA256": "44395176cdabedb9cd7a026749b600afb6840618cfee26afd34df4e1513d194b",
+      "imageSHA256": "09c09bee4965a9682f4b0cbce371280ba7d7b52ab6dd6ab12cd2874e12cfd906"
+    },
+    {
+      "name": "preview-page-middle",
+      "state": "captured",
+      "elapsedSeconds": 37.8,
+      "process": 10,
+      "reportSHA256": "2741499107da0493203c92d39e6e5f9355ff0bee821c4e3c61fc2a9e0c89b1ef",
+      "imageSHA256": "c113c54ff42e6843fa0a53b9d5886199d8b8ff4f5f8a8a2c77dfb9a783bcbaab"
+    },
+    {
+      "name": "preview-page-last",
+      "state": "captured",
+      "elapsedSeconds": 37.89,
+      "process": 10,
+      "reportSHA256": "4cd8dc64e30570df349608a471c8936b6e9968fe8f0fc9e0bac3db1431f536a9",
+      "imageSHA256": "0a3953003826d08e826330caf54a31d5011fbab31346f07b409e9eb271d0ab57"
+    },
+    {
+      "name": "preview-selection",
+      "state": "captured",
+      "elapsedSeconds": 42.8,
+      "process": 10,
+      "reportSHA256": "5430a0d0bb867ccddb892d0df3c397d9a2ecc9369af4d74cdedd618624d12777",
+      "imageSHA256": "bc83d8b14e912b8490066f6982d3a774bee0c7f17103bc559767e13fcf78afbc"
+    },
+    {
+      "name": "preview-footnote",
+      "state": "captured",
+      "elapsedSeconds": 44.52,
+      "process": 10,
+      "reportSHA256": "355af93aadd7369160a032c9faeb54a4bf998c5eafefcddd3de432d85010250e",
+      "imageSHA256": "ee7aae0b12a6281c6f87a99f5bf1290184ef737e5457189fd9f54923e34c052d"
+    },
+    {
+      "name": "preview-image",
+      "state": "captured",
+      "elapsedSeconds": 45.21,
+      "process": 10,
+      "reportSHA256": "16c79491afe4f0a5f7b0b01f8d3b892930945c5af95379defc506194d71114c9",
+      "imageSHA256": "ea9fd0eb35b4385dea6f4db2f3563e3adb34ba4accd6a661fc180d820db1c032"
+    },
+    {
+      "name": "preview-table",
+      "state": "captured",
+      "elapsedSeconds": 47.08,
+      "process": 10,
+      "reportSHA256": "af344d850f88db79e981a8b4c0dd6e6bdd4928680f51c46a362db06c2ca9ffc9",
+      "imageSHA256": "4c0b191d5e8ce735238048d100131e4a8704423247ae2e787cf6651ae17cfea6"
+    },
+    {
+      "name": "preview-appearance",
+      "state": "captured",
+      "elapsedSeconds": 48.42,
+      "process": 10,
+      "reportSHA256": "af8f72ea144a98318d051f0c81aacea8958e28db24ceb9831a3cbe6fe0d184df",
+      "imageSHA256": "29697413adab5f6f52d423b3cb0c0b91a2fff03e5d8adc53d1ce297fce0776d9"
+    },
+    {
+      "name": "preview-continuous-seam",
+      "state": "captured",
+      "elapsedSeconds": 31.79,
+      "process": 10,
+      "reportSHA256": "71b35c85f437142ecae884ecb7d92f4e1f43ac20a84045cbed3217c4253c69f1",
+      "imageSHA256": "1704f410a90d00f3463ddcae306d48ca298cca0cc98dd1cde2df945217506131"
+    },
+    {
+      "name": "preview-dock",
+      "state": "captured",
+      "elapsedSeconds": 61.68,
+      "process": 10,
+      "reportSHA256": "4915bffab0977691a6dd7cda885b434a929a589201b476e41c0c1eb9a664b9b9",
+      "imageSHA256": "d98d7106aa624db438ac743292ef0887f882455d40ae14a825cbb7f852a53d97"
+    },
+    {
+      "name": "preview-night-dock",
+      "state": "captured",
+      "elapsedSeconds": 62.66,
+      "process": 10,
+      "reportSHA256": "b50b3ada68fd5beedb6122dace15b1cc1e1290bb900eac98332a8f31c64cb40c",
+      "imageSHA256": "74106368900f1bbceb7301aff4ade19d0f4fd4219bb4d79c02434685c1047195"
+    },
+    {
+      "name": "preview-captions",
+      "state": "captured",
+      "elapsedSeconds": 62.09,
+      "process": 10,
+      "reportSHA256": "1c10eefeb72a2df4ea9d9d0b0e21e8cfe9fe82400c8c86c86ccbc466d608b974",
+      "imageSHA256": "a52337bb7d214bf0e634828d714eef453666811b9803db9b9636056a5b92b252"
+    }
+  ]
+}

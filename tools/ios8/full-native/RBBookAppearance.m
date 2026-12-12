@@ -1,4 +1,5 @@
 #import "RBBookAppearance.h"
+#import "RBCSSOverlay.h"
 #import "RBBookIdentity.h"
 #import "RBReadingUI.h"
 #import <math.h>
@@ -45,10 +46,23 @@ static NSDictionary *RBUpgradeLegacyTypography(NSDictionary *options) {
     }
     if(![stored isKindOfClass:[NSDictionary class]])return _defaultOptions;
     NSMutableDictionary *merged=[_defaultOptions mutableCopy];[merged addEntriesFromDictionary:RBUpgradeLegacyTypography(stored)];
+    // A corrupt saved overlay must never keep the book from opening.
+    id source=stored[@"customCSS"];
+    if(source&&![source isEqual:@""]&&!RBValidatedCustomCSS(stored).length){
+        merged[@"overlayVersion"]=@1;
+        merged[@"customCSS"]=stored[@"previousCSS"]?:@"";
+    }
     return RBValidatedReadingOptions(merged);
 }
 - (void)saveOptions:(NSDictionary *)options forBook:(NSString *)book {
-    NSString *key=[self keyForBook:book];if(key){NSMutableDictionary *stored=[RBValidatedReadingOptions(options) mutableCopy];stored[@"typographyProfileVersion"]=@35;[_defaults setObject:stored forKey:key];}
+    NSString *key=[self keyForBook:book];if(!key)return;
+    NSMutableDictionary *stored=[RBValidatedReadingOptions(options) mutableCopy];stored[@"typographyProfileVersion"]=@35;
+    id saved=[_defaults objectForKey:key];
+    NSDictionary *old=[saved isKindOfClass:[NSDictionary class]]?saved:nil;
+    NSString *previous=RBValidatedCustomCSS(old);
+    if([previous isEqual:stored[@"customCSS"]])previous=RBValidatedCustomCSS(@{@"customCSS":old[@"previousCSS"]?:@"",@"overlayVersion":@1});
+    if(previous.length&&[stored[@"customCSS"] length])stored[@"previousCSS"]=previous;
+    [_defaults setObject:stored forKey:key];
 }
 @end
 
@@ -101,7 +115,7 @@ UIEdgeInsets RBReadingMargins(NSDictionary *options) {
 }
 BOOL RBReadingRenderOptionsDiffer(NSDictionary *a,NSDictionary *b) {
     NSDictionary *x=RBValidatedReadingOptions(a),*y=RBValidatedReadingOptions(b);
-    for(NSString *key in @[@"fontFamily",@"fontSize",@"lineHeightMultiple",@"theme",@"horizontalMargin",@"verticalMargin"])
+    for(NSString *key in @[@"fontFamily",@"fontSize",@"lineHeightMultiple",@"theme",@"horizontalMargin",@"verticalMargin",@"importedFontID",@"customCSS"])
         if(![x[key] isEqual:y[key]])return YES;
     return NO;
 }

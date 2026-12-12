@@ -76,7 +76,7 @@ static void RBAddField(void *context,const char *field,const xmlChar *raw){
 static NSDictionary *RBScanBook(NSDictionary *inventory,NSMutableDictionary *stats){
     NSString *path=inventory[@"path"];
     NSMutableDictionary *r=[inventory mutableCopy];
-    r[@"fieldsVersion"]=@3;r[@"author"]=@"";r[@"sections"]=@[];r[@"linearSections"]=@[];
+    r[@"fieldsVersion"]=@4;r[@"author"]=@"";r[@"sections"]=@[];r[@"linearSections"]=@[];
     r[@"timedSections"]=@[];r[@"metadataOK"]=@NO;r[@"coverStatus"]=@"No cover";
     RBArchiveService *archive=[RBArchiveService new];
     NSError *archiveError=nil;
@@ -97,6 +97,8 @@ static NSDictionary *RBScanBook(NSDictionary *inventory,NSMutableDictionary *sta
     // retain normal title, cover and author metadata even for rejected books.
     NSString *reason=nil;
     RBPackageStatus status=RBInspectEPUBHeaders(container,packageData,[NSSet setWithArray:members],&reason);
+    if(status==RBPackageUnsupported&&[members containsObject:@"META-INF/encryption.xml"])
+        reason=RBProtectionReason(RBRead(archive,path,@"META-INF/encryption.xml",256*1024,stats));
     r[@"packageStatus"]=@(status);r[@"packageReason"]=reason?:@"";
     doc=RBMetadataXML(packageData);if(!doc)return r;
     xmlNodePtr root=xmlDocGetRootElement(doc);
@@ -158,7 +160,7 @@ static BOOL RBStringArray(id value,NSUInteger count,NSUInteger length){
     return YES;
 }
 static BOOL RBCachedMetadataValid(NSDictionary *record,NSString *path,NSString *identity){
-    if(![record[@"fieldsVersion"] isEqual:@3]||![record[@"identity"] isEqual:identity]||![record[@"path"] isEqual:path])return NO;
+    if(![record[@"fieldsVersion"] isEqual:@4]||![record[@"identity"] isEqual:identity]||![record[@"path"] isEqual:path])return NO;
     NSNumber *status=record[@"packageStatus"];
     if(![status isKindOfClass:[NSNumber class]]||status.integerValue<RBPackageSupported||status.integerValue>RBPackageNeedsInspection||
        ![record[@"packageReason"] isKindOfClass:[NSString class]]||!RBStringArray(record[@"linearSections"],20000,8192))return NO;
@@ -208,7 +210,7 @@ static NSString *RBReadingProfile(NSDictionary *options) {
     }
     NSData *encoded=[NSJSONSerialization dataWithJSONObject:values options:0 error:nil];
     NSString *json=encoded.length&&encoded.length<=1000?[[NSString alloc] initWithData:encoded encoding:NSUTF8StringEncoding]:nil;
-    return json?[@"rendered-utf16-v1|" stringByAppendingString:json]:nil;
+    return json?[@"rendered-utf16-v2|" stringByAppendingString:json]:nil;
 }
 static NSDictionary *RBManualAnchor(NSDictionary *position) {
     if(![position isKindOfClass:[NSDictionary class]])return nil;
@@ -244,7 +246,7 @@ static NSDictionary *RBReadingSummary(sqlite3 *db,NSDictionary *row) {
     NSDictionary *manual=RBManualAnchor(saved[@"manual"]),*linear=RBManualAnchor(saved[@"linear"]);
     NSString *profile=saved[@"profile"];
     if(!manual||!linear||![profile isKindOfClass:[NSString class]]||
-       ![profile hasPrefix:@"rendered-utf16-v1|"]||profile.length>1024)return nil;
+       ![profile hasPrefix:@"rendered-utf16-v2|"]||profile.length>1024)return nil;
     NSArray *sections=row[@"linearSections"];
     NSUInteger index=[sections indexOfObject:linear[@"chapter"]];
     if(index==NSNotFound||!sections.count||sections.count>20000)return nil;

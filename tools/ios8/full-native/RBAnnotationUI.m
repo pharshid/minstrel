@@ -1,4 +1,5 @@
 #import "RBAnnotationUI.h"
+#import "RBStudy.h"
 #import "RBAnnotationPresentation.h"
 #import "RBReaderStyle.h"
 #import <math.h>
@@ -358,7 +359,9 @@ static void RBNoteEditor(UIViewController *owner,NSString *quote,NSString *note,
 }
 - (NSString *)tableView:(UITableView *)table titleForDeleteConfirmationButtonForRowAtIndexPath:(NSIndexPath *)index {return @"Delete highlight";}
 - (BOOL)change:(NSDictionary *)row note:(NSString *)note {
-    NSError *error=nil;BOOL saved=[self.store changeAnnotation:row[@"id"] book:self.book note:note error:&error];
+    NSError *error=nil;
+    BOOL saved=note?[self.store changeAnnotation:row[@"id"] book:self.book note:note error:&error]:
+        RBStudyDeleteMark(self.store,self.book,row,&error);
     if(saved)[self reloadNotes];else self.navigationItem.prompt=error.localizedDescription?:@"Could not save this change.";
     return saved;
 }

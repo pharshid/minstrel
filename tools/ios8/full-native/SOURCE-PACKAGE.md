@@ -1,6 +1,6 @@
-# Minstrel Text 0.37.1 source package
+# Minstrel Text 0.38 source package
 
-[Build 38](MILESTONE-0.37.1.md) provides separate ARMv7 binaries for iOS 6.1.3 and iOS 8. Both use the same bundle identifiers. Select one target per device. The isolated test bundle has its own identifier on each platform.
+[Build 39](MILESTONE-0.38.md) targets the iPad mini on iOS 6.1.3. The installable reader and isolated tests have different bundle identifiers. Keep the validation bundle separate from the personal library.
 
 ## Earlier iOS 8 baseline
 
@@ -25,7 +25,7 @@ Include the following paths, using an explicit file allowlist:
 | `graphics/icon/ios/` | The six original Minstrel PNGs listed below, without image conversion. |
 | Repository root | `LICENSE`. The builder packages it as `Minstrel-LICENSE.txt`. |
 
-Exclude `__pycache__`, bytecode, object files, executables, IPA packages, build directories, raw device reports, device backups, account/session data and private publication/audio files. Do not include `tests/evidence/` recursively. The release archive may additionally include an explicit selection of sanitized acceptance summaries for the exported version from that directory; record those exact files in the export manifest. Earlier release summaries remain historical evidence and must not be relabelled as 0.37.1 results. Historical evidence links in the documentation may refer to files omitted from the source archive.
+Exclude `__pycache__`, bytecode, object files, executables, IPA packages, build directories, raw device reports, device backups, account/session data and private publication/audio files. Do not include `tests/evidence/` recursively. The release archive may additionally include an explicit selection of sanitized acceptance summaries for the exported version from that directory; record those exact files in the export manifest. Earlier release summaries remain historical evidence and must not be relabelled as 0.38 results. Historical evidence links in the documentation may refer to files omitted from the source archive.
 
 Do not bundle proprietary Apple SDKs or downloaded toolchains. The old Cordova UI, the other native bridge files, `Objective-Zip/`, the vendored `ZLib/` tree and `tools/ios8/build.py` are not dependencies of this native reader. The native builder compiles MiniZip's `ioapi.c` and `unzip.c`, uses its headers, and links the SDK's zlib. Optional MiniZip AES and bzip2 modes are not enabled.
 
@@ -44,7 +44,7 @@ These existing PNGs are fully opaque. The builder copies them into the app root 
 
 ## Build prerequisites
 
-Use Python 3.7 or later and Git. Supply an ARMv7 iOS toolchain directory containing `bin/clang`, a compatible Apple iPhoneOS SDK, and an `ldid` signer. The current build defaults name an iPhoneOS 10.3 SDK; `--sdk`, `--toolchain` and `--signer` select the locally available paths. The default builder targets `armv7-apple-ios8.0`. With `--ios6` it targets `armv7-apple-ios6.1` and checks API availability at compile time. Each configuration relies on the SDK's frameworks, libxml2, zlib and SQLite.
+Use Python 3.7 or later and Git. Supply an ARMv7 iOS toolchain directory containing `bin/clang`, a compatible Apple iPhoneOS SDK, and an `ldid` signer. The current build defaults name an iPhoneOS 10.3 SDK; `--sdk`, `--toolchain` and `--signer` select the locally available paths. The default builder targets `armv7-apple-ios6.1` and checks API availability at compile time. The `--ios6` switch explicitly selects that same profile. Use `--ios8` for the optional `armv7-apple-ios8.0` target. Each configuration relies on the SDK's frameworks, libxml2, zlib and SQLite.
 
 Two external source checkouts are required under `--refs`:
 
@@ -64,7 +64,7 @@ git clone --depth 1 --branch 1.7.5 https://github.com/Cocoanetics/DTFoundation.g
 
 ## Build for iOS 6.1.3
 
-Pass `--ios6` to the builder, the host runner or the reproducibility checker. The switch selects the older deployment target for compilation, linking and the app manifest. It also selects the classic user interface, foreground networking transport, AVAudioPlayer and staged dependency changes. Use separate output directories for each flavor.
+Use the default target or pass `--ios6` to the builder, host runner or reproducibility checker. The switch selects the older deployment target for compilation, linking and the app manifest. This profile uses the classic user interface, foreground transfers, AVAudioPlayer for local audio and AVPlayer for streams. Use separate output directories for each flavor.
 
 ```sh
 n=tools/ios8/full-native
@@ -114,7 +114,7 @@ CFLAGS='-O2 -Wall -Wextra -Werror' \
   python3 tools/ios8/full-native/tests/run-host.py
 ```
 
-This runs sixteen C suites, two offline OPDS tests, six fixture and user guide tests and a synthetic SQLite recovery check. It needs no iOS SDK, signer, device or external DT source checkout.
+This runs 21 native C suites, 83 offline Python tests and a synthetic SQLite recovery check. It needs no iOS SDK, signer, device or external DT source checkout.
 
 For host checks, a build and two-path reproducibility verification together:
 
@@ -130,6 +130,16 @@ CFLAGS='-O2 -Wall -Wextra -Werror' \
 ```
 
 Unlike direct `build.py`, this runner requires both dependency checkout directories to exist before its optional build/reproducibility steps. The builder still verifies their commits and clean state. `--repro` compares every object and both signed and unsigned IPAs from two fresh staging paths; it does not execute native iOS assertions. The runner's optional builds use the ordinary bundle. To compare validation bundles, invoke `tests/check-reproducible.py` directly with `--validation-bundle` and the same refs/toolchain/SDK/signer options.
+
+## Check the iOS 6 packages
+
+Run this after building both apps from the same commit.
+
+```sh
+python3 -B tools/ios8/full-native/tests/verify-ios6-delivery.py reader/MinstrelText.ipa checks/MinstrelText.ipa
+```
+
+The check compares ARMv7 and deployment metadata, bundle IDs, version numbers, embedded guides, templates, fonts and validation resources. The device installer remains responsible for accepting the signature.
 
 ## Optional fixture and report tools
 

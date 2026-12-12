@@ -27,6 +27,7 @@ UIColor *RBReadingForeground(NSDictionary *options);
 @property(nonatomic,copy) BOOL (^canSelect)(void);
 @property(nonatomic,copy) void (^selectionBegan)(void);
 @property(nonatomic,copy) void (^defineText)(NSString *term);
+@property(nonatomic,copy) void (^studyAction)(NSString *action, NSRange range, NSString *quote);
 @property(nonatomic,copy) void (^highlightText)(NSRange range,NSString *quote);
 @property(nonatomic,copy) BOOL (^canListenFromText)(NSUInteger index);
 @property(nonatomic,copy) void (^listenFromText)(NSUInteger index);
@@ -34,6 +35,8 @@ UIColor *RBReadingForeground(NSDictionary *options);
 - (BOOL)selectWordAtPoint:(CGPoint)point;
 - (void)extendSelectionToPoint:(CGPoint)point;
 - (void)showSelectionMenu;
+// Reapply only exact, complete characters still in the page's visible scope.
+- (BOOL)restoreSelectionAfterReflow:(NSRange)range quote:(NSString *)quote;
 - (void)clearSelection;
 - (BOOL)copySelectionToPasteboard:(UIPasteboard *)pasteboard;
 @end

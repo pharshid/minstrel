@@ -38,6 +38,9 @@ extern NSString * const RBStandaloneAudioSessionWillPlayNotification;
 // its player AND outstanding metadata loads have released the file; callers may
 // use it to enqueue release of an extracted ABZ file lease.
 - (void)loadFilePath:(NSString *)path resumeKey:(NSString *)resumeKey validateSource:(BOOL(^)(void))validateSource released:(void(^)(void))released;
+- (void)loadRemoteURL:(NSURL *)url title:(NSString *)title;
+@property(nonatomic,readonly) BOOL streaming,seekable;
+@property(nonatomic,readonly,copy) NSString *streamStatus;
 - (void)reload;
 - (BOOL)play;
 - (void)pause;

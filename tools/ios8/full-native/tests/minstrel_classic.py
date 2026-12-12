@@ -33,7 +33,7 @@ async def _launch(device, args):
     async with InstallationProxyService(device) as ip:
         app=(await ip.get_apps(application_type="User",bundle_identifiers=[BUNDLE])).get(BUNDLE,{})
         if app.get("CFBundleIdentifier")!=BUNDLE or app.get("CFBundleExecutable")!="NativeText" or (
-                app.get("CFBundleShortVersionString"),app.get("CFBundleVersion"))!=("0.37.1","38"):
+                app.get("CFBundleShortVersionString"),app.get("CFBundleVersion"))!=("0.38","39"):
             raise ValueError("Minstrel Checks is missing")
         root=PurePosixPath(app["Path"])
         if not root.is_absolute() or root.suffix!='.app' or '..' in root.parts:

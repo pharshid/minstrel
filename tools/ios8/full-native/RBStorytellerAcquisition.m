@@ -100,7 +100,7 @@ static NSDate *ModificationDate(NSString *value){
     NSDate *date=[formatter dateFromString:value];
     return date&&Exact([formatter stringFromDate:date],value)?date:nil;
 }
-static NSDictionary *ResponseMetadata(NSDictionary *details,NSHTTPURLResponse *response,BOOL range){
+static NSDictionary *ResponseMetadata(NSDictionary *details,NSHTTPURLResponse *response,BOOL range,uint64_t offset){
     NSURL *origin=RBStorytellerOrigin(details[@"origin"]);
     NSString *book=RBSTReadaloudBookUUID(origin,response.URL);
     if(response.statusCode!=(range?206:200)||!book||!Exact(book,details[@"bookUUID"]))return nil;
@@ -108,7 +108,12 @@ static NSDictionary *ResponseMetadata(NSDictionary *details,NSHTTPURLResponse *r
     NSString *encoding=Header(response,@"Content-Encoding",32),*contentRange=Header(response,@"Content-Range",128);
     NSNumber *expected=Integer(details[@"size"],1,2147483648.0);
     if(!expected||!Digits(size,10)||(encoding&&[encoding caseInsensitiveCompare:@"identity"]!=NSOrderedSame))return nil;
-    if(range){
+    if(range&&offset){
+        uint64_t total=expected.unsignedLongLongValue;
+        if(offset>=total||[size longLongValue]!=(long long)(total-offset))return nil;
+        NSString *tail=[NSString stringWithFormat:@"bytes %llu-%llu/%llu",offset,total-1,total];
+        if(!Exact(contentRange,tail))return nil;
+    }else if(range){
         NSString *exactRange=[NSString stringWithFormat:@"bytes 0-0/%lld",expected.longLongValue];
         if(![size isEqual:@"1"]||!Exact(contentRange,exactRange))return nil;
     }else if(![expected isEqual:@([size longLongValue])]||contentRange)return nil;
@@ -121,8 +126,11 @@ static NSDictionary *ResponseMetadata(NSDictionary *details,NSHTTPURLResponse *r
     m[@"etag"]=etag;m[@"sha256"]=sha;
     return CanonicalMetadata(m);
 }
-NSDictionary *RBSTAcquisitionMetadata(NSDictionary *details,NSHTTPURLResponse *response){return ResponseMetadata(details,response,NO);}
-NSDictionary *RBSTRangeMetadata(NSDictionary *details,NSHTTPURLResponse *response){return ResponseMetadata(details,response,YES);}
+NSDictionary *RBSTAcquisitionMetadata(NSDictionary *details,NSHTTPURLResponse *response){return ResponseMetadata(details,response,NO,0);}
+NSDictionary *RBSTRangeMetadata(NSDictionary *details,NSHTTPURLResponse *response){return ResponseMetadata(details,response,YES,0);}
+NSDictionary *RBSTResumedMetadata(NSDictionary *details,NSHTTPURLResponse *response,uint64_t offset){
+    return offset?ResponseMetadata(details,response,YES,offset):nil;
+}
 NSDictionary *RBSTParseBoundedBookDetail(NSData *data){
     if(!data.length||data.length>RBSTBookDetailLimit||!RBOPDSJSONWithinDepth(data.bytes,data.length))return nil;
     return Dict([NSJSONSerialization JSONObjectWithData:data options:0 error:nil]);
@@ -197,6 +205,11 @@ NSDictionary *RBStorytellerAcquisitionNativeValidation(void){
     checks[@"acquisitionAcceptsActualStorytellerISO8601LastModified"]=@(metadata&&[RBSTAcquisitionMetadata(details,response(iso,200)) isEqual:metadata]);
     iso[@"Content-Length"]=@"1";iso[@"Content-Range"]=@"bytes 0-0/3";
     checks[@"acquisitionAcceptsISO8601RangeMetadata"]=@(metadata&&[RBSTRangeMetadata(details,response(iso,206)) isEqual:metadata]);
+    NSMutableDictionary *tail=[iso mutableCopy];tail[@"Content-Length"]=@"2";tail[@"Content-Range"]=@"bytes 1-2/3";
+    checks[@"acquisitionExactTailRequiresFullHashAndOffset"]=@([RBSTResumedMetadata(details,response(tail,206),1) isEqual:metadata]&&
+        !RBSTResumedMetadata(details,response(tail,206),2)&&!RBSTResumedMetadata(details,response(tail,200),1));
+    [tail removeObjectForKey:@"X-Storyteller-Hash"];
+    checks[@"acquisitionRejectsTailWithoutFullHash"]=@(!RBSTResumedMetadata(details,response(tail,206),1));
     BOOL rejectsDates=YES;
     for(NSString *date in @[@"2026-12-09T12:00:01.000Z",@"2026-12-09T11:59:59.999Z",@"2026-12-09T12:00:00.789Zextra",@"2026-12-09T12:00:00.789+01:00",@"2026-12-32T12:00:00.000Z",@"2026-12-09T12:00:00Z",@"2026-12-09T12:00:00.78Z"]){
         iso[@"Last-Modified"]=date;rejectsDates=rejectsDates&&!RBSTRangeMetadata(details,response(iso,206));
