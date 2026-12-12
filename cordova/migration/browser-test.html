@@ -1,0 +1,37 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Minstrel migration browser smoke test</title>
+<p id="result">Not run</p>
+<script src="../src_minstrel/www/js/rb.storage.js"></script>
+<script src="legacy-storage.js"></script>
+<script>
+(function () {
+    'use strict';
+    var result = document.getElementById('result');
+    var source = window.localStorage, dest = window.sessionStorage;
+    if (source.length || dest.length) {
+        result.textContent = 'Skipped. Use a fresh temporary profile.';
+        return;
+    }
+    var transfer = window.MinstrelMigration, text;
+    var keys = RB.Storage.Keys;
+    try {
+        RB.Storage.setDictionary(keys.LIBRARY_BOOKS, {a: {id: 'a', title: 'Café 📚'}});
+        RB.Storage.setDictionary(RB.Storage.LIBRARY_ITEM_DATA_PREFIX + 'a', {position: {cbz: {image: 42}}});
+        text = transfer.exportLegacy(source, keys);
+        if (!transfer.importSnapshot(dest, text) || transfer.importSnapshot(dest, text) ||
+            transfer.inspect(transfer.current(dest)).items.a.position.cbz.image !== 42 ||
+            !transfer.rollback(dest, text) || dest.length || source.length !== 2) {
+            throw new Error('Storage round trip failed');
+        }
+        result.textContent = 'PASS';
+    } catch (error) {
+        result.textContent = 'FAIL';
+        throw error;
+    } finally {
+        if (text) { transfer.rollback(dest, text); }
+        source.removeItem(keys.LIBRARY_BOOKS);
+        source.removeItem(RB.Storage.LIBRARY_ITEM_DATA_PREFIX + 'a');
+    }
+}());
+</script>
