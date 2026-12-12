@@ -210,12 +210,17 @@ def generate(root, output, stage=None):
         if "Validation" in source.stem:
             continue
         target = stage / source.name if stage else source
+        if stage and target.is_symlink():
+            raise ValueError("Invalid staged source " + source.name)
         if stage and not target.exists():
             target = source
         text = target.read_text(encoding="utf-8")
         converted = convert(source.stem, text, entries)
         if stage and text != converted:
-            if target.is_symlink() or target.resolve().parent != stage.resolve():
+            # A hard link can also alias the source checkout. Only a separate
+            # regular file in this staging directory may be rewritten.
+            if (not target.is_file() or target.stat().st_nlink != 1
+                    or target.resolve().parent != stage.resolve()):
                 raise ValueError("Missing or invalid staged source " + source.name)
             rewrites[target] = converted
     compiler = runpy.run_path(str(HERE / "prepare-user-guide.py"))["compile_guide"]

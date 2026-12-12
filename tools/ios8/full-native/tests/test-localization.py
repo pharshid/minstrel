@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Exercise the same bounded PO decoder as the app and its staging transform."""
+from contextlib import nullcontext
 import os
 from pathlib import Path
+from unittest.mock import patch
 import runpy
 import shlex
 import shutil
@@ -22,6 +24,10 @@ msgstr ""
 '''
 PROGRAM = r'''
 #include <stdio.h>
+#ifdef _WIN32
+#include <io.h>
+#include <fcntl.h>
+#endif
 #include "RBLocalizationPO.h"
 static unsigned char input[RBPOFileLimit+1];
 static int visit(void *ctx,const RBPOEntry *entry){
@@ -33,6 +39,11 @@ static int visit(void *ctx,const RBPOEntry *entry){
     return 1;
 }
 int main(void){
+#ifdef _WIN32
+    /* Pass raw PO bytes to the decoder and preserve its exact line endings. */
+    if (_setmode(_fileno(stdin), _O_BINARY) < 0 ||
+        _setmode(_fileno(stdout), _O_BINARY) < 0) return 100;
+#endif
     const size_t count=fread(input,1,sizeof(input),stdin);
     unsigned translated=0;
     RBPOInfo info;
@@ -178,9 +189,31 @@ label.text=@"Diagnostic";
         self.assertEqual(out.read_bytes(), copy.read_bytes())
         with self.assertRaises(ValueError):
             GENERATE(ROOT, copy, ROOT)
-        (stage / "main.m").unlink()
-        (stage / "main.m").symlink_to(ROOT / "main.m")
+        target = stage / "main.m"
+        target.unlink()
         with self.assertRaises(ValueError):
+            GENERATE(ROOT, copy, stage)
+        # Test a real alias on both platforms, including Windows accounts
+        # without the privilege to create symbolic links.
+        outside = self.folder / "outside.m"
+        outside.write_bytes(original)
+        os.link(outside, target)
+        with self.assertRaises(ValueError):
+            GENERATE(ROOT, copy, stage)
+        self.assertEqual(original, outside.read_bytes())
+        target.unlink()
+        context = nullcontext()
+        try:
+            target.symlink_to(ROOT / "main.m")
+        except OSError as err:
+            if os.name != "nt" or getattr(err, "winerror", None) != 1314:
+                raise
+            # Only mock the OS response for this specific unprivileged case.
+            target.write_bytes(original)
+            original_check = Path.is_symlink
+            context = patch.object(Path, "is_symlink",
+                                   lambda path: path == target or original_check(path))
+        with context, self.assertRaises(ValueError):
             GENERATE(ROOT, copy, stage)
         self.assertEqual(original, (ROOT / "main.m").read_bytes())
 
