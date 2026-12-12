@@ -13,16 +13,19 @@ static void RBIconLine(UIBezierPath *path,CGFloat x1,CGFloat y1,CGFloat x2,CGFlo
     [path moveToPoint:CGPointMake(x1,y1)];[path addLineToPoint:CGPointMake(x2,y2)];
 }
 UIImage *RBReaderIcon(NSString *name,CGFloat side) {
+    return RBReaderIconForOptions(name,side,nil);
+}
+UIImage *RBReaderIconForOptions(NSString *name,CGFloat side,NSDictionary *options) {
     if(!name.length||!isfinite(side)||side<=0||side>256)return nil;
     static NSCache *cache;static dispatch_once_t once;dispatch_once(&once,^{cache=[NSCache new];cache.countLimit=96;});
-    NSString *key=[NSString stringWithFormat:@"%@-%.2f",name,side];UIImage *cached=[cache objectForKey:key];if(cached)return cached;
+    NSString *key=[NSString stringWithFormat:@"%@-%.2f-%d",name,side,(int)RBNightAppearance(options)];
+    UIImage *cached=[cache objectForKey:key];if(cached)return cached;
     UIGraphicsBeginImageContextWithOptions(CGSizeMake(side,side),NO,0);
     CGContextRef context=UIGraphicsGetCurrentContext();if(!context){UIGraphicsEndImageContext();return nil;}
     CGContextScaleCTM(context,side/24.0,side/24.0);
 #ifdef RB_IOS6
-    // Classic UIImage has no template rendering. This blue contrasts against
-    // paper, sepia and night surfaces, including icons replaced during play.
-    UIColor *ink=[UIColor colorWithRed:.13 green:.45 blue:.67 alpha:1];
+    // Classic UIImage does not inherit the control's tint.
+    UIColor *ink=RBReaderAccent(options);
 #else
     UIColor *ink=[UIColor blackColor];
 #endif
@@ -160,8 +163,7 @@ static void RBSetReaderButtonStates(UIButton *button, RBReaderButtonStyle style,
     BOOL primary=style==RBReaderButtonPrimary,chip=style==RBReaderButtonChip;
     UIColor *plate=accent;
 #ifdef RB_IOS6
-    // A light overlaid fill would obscure an untinted glyph on night paper.
-    // Keep the edge bright to distinguish selection and touch feedback.
+    // Keep the background dark behind light, theme-specific glyphs.
     if(RBNightAppearance(options))plate=[UIColor colorWithRed:.15 green:.22 blue:.32 alpha:1];
 #endif
     UIColor *offFill=chip?[plate colorWithAlphaComponent:.025]:clear;

@@ -49,7 +49,7 @@ static NSString *RBSpokenPlaybackTime(double seconds) {
 @property(nonatomic,strong) UIView *topRule;
 @property(nonatomic,copy) NSDictionary *readingOptions;
 @property(nonatomic,readwrite) BOOL scrubbing;
-@property(nonatomic) BOOL following;
+@property(nonatomic) BOOL following,showsPause;
 @property(nonatomic) double sourceTime,sourceDuration;
 @end
 @implementation RBPlaybackControls
@@ -65,8 +65,6 @@ static NSString *RBSpokenPlaybackTime(double seconds) {
         _backButton=[self button:nil label:@"Skip back 15 seconds" action:@selector(back)];
         _playButton=[self button:nil label:@"Play narration" action:@selector(toggle)];
         _forwardButton=[self button:nil label:@"Skip forward 30 seconds" action:@selector(forward)];
-        [_backButton setImage:RBReaderIcon(@"skip-back",26) forState:UIControlStateNormal];
-        [_forwardButton setImage:RBReaderIcon(@"skip-forward",26) forState:UIControlStateNormal];
         _playButton.layer.cornerRadius=22;_playButton.accessibilityIdentifier=@"reader.play";
         _rateButton=[self button:@"1×" label:@"Playback speed" action:@selector(rate)];
         _sleepButton=[self button:@"Sleep" label:@"Sleep timer and automatic rewind" action:@selector(listeningOptions)];
@@ -149,6 +147,9 @@ static NSString *RBSpokenPlaybackTime(double seconds) {
     [self.seekSlider setThumbImage:RBReaderSliderThumb(options,NO) forState:UIControlStateNormal];
     [self.seekSlider setThumbImage:RBReaderSliderThumb(options,YES) forState:UIControlStateHighlighted];
     [self.seekSlider setThumbImage:RBReaderSliderThumb(options,NO) forState:UIControlStateDisabled];
+    [self.backButton setImage:RBReaderIconForOptions(@"skip-back",26,options) forState:UIControlStateNormal];
+    [self.forwardButton setImage:RBReaderIconForOptions(@"skip-forward",26,options) forState:UIControlStateNormal];
+    [self.playButton setImage:RBReaderIconForOptions(self.showsPause?@"pause":@"play",24,options) forState:UIControlStateNormal];
     RBStyleInsetButton(self.playButton,RBReaderButtonPrimary,options);
     for(UIButton *button in @[self.backButton,self.forwardButton,self.rateButton])RBStyleInsetButton(button,RBReaderButtonQuiet,options);
     RBStyleInsetButton(self.sleepButton,RBReaderButtonChip,options);
@@ -163,7 +164,10 @@ static NSString *RBSpokenPlaybackTime(double seconds) {
     BOOL loading=state==RBPlaybackLoading,playing=state==RBPlaybackPlaying;
     BOOL usableTimeline=(playing||state==RBPlaybackPaused||state==RBPlaybackFinished)&&self.sourceDuration>0;
     self.playButton.enabled=listeningAvailable;
-    [self.playButton setImage:RBReaderIcon((loading||playing)?@"pause":@"play",24) forState:UIControlStateNormal];
+    if(self.showsPause!=(loading||playing)){
+        self.showsPause=loading||playing;
+        [self.playButton setImage:RBReaderIconForOptions(self.showsPause?@"pause":@"play",24,self.readingOptions) forState:UIControlStateNormal];
+    }
     self.playButton.alpha=self.playButton.enabled?1:.35;
     self.playButton.accessibilityLabel=loading?@"Pause pending narration":playing?@"Pause narration":@"Play narration";
     self.playButton.accessibilityValue=loading?@"Loading":playing?@"Playing":state==RBPlaybackPaused?@"Paused":state==RBPlaybackFinished?@"Finished":nil;

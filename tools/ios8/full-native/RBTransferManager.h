@@ -9,6 +9,11 @@ NSDictionary *RBTransferQueueValidation(void);
 @interface RBTransferManager : NSObject
 + (instancetype)sharedManager;
 - (void)restore;
+// Signed read-along receipts predate the job queue. Never block Read now
+// while a previous installation's offline copy is being checked.
+- (void)refreshCatalogCopies;
+- (NSString *)catalogPathForURL:(NSURL *)url session:(RBStorytellerSession *)session;
+- (BOOL)checkingCopyForURL:(NSURL *)url session:(RBStorytellerSession *)session;
 - (NSString *)statusForURL:(NSURL *)url session:(RBStorytellerSession *)session;
 // In-memory snapshot of the most recent completed import for this exact session.
 - (NSString *)savedPathForURL:(NSURL *)url session:(RBStorytellerSession *)session;

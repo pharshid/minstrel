@@ -13,6 +13,14 @@ In paged mode the iPad can keep three small, text-only chapters in memory. It pr
 
 Changing the server address, account or edition separates private cache and reading identities. Preparing nearby content never publishes your position. A saved filename cannot authorize a position update.
 
+## Library and display checks
+
+Reviewing the iPad screens exposed a missing Storyteller shortcut. The Library now waits until its actions are configured before loading the sort controls. It updates its toolbar when those actions change. A prepared book can load during a screen transition and waits for the screen to appear before opening. Cancelling the transition releases the prepared result.
+
+An older receipt now shows **Checking…** during background verification. Reading remains available. The catalog, online recovery screen and open reader share the same check. If verification succeeds, **More → Open saved copy** opens the same edition with its existing local records. The test suite checks the toolbar action before and after the view loads, sorting, cancellation and pending copy controls.
+
+The classic theme uses light icons on dark pages and darker icons on paper. Image captions and table headers follow reading preferences within the panel’s space. Long image descriptions scroll separately.
+
 ## Use the available connection
 
 When at least 48 MiB remain, the offline receiver compares one, two and three concurrent requests using 12 MiB of real download data at each width. It favors the fewest connections within 4% of the fastest sample. A sustained throughput drop can trigger up to two more comparisons. Writes remain in order. At most two 4 MiB pieces wait out of order. Up to two books can download at a time.
@@ -25,20 +33,20 @@ The host integration check rebuilt and CRC-checked every entry in the current 1,
 
 ## Physical iPad results
 
-On the paired iPad mini running iOS 6.1.3, the Windows Storyteller gateway passed the system trust check. The authenticated reading test requested 980,073 bytes for the Moby Dick title. The cold native render took 3.95 seconds. Catalog preparation took 3.86 seconds in a separate run. Opening the prepared title then took 0.102 seconds. These timings exclude the approval step, UI animations and display drawing.
+On the paired iPad mini running iOS 6.1.3, the Windows Storyteller gateway passed the system trust check. The authenticated reading test requested 980,073 bytes for the Moby Dick title. The cold native render took 4.01 seconds. Catalog preparation took 3.85 seconds in a separate run. Opening the prepared title then took 0.100 seconds. These timings exclude the approval step, UI animations and display drawing.
 
-The first two chapters matched all 106 and 64 narration cues. Both audio tracks were cached in 4.93 seconds and the player prepared them silently. The adjacent chapter took 0.477 seconds to prepare. Once prepared, text retrieval on the worker took 0.53 ms forward and 0.62 ms back. Independent renders took 0.432 and 0.650 seconds. Forward and back navigation sent no new requests. The test read only two audio tracks and made no server position writes.
+The first two chapters matched all 106 and 64 narration cues. Both audio tracks were cached in 4.92 seconds and the player prepared them silently. The adjacent chapter took 0.469 seconds to prepare. Once prepared, text retrieval on the worker took 0.50 ms forward and 0.68 ms back. Independent renders took 0.432 and 0.657 seconds. Forward and back navigation sent no new requests. The test read only two audio tracks and made no server position writes.
 
 The synthetic Wi-Fi transfer measured actual device writes. Each row represents a full 84,094,247-byte test file. Rates are in megabits per second. The one-, two- and three-request samples are part of the transfer.
 
 | Run | One | Two | Three | Selected | Overall | Retries |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Normal | 37.73 | 38.92 | 33.42 | 1 | 36.36 | 0 |
-| Interrupted | 39.85 | 36.73 | 36.08 | 1 | 31.79 | 1 |
+| Normal | 37.36 | 35.44 | 37.54 | 1 | 35.04 | 0 |
+| Interrupted | 31.25 | 29.07 | 31.18 | 1 | 30.13 | 1 |
 
-The normal run used one connection after measuring a two-connection gain below 4%. In the second run the test server closed one request after sending the first MiB of a 4 MiB range. The receiver kept that MiB. Both runs transferred exactly 84,508,874 bytes inclusive of reading setup, used up to three concurrent requests and passed the independent disk check. The test used the hotspot and an isolated Windows listener. It did not repeat the full personal book download.
+The normal run used one connection after measuring a three-connection gain under 0.5%. The interrupted run selected one connection as the fastest sample. In the second run the test server closed one request after sending the first MiB of a 4 MiB range. The receiver kept that MiB. Both runs transferred exactly 84,508,874 bytes inclusive of reading setup, used up to three concurrent requests and passed the independent disk check. The test used the hotspot and an isolated Windows listener. It did not repeat the full personal book download.
 
-The catalog validated the original title, author, cover, 145 sections and 137 timed sections. The original file’s SHA-256 verification took 46.54 seconds. The separate cold catalog scan read 1,058,262 bytes across the reference and test fixtures. The isolated development build could not persist a Keychain session. Session-only access worked, so expect a new approval after quitting.
+The catalog validated the original title, author, cover, 145 sections and 137 timed sections. The original file’s SHA-256 verification runs separately from the cold catalog scan. See the `catalog` entry in `device-results.json` for both measurements. The isolated development build could not persist a Keychain session. Session-only access worked, so expect a new approval after quitting.
 
 See [host checks](VERIFICATION.md), [iPad validation](REMOTE-VALIDATION.md) and the release’s `device-results.json` for the acceptance record. [Build 40](MILESTONE-0.39.md) has its own measurements.
 

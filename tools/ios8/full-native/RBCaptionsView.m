@@ -40,6 +40,7 @@ static NSTextAlignment RBCaptionAlignment(NSString *text) {
         _captionText=@"";_cueIdentifier=@"";_chapterTitle=@"";_message=@"";
         _readingOptions=RBValidatedReadingOptions(@{});
         _chapterLabel=[UILabel new];
+        _chapterLabel.backgroundColor=[UIColor clearColor];_chapterLabel.opaque=NO;
         _chapterLabel.numberOfLines=2;
 #ifndef RB_IOS6
         // UILabel on 6.1 raises an exception for NSTextAlignmentNatural.

@@ -783,6 +783,7 @@ void RBSTCancelValidationTransfer(id transfer){
 static NSString *RBDownloadCaption(NSString *state) {
     if(!state)return RBL(@"Download");
     if([state isEqual:@"Saved"])return RBL(@"Saved");
+    if([state isEqual:@"Checking"])return RBL(@"Checking…");
     if([state isEqual:@"Queued"])return RBL(@"Queued");
     if([state isEqual:@"Downloading"])return RBL(@"Downloading");
     if([state isEqual:@"Verifying"])return RBL(@"Verifying");
@@ -853,12 +854,16 @@ static NSArray *SavedFeeds(void) {
     NSString *icon=!status?@"download":[status isEqual:@"Saved"]?@"check":nil;
     BOOL local=self.hasOfflineCopy&&[status isEqual:@"Saved"];
     NSString *caption=RBDownloadCaption(status);
-    NSString *label=local?[NSString stringWithFormat:RBL(@"Read saved copy of %@"),self.textLabel.text]:
+    BOOL checking=[status isEqual:@"Checking"];
+    NSString *label=checking?[NSString stringWithFormat:RBL(@"Checking the saved copy of %@"),self.textLabel.text]:
+        local?[NSString stringWithFormat:RBL(@"Read saved copy of %@"),self.textLabel.text]:
         status?[NSString stringWithFormat:RBL(@"%@, %@. Open downloads"),self.textLabel.text,caption]:
         [NSString stringWithFormat:RBL(@"Download %@ for offline reading"),self.textLabel.text];
     RBStyleActionButton(self.offlineButton,icon,caption,label);
     RBStyleInsetButton(self.offlineButton,RBReaderButtonChip,nil);
-    self.offlineButton.accessibilityHint=local?RBL(@"Opens the copy on this iPad."):status?RBL(@"Shows the download queue."):RBL(@"Saves a complete copy on this iPad.");
+    self.offlineButton.enabled=!checking;
+    self.offlineButton.accessibilityHint=checking?RBL(@"You can read now while this copy is verified."):
+        local?RBL(@"Opens the copy on this iPad."):status?RBL(@"Shows the download queue."):RBL(@"Saves a complete copy on this iPad.");
 }
 @end
 
@@ -1316,6 +1321,7 @@ static NSArray *SavedFeeds(void) {
         cell.readButton.accessibilityHint=local?RBL(@"Opens the copy on this iPad."):RBL(@"Opens the book without waiting for a full download.");
     }
     NSString *status=[[RBTransferManager sharedManager] statusForURL:url session:self.storytellerSession];
+    if(!local&&!status&&[[RBTransferManager sharedManager] checkingCopyForURL:url session:self.storytellerSession])status=@"Checking";
     [cell showDownloadState:status?:(local?@"Saved":nil)];
 }
 - (void)offlineCopiesChanged {[self queueChanged:nil];}
@@ -1359,6 +1365,9 @@ static NSArray *SavedFeeds(void) {
         [self tableView:self.tableView didSelectRowAtIndexPath:index];return;
     }
     if(status){[self showDownloads];return;}
+    if([[RBTransferManager sharedManager] checkingCopyForURL:url session:self.storytellerSession]){
+        [self queueChanged:nil];return;
+    }
     // Enqueue in place so the reader can start another book immediately.
     RBTransferController *queue=[[RBTransferController alloc] initWithImportCompletion:self.importCompletion];
     [queue enqueueURL:url kind:RBOPDSEPUB title:row[@"title"] session:self.storytellerSession];
@@ -1483,7 +1492,11 @@ NSDictionary *RBOPDSCatalogUIValidation(void) {
         [cell.offlineButton.currentTitle isEqual:RBL(@"Download")];
     [cell showDownloadState:@"Queued"];
     BOOL state=[cell.offlineButton.currentTitle isEqual:RBL(@"Queued")];
+    [cell showDownloadState:@"Checking"];
+    BOOL protected=!cell.offlineButton.enabled&&cell.readButton.enabled&&
+        [cell.offlineButton.currentTitle isEqual:RBL(@"Checking…")]&&cell.offlineButton.accessibilityHint.length>0;
     [cell showDownloadState:nil];
+    protected=protected&&cell.offlineButton.enabled;
     catalog.offlinePath=^NSString *(NSURL *target,RBStorytellerSession *session){
         return !session&&[target isEqual:url]?@"sample.epub":nil;
     };
@@ -1496,6 +1509,7 @@ NSDictionary *RBOPDSCatalogUIValidation(void) {
     [checks addEntriesFromDictionary:@{@"opdsCatalogReadNowOnce":@(opens==1&&!catalog.transfer),
              @"opdsCatalogSeparateOfflineButton":@(controls&&state&&[cell.offlineButton.currentTitle isEqual:RBL(@"Download")]),
              @"opdsCatalogOfflineCopyShown":@(saved),
+             @"opdsCatalogCheckingKeepsReadEnabled":@(protected),
              @"opdsCatalogReadEligibility":@(requiresReader&&[catalog canReadOnline:epub]&&
                  ![catalog canReadOnline:@{@"URL":url,@"kind":@(RBOPDSMP3)}]&&
                  ![catalog canReadOnline:@{@"URL":[NSURL URLWithString:@"http://books.example/title.epub"],@"kind":@(RBOPDSEPUB)}])}];

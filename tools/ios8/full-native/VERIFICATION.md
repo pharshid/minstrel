@@ -21,6 +21,8 @@ CFLAGS='-O2 -Wall -Wextra -Werror' \
 
 Follow [Remote validation](REMOTE-VALIDATION.md) for the isolated build. Verify that two warm requests use distinct request IDs in the same live session. Each cold test must change sessions. Require a real foreground transition for the background cases. Review every screenshot separately. Preserve unavailable, manual, external and unsupported entries in the result. Record how long a remote EPUB takes to display the first readable page, then check forward and backward navigation, offline saving, and recovery after interruption. Check the completed file against its source. Use the [build 39 results](MILESTONE-0.38.md) and [device evidence](tests/evidence/0.38-device-results.json) only for historical comparison.
 
+For **catalog-synthetic**, verify that the Storyteller shortcut calls its target before and after the library has appeared, and after sorting. In **library-observation**, confirm the direct Storyteller button alongside Sources and Refresh. Inspect both playback themes, the separate caption view, the image description and the table headings. Synthetic tests must keep the reading action available during verification of a previous download.
+
 ### Check a local read-along without a device
 
 From `tools/ios8/full-native` on Linux, set `EPUB` to an authorized local file and `OUT` to a private build directory. This optional integration test uses the same range directory parser and MiniZip as the app. It verifies every member, including CRC and exact size, using anonymous temporary archives. Its output contains only counts and sizes.

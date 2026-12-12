@@ -131,6 +131,46 @@ static void RBCheckReadingRelocation(NSString *root,NSString *source,NSMutableDi
     NSDictionary *stale=RBCatalogRows(records,activities,nil).firstObject;
     RBCheck(checks,@"relocationRejectsWrongManualAnchor",stale&&![stale[@"readingComplete"] boolValue]&&![stale[@"readingKnown"] boolValue]);
 }
+// Match the reader's setup order using only the two generated catalog rows.
+// Send through the real UIKit targets, never through an account or a URL.
+static BOOL RBTapStorytellerItem(RBLibraryController *list) {
+    UIBarButtonItem *match=nil;
+    for(UIBarButtonItem *item in list.navigationItem.rightBarButtonItems){
+        if(![NSStringFromSelector(item.action) isEqual:@"openStoryteller"])continue;
+        if(match)return NO;
+        match=item;
+    }
+    return match.enabled&&match.title.length&&match.accessibilityLabel.length&&match.target==list&&
+        [[UIApplication sharedApplication] sendAction:match.action to:match.target from:match forEvent:nil];
+}
+static void RBCheckLibraryShortcut(NSMutableDictionary *checks,NSDictionary *a,NSDictionary *b) {
+    __block NSUInteger loads=0,early=0,late=0;
+    RBLibraryController *list=[[RBLibraryController alloc] initWithLoader:^(RBLibraryLoadCompletion done){
+        loads++;done(a&&b?@[a,b]:@[],nil,nil);
+    } selection:nil];
+    list.sortMode=@"title";
+    list.storytellerRequested=^{early++;};
+    RBCheck(checks,@"libraryConfigurationDefersLoading",!list.isViewLoaded&&!loads);
+    (void)list.view;
+    RBCheck(checks,@"libraryStorytellerBeforeLoad",RBTapStorytellerItem(list)&&early==1&&loads==1);
+    UISegmentedControl *sort=nil;
+    for(UIView *view in list.tableView.tableHeaderView.subviews)
+        if([view isKindOfClass:UISegmentedControl.class]&&[view.accessibilityIdentifier isEqual:@"library-sort"])
+            sort=(UISegmentedControl *)view;
+    RBCheck(checks,@"libraryInitialTitleSort",sort.selectedSegmentIndex==1&&list.visibleRows.count==2&&
+        [list.visibleRows.firstObject isEqual:b]);
+    list.storytellerRequested=nil;
+    BOOL removed=list.navigationItem.rightBarButtonItems.count==2;
+    for(UIBarButtonItem *item in list.navigationItem.rightBarButtonItems)
+        if([NSStringFromSelector(item.action) isEqual:@"openStoryteller"])removed=NO;
+    RBCheck(checks,@"libraryStorytellerRemoved",removed);
+    list.storytellerRequested=^{late++;};
+    RBCheck(checks,@"libraryStorytellerAfterLoad",RBTapStorytellerItem(list)&&early==1&&late==1);
+    sort.selectedSegmentIndex=2;
+    [sort sendActionsForControlEvents:UIControlEventValueChanged];
+    RBCheck(checks,@"librarySortAfterShortcutChange",loads==1&&[list.sortMode isEqual:@"author"]&&
+        [list.visibleRows.firstObject isEqual:a]&&RBTapStorytellerItem(list)&&early==1&&late==2);
+}
 void RBRunLibraryValidation(UIViewController *host){
     NSString *documents=RBDir(NSDocumentDirectory),*runID=[NSUUID UUID].UUIDString;
     BOOL synthetic=NO;
@@ -342,6 +382,7 @@ void RBRunLibraryValidation(UIViewController *host){
         BOOL cleaned=[fm removeItemAtPath:root error:nil];
         RBCheck(checks,@"temporaryCopiesRemoved",cleaned);
         dispatch_async(dispatch_get_main_queue(),^{
+            if(synthetic)RBCheckLibraryShortcut(checks,a,b);
             // Exercise the real table controller, including the cover row
             // and distinct accessibility progress labels, at device size.
             RBLibraryController *list=[[RBLibraryController alloc] initWithLoader:^(RBLibraryLoadCompletion done){done(rows,coldStats,nil);} selection:nil];

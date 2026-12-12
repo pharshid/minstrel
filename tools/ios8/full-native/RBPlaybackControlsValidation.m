@@ -80,6 +80,21 @@ NSDictionary *RBValidatePlaybackControls(void) {
         }
     }
     checks[@"followOnOffTitlesRemainVisibleInEveryThemeAndWidth"]=@(followTitleVisible);
+#ifdef RB_IOS6
+    // The last update above left the dock playing on night paper.
+    NSData *nightPause=UIImagePNGRepresentation([view.playButton imageForState:UIControlStateNormal]);
+    NSData *nightSkip=UIImagePNGRepresentation([view.forwardButton imageForState:UIControlStateNormal]);
+    update(RBPlaybackPaused,60,NO);
+    NSData *nightPlay=UIImagePNGRepresentation([view.playButton imageForState:UIControlStateNormal]);
+    [view applyReadingOptions:@{@"theme":@"day"}];
+    NSData *dayPlay=UIImagePNGRepresentation([view.playButton imageForState:UIControlStateNormal]);
+    NSData *daySkip=UIImagePNGRepresentation([view.forwardButton imageForState:UIControlStateNormal]);
+    update(RBPlaybackPlaying,60,NO);
+    NSData *dayPause=UIImagePNGRepresentation([view.playButton imageForState:UIControlStateNormal]);
+    checks[@"classicPlaybackGlyphsFollowThemeAndState"]=@(nightPause.length&&nightSkip.length&&nightPlay.length&&
+        dayPlay.length&&daySkip.length&&dayPause.length&&![nightPlay isEqual:dayPlay]&&![nightSkip isEqual:daySkip]&&
+        ![nightPause isEqual:dayPause]&&![nightPlay isEqual:nightPause]&&![dayPlay isEqual:dayPause]);
+#endif
     [view applyReadingOptions:@{@"theme":@"day"}];
     update(RBPlaybackPlaying,60,NO);UIImage *offBackground=[view.followButton backgroundImageForState:UIControlStateNormal];
     BOOL followOff=!view.followButton.selected&&!(view.followButton.accessibilityTraits&UIAccessibilityTraitSelected)&&[view.followButton.accessibilityValue hasPrefix:@"Off."];

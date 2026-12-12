@@ -12,12 +12,13 @@ typedef enum {RBOpenRetry,RBOpenSaved,RBOpenSignIn} RBOpenAction;
 @property(nonatomic,strong) RBStorytellerSession *account;
 @property(nonatomic,copy) void(^opened)(RBTextAudit *publication);
 @property(nonatomic,strong) RBRemotePublication *pending;
+@property(nonatomic,strong) RBTextAudit *readyBook;
 @property(nonatomic,strong) UIActivityIndicatorView *spinner;
 @property(nonatomic,strong) UILabel *status;
 @property(nonatomic,strong) UIButton *retry,*download;
 @property(nonatomic,copy) NSString *failure,*missingPath;
 @property(nonatomic) RBOpenAction primary;
-@property(nonatomic) BOOL queued,finished,resumeOnActive;
+@property(nonatomic) BOOL queued,finished,resumeOnActive,appeared;
 @end
 @implementation RBOnlineOpen
 - (instancetype)initWithURL:(NSURL *)url title:(NSString *)title session:(RBStorytellerSession *)session
@@ -60,9 +61,19 @@ typedef enum {RBOpenRetry,RBOpenSaved,RBOpenSignIn} RBOpenAction;
     [super viewWillAppear:animated];
     if(self.failure)[self refreshActions];else [self begin];
 }
+- (void)viewDidAppear:(BOOL)animated {
+    [super viewDidAppear:animated];
+    self.appeared=YES;
+    UIApplicationState state=UIApplication.sharedApplication.applicationState;
+    if(self.resumeOnActive&&state==UIApplicationStateActive)[self begin];
+    else [self deliverReadyBook:state];
+}
+- (void)cancelPending {
+    [self.pending cancel];self.pending=nil;self.readyBook=nil;
+}
 - (void)viewWillDisappear:(BOOL)animated {
     [super viewWillDisappear:animated];
-    self.resumeOnActive=NO;[self.pending cancel];self.pending=nil;
+    self.appeared=NO;self.resumeOnActive=NO;[self cancelPending];
 }
 - (void)dealloc {
     [[NSNotificationCenter defaultCenter] removeObserver:self];
@@ -71,11 +82,13 @@ typedef enum {RBOpenRetry,RBOpenSaved,RBOpenSignIn} RBOpenAction;
 - (void)backgrounded:(NSNotification *)note {
     if(!self.pending)return;
     self.resumeOnActive=YES;
-    [self.pending cancel];self.pending=nil;
+    [self cancelPending];
 }
 - (void)activated:(NSNotification *)note {
     if(self.navigationController.topViewController!=self||!self.view.window)return;
-    if(self.resumeOnActive)[self begin];else [self refreshActions];
+    if(self.resumeOnActive)[self begin];
+    else if(self.readyBook)[self deliverReadyBook:UIApplicationStateActive];
+    else [self refreshActions];
 }
 - (NSString *)savedPath {
     if(!self.offlinePath||!self.openSaved||(self.account&&!self.account.isValid))return nil;
@@ -88,7 +101,9 @@ typedef enum {RBOpenRetry,RBOpenSaved,RBOpenSignIn} RBOpenAction;
     self.queued=queued;
     self.status.text=expired?RBL(@"Sign in to Storyteller again to read this book."):saved?RBL(@"This book is ready to read offline."):self.failure;
     [self.retry setTitle:expired?RBL(@"Sign in again"):saved?RBL(@"Open saved copy"):RBL(@"Try again") forState:UIControlStateNormal];
-    [self.download setTitle:queued?RBL(@"View downloads"):RBL(@"Download for offline reading") forState:UIControlStateNormal];
+    BOOL checking=!expired&&!saved&&!queued&&[[RBTransferManager sharedManager] checkingCopyForURL:self.url session:self.account];
+    [self.download setTitle:checking?RBL(@"Checking the saved copy…"):queued?RBL(@"View downloads"):RBL(@"Download for offline reading") forState:UIControlStateNormal];
+    self.download.enabled=!checking;
     self.retry.hidden=NO;self.download.hidden=expired||saved;
 }
 - (void)refreshActions {
@@ -127,7 +142,7 @@ typedef enum {RBOpenRetry,RBOpenSaved,RBOpenSignIn} RBOpenAction;
     BOOL wasQueued=self.queued;
     [self refreshActions];
     // An intervening completion or cancellation must not start a new job.
-    if(self.download.hidden||wasQueued!=self.queued)return;
+    if(self.download.hidden||!self.download.enabled||wasQueued!=self.queued)return;
     RBTransferController *queue=[[RBTransferController alloc] initWithImportCompletion:nil];
     if(!self.queued)[queue enqueueURL:self.url kind:RBOPDSEPUB title:self.title session:self.account];
     [self.navigationController pushViewController:queue animated:YES];
@@ -137,6 +152,20 @@ typedef enum {RBOpenRetry,RBOpenSaved,RBOpenSignIn} RBOpenAction;
     [self.spinner stopAnimating];self.navigationItem.leftBarButtonItem=nil;
     [self refreshActions];
     UIAccessibilityPostNotification(UIAccessibilityAnnouncementNotification,self.status.text);
+}
+// A warm preview can finish during the navigation push. Keep ownership of
+// the cancellable request until the reader can safely dismiss this sheet.
+- (void)deliverReadyBook:(UIApplicationState)state {
+    if(!self.readyBook||!self.pending||!self.appeared||self.finished||state!=UIApplicationStateActive||
+       self.navigationController.topViewController!=self||self.isMovingFromParentViewController||
+       self.isBeingDismissed||self.navigationController.isBeingDismissed)return;
+    if(self.pending.cancelled||(self.account&&!self.account.valid)||!self.opened){
+        [self cancelPending];[self showFailure:nil];return;
+    }
+    RBTextAudit *book=self.readyBook;
+    self.readyBook=nil;self.pending=nil;self.finished=YES;
+    [self.spinner stopAnimating];self.navigationItem.leftBarButtonItem=nil;
+    self.opened(book);
 }
 - (void)begin {
     if(self.pending||self.finished)return;
@@ -156,19 +185,18 @@ typedef enum {RBOpenRetry,RBOpenSaved,RBOpenSignIn} RBOpenAction;
         BOOL ok=book.chapterPaths.count>0;
         dispatch_async(dispatch_get_main_queue(),^{
             RBOnlineOpen *page=weakSelf;
-            if(!page||page.pending!=pending||page.navigationController.topViewController!=page)return;
-            page.pending=nil;
-            if(ok&&!pending.cancelled&&(!page.account||page.account.valid)&&page.opened){
-                page.finished=YES;[page.spinner stopAnimating];page.navigationItem.leftBarButtonItem=nil;
-                page.opened(book);return;
+            if(!page||page.pending!=pending)return;
+            if(ok){
+                page.readyBook=book;
+                [page deliverReadyBook:UIApplication.sharedApplication.applicationState];return;
             }
-            [pending cancel];[page showFailure:problem.localizedDescription];
+            [page cancelPending];[page showFailure:problem.localizedDescription];
         });
     }});
 }
 - (void)back {
     self.finished=YES;self.resumeOnActive=NO;
-    [self.pending cancel];self.pending=nil;
+    [self cancelPending];
     [self.navigationController popViewControllerAnimated:YES];
 }
 @end
@@ -189,6 +217,32 @@ NSDictionary *RBOnlineOpenValidation(void) {
     BOOL missing=!page.download.hidden&&[page.retry.currentTitle isEqual:RBL(@"Try again")]&&[page.download.currentTitle isEqual:RBL(@"Download for offline reading")];
     page.account=[RBStorytellerSession new];[page refreshActions];
     BOOL expired=page.download.hidden&&[page.retry.currentTitle isEqual:RBL(@"Sign in again")];
+
+    // Exercise a fully cached result without dispatching a real open.
+    __block NSUInteger opens=0;
+    RBTextAudit *book=[RBTextAudit new];
+    RBOnlineOpen *fast=[[RBOnlineOpen alloc] initWithURL:url title:@"Fixture" session:nil
+        opened:^(RBTextAudit *result){if(result==book)opens++;}];
+    UINavigationController *nav=[[UINavigationController alloc] initWithRootViewController:fast];
+    RBRemotePublication *first=[[RBRemotePublication alloc] initWithURL:url session:nil];
+    fast.pending=first;fast.readyBook=book;
+    [fast deliverReadyBook:UIApplicationStateActive];
+    BOOL held=!opens&&fast.pending==first&&fast.readyBook==book&&!fast.finished;
+    [fast backgrounded:nil];
+    BOOL interrupted=first.cancelled&&!fast.readyBook&&!fast.pending&&fast.resumeOnActive;
+    fast.resumeOnActive=NO;fast.appeared=YES;
+    RBRemotePublication *second=[[RBRemotePublication alloc] initWithURL:url session:nil];
+    fast.pending=second;fast.readyBook=book;
+    [fast deliverReadyBook:UIApplicationStateInactive];
+    held=held&&!opens&&fast.pending==second&&fast.readyBook==book;
+    [fast deliverReadyBook:UIApplicationStateActive];
+    [fast deliverReadyBook:UIApplicationStateActive];
+    BOOL once=nav.topViewController==fast&&opens==1&&fast.finished&&!fast.pending&&!fast.readyBook&&!second.cancelled;
+    RBRemotePublication *last=[[RBRemotePublication alloc] initWithURL:url session:nil];
+    page.pending=last;page.readyBook=book;page.opened=fast.opened;
+    [page back];
+    BOOL cancelled=last.cancelled&&!page.pending&&!page.readyBook&&page.finished&&opens==1;
     return @{@"opdsOpenRecoveryUsesQueue":@(queue),@"opdsOpenRecoveryUsesSavedCopy":@(saved&&missing),
-             @"opdsOpenRecoveryExpiredSession":@(expired)};
+             @"opdsOpenRecoveryExpiredSession":@(expired),@"opdsWarmOpenWaitsForAppearance":@(held&&once),
+             @"opdsWarmOpenCancellation":@(interrupted&&cancelled)};
 }

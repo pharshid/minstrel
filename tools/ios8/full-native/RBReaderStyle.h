@@ -1,12 +1,13 @@
 #import <UIKit/UIKit.h>
 
-// Native iOS 8 visual vocabulary. Icons are drawn at the requested size and
-// returned as templates, so the caller's tint and accessibility labels apply.
+// Use the reader theme where the background follows a book's settings.
+// Classic UIKit draws the ink directly. iOS 8 uses template rendering.
 // Names: library, contents, appearance, more, back, forward, play, pause,
 // skip-back, skip-forward, bookmark, search, close, follow, headphones,
 // caption, expand, collapse, settings, download, note, moon. Unknown names
 // return nil. Icon-only controls must still provide an accessibility label.
 UIImage *RBReaderIcon(NSString *name, CGFloat side);
+UIImage *RBReaderIconForOptions(NSString *name, CGFloat side, NSDictionary *options);
 UIColor *RBReaderAccent(NSDictionary *options);
 UIColor *RBReaderSecondary(NSDictionary *options);
 UIColor *RBReaderSeparator(NSDictionary *options);

@@ -4,6 +4,10 @@
 #import "RBParallelDownload.h"
 #import "RBTransferRecord.h"
 #import "RBStorytellerLogin.h"
+#import "RBLocalLibrary.h"
+#import "RBLocalization.h"
+#import "RBStorytellerAcquisition.h"
+#import "RBRemotePublication.h"
 #import "RBStandaloneAudioSession.h"
 #import "RBAudiobooks.h"
 #import "RBReaderStyle.h"
@@ -72,6 +76,9 @@ static NSString *TimeLeft(double seconds) {
 // network tasks share the serial transfer queue for writes and state changes.
 @interface RBTransferManager ()
 @property(nonatomic,strong) NSMutableArray *jobs;
+@property(nonatomic,strong) NSMutableDictionary *verifiedCopies,*olderCopies,*checkingCopies;
+@property(nonatomic,strong) dispatch_queue_t verificationWorker;
+@property(nonatomic) BOOL scanningCopies;
 @property(nonatomic) BOOL restoring,restored,background,ownsIdleTimer,requestedCheckpoint;
 @property(nonatomic) UIBackgroundTaskIdentifier checkpointTask;
 @property(nonatomic) uint64_t nextTicket;
@@ -92,6 +99,81 @@ static NSString *TimeLeft(double seconds) {
            [job.savedIdentity isEqual:RBPublicationFileIdentity(job.savedPath)])return job.savedPath;
     }
     return nil;
+}
+// Reading and offline acquisition share this index even if the user dismisses
+// the catalog before an older receipt has finished verification. The UI never
+// waits for the full book digest. Only the matching offline action is held.
+- (void)notifyCatalogCopies {
+    [[NSNotificationCenter defaultCenter] postNotificationName:RBTransferQueueChangedNotification object:self];
+}
+- (void)refreshCatalogCopies {
+    if(self.scanningCopies)return;
+    self.scanningCopies=YES;
+    dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_LOW,0),^{@autoreleasepool{
+        NSString *docs=NSSearchPathForDirectoriesInDomains(NSDocumentDirectory,NSUserDomainMask,YES).firstObject;
+        NSMutableDictionary *matches=[NSMutableDictionary dictionary],*older=[NSMutableDictionary dictionary];
+        for(NSDictionary *entry in [RBLocalLibrary books]){
+            NSString *file=entry[@"path"];
+            if(![file.stringByDeletingLastPathComponent isEqual:docs])continue;
+            NSDictionary *proof=RBSTLoadAcquiredBinding(RBSTBindingDirectory(),file.lastPathComponent);
+            NSArray *fields=[proof[@"fingerprint"] componentsSeparatedByString:@":"];
+            if(fields.count!=3||![fields[1] isEqual:[entry[@"bytes"] stringValue]])continue;
+            NSString *key=[RBRemotePublication catalogKeyForBinding:proof];
+            if(!key)continue;
+            NSString *known=[RBLocalLibrary verifiedOnlineKeyForPath:file identity:entry[@"identity"]];
+            if([known isEqual:[RBRemotePublication readingKeyForBinding:proof]])matches[key]=entry;
+            else if(!known)older[key]=@[entry,proof];
+        }
+        dispatch_async(dispatch_get_main_queue(),^{
+            self.scanningCopies=NO;
+            self.verifiedCopies=matches;self.olderCopies=older;
+            [self notifyCatalogCopies];
+        });
+    }});
+}
+- (void)finishCheckingCopy:(NSArray *)candidate key:(NSString *)key approved:(BOOL)ok {
+    if(self.checkingCopies[key]!=candidate)return;
+    [self.checkingCopies removeObjectForKey:key];
+    // A rescan during verification may have replaced this source. In that
+    // case the new candidate must receive its own decision.
+    if([self.olderCopies[key] isEqual:candidate]){
+        [self.olderCopies removeObjectForKey:key];
+        if(ok)self.verifiedCopies[key]=candidate[0];
+    }
+    [self notifyCatalogCopies];
+}
+- (NSString *)catalogPathForURL:(NSURL *)url session:(RBStorytellerSession *)session {
+    if(session&&!session.valid)return nil;
+    NSString *saved=[self savedPathForURL:url session:session];
+    if(saved)return saved;
+    NSString *key=[RBRemotePublication catalogKeyForURL:url session:session];
+    if(!key)return nil;
+    NSDictionary *entry=self.verifiedCopies[key];
+    if(entry&&[entry[@"identity"] isEqual:RBPublicationFileIdentity(entry[@"path"])])return entry[@"path"];
+    NSArray *candidate=self.olderCopies[key];
+    if(candidate&&!self.checkingCopies[key]){
+        if(!self.checkingCopies)self.checkingCopies=[NSMutableDictionary dictionary];
+        if(!self.verificationWorker){
+            self.verificationWorker=dispatch_queue_create("minstrel.catalog.verify",DISPATCH_QUEUE_SERIAL);
+            dispatch_set_target_queue(self.verificationWorker,dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_LOW,0));
+        }
+        self.checkingCopies[key]=candidate;
+        dispatch_async(self.verificationWorker,^{@autoreleasepool{
+            NSDictionary *item=candidate[0];
+            BOOL ok=[RBLocalLibrary verifyHistoricalPath:item[@"path"] identity:item[@"identity"] binding:candidate[1]
+                cancelled:^BOOL{return !session.valid;}];
+            dispatch_async(dispatch_get_main_queue(),^{
+                [self finishCheckingCopy:candidate key:key approved:ok];
+            });
+        }});
+    }
+    return nil;
+}
+- (BOOL)checkingCopyForURL:(NSURL *)url session:(RBStorytellerSession *)session {
+    if(!session.valid)return NO;
+    NSString *key=[RBRemotePublication catalogKeyForURL:url session:session];
+    if(!key||[self catalogPathForURL:url session:session])return NO;
+    return self.scanningCopies||self.checkingCopies[key]!=nil;
 }
 - (NSString *)statusForURL:(NSURL *)url session:(RBStorytellerSession *)session {
     NSString *status=nil;
@@ -328,6 +410,13 @@ static NSString *TimeLeft(double seconds) {
 - (RBOPDSTransfer *)newTask {return [RBQueueTestTask new];}
 - (void)changed {}
 @end
+@interface RBCopyFixtureSession : RBStorytellerSession
+@end
+@implementation RBCopyFixtureSession
+- (BOOL)isValid {return YES;}
+- (NSURL *)origin {return RBStorytellerOrigin(@"https://catalog.example");}
+- (NSString *)userID {return @"11111111-1111-4111-8111-111111111111";}
+@end
 @interface RBQueueTestSession : RBStorytellerSession
 @end
 @implementation RBQueueTestSession
@@ -395,7 +484,29 @@ NSDictionary *RBTransferQueueValidation(void) {
     [meter progress:1024 total:4096 at:1];[meter progress:2048 total:4096 at:2];
     BOOL rate=meter.speed==1024&&[meter.message rangeOfString:@"2 s left"].location!=NSNotFound;
     [meter progress:256 total:4096 at:3];
+    // The test manager owns a synthetic pending receipt. No job, file or
+    // authenticated service is involved in these state transitions.
+    RBTransferManager *index=[RBQueueTestManager new];
+    RBCopyFixtureSession *reader=[RBCopyFixtureSession new];
+    NSURL *one=[NSURL URLWithString:@"https://catalog.example/api/v2/books/22222222-2222-4222-8222-222222222222/files?format=readaloud"];
+    NSURL *two=[NSURL URLWithString:@"https://catalog.example/api/v2/books/33333333-3333-4333-8333-333333333333/files?format=readaloud"];
+    NSString *copyKey=[RBRemotePublication catalogKeyForURL:one session:reader];
+    index.scanningCopies=YES;
+    BOOL duringScan=[index checkingCopyForURL:one session:reader]&&![index checkingCopyForURL:one session:nil]&&
+        ![index checkingCopyForURL:a.record.source session:reader];
+    index.scanningCopies=NO;
+    NSArray *receipt=@[@{@"path":@"unused.epub"},@{}];
+    index.checkingCopies=[NSMutableDictionary dictionary];
+    if(copyKey)index.checkingCopies[copyKey]=receipt;
+    index.olderCopies=[index.checkingCopies mutableCopy];
+    BOOL scoped=[index checkingCopyForURL:one session:reader]&&![index checkingCopyForURL:two session:reader];
+    if(copyKey)[index finishCheckingCopy:@[] key:copyKey approved:NO];
+    BOOL stillPending=[index checkingCopyForURL:one session:reader];
+    if(copyKey)[index finishCheckingCopy:receipt key:copyKey approved:NO];
+    BOOL released=![index checkingCopyForURL:one session:reader]&&!index.checkingCopies.count&&!index.olderCopies.count;
     return @{@"transferTwoJobsOneRangeWindow":@(capped),@"transferNoDuplicateURL":@(unique),
+        @"transferLocalCheckProtectsOnlySignedReadaloud":@(duringScan&&scoped),
+        @"transferLocalCheckRejectsStaleAndReleasesFailure":@(stillPending&&released),
         @"transferReplacedFileIsNotSaved":@(replaced),@"transferSavedPathSessionAndCopy":@(saved),@"transferQueuePhases":@(phases),@"transferPauseBeforeReuse":@(drains),
         @"transferResumeFIFO":@(fair),@"transferForegroundResume":@(lifecycle),
         @"transferIgnoresOldCallbacks":@(stale),@"transferCancelAtPublication":@(cancelling),
@@ -457,6 +568,9 @@ NSDictionary *RBTransferQueueValidation(void) {
     url=RBOPDSURL(url.absoluteString,nil);
     if(!url||!RBOPDSFileExtension(kind)||(session&&![session authorizationForURL:url])){
         self.navigationItem.prompt=@"Unsupported file or address";return;
+    }
+    if(kind==RBOPDSEPUB&&[[RBTransferManager sharedManager] checkingCopyForURL:url session:session]){
+        self.navigationItem.prompt=RBL(@"Checking the saved copy on this iPad. You can read now.");return;
     }
     RBTransferJob *job=[RBTransferJob new];job.session=session;job.imported=self.imported;
     job.record=[[RBTransferRecord alloc] initWithURL:url kind:kind title:title.length?title:@"Publication" sessionOnly:session!=nil];

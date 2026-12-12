@@ -179,7 +179,9 @@ label.text=@"Diagnostic";
         self.assertIn('RBL(@"Sepia")', controls)
         transport = (stage / "RBPlaybackControls.m").read_text(encoding="utf-8")
         self.assertIn('RBL(@"Follow: Off")', transport)
-        self.assertIn('RBReaderIcon(@"skip-back"', transport)
+        for icon in ("skip-back", "skip-forward"):
+            self.assertIn(f'RBReaderIconForOptions(@"{icon}",26,options)', transport)
+            self.assertNotIn(f'RBL(@"{icon}")', transport)
         self.assertNotIn("RBL(RBL(", transport)
         self.assertIn(f"en:0/{count}:2:2 ", self.decode(out.read_bytes()))
         for key in ("Language", "Replay introduction", "Reading and listening progress", "%@ topic"):

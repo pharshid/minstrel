@@ -148,13 +148,14 @@ static CGFloat RBLibraryHeightForBook(NSDictionary *book,CGFloat rowWidth) {
 @property(nonatomic) BOOL searchEditing;
 @property(nonatomic,strong) UILabel *status;
 @property(nonatomic,strong) UIView *headerView,*footerView;
-@property(nonatomic,strong) UIBarButtonItem *refreshItem,*sourcesItem;
+@property(nonatomic,strong) UIBarButtonItem *refreshItem,*sourcesItem,*storytellerItem;
 @property(nonatomic) BOOL loading,refreshAgain,appeared;
 @property(nonatomic) CGFloat measuredWidth;
 @property(nonatomic,strong) NSDictionary *statistics;
 @property(nonatomic,strong) NSError *loadError;
 @end
 @implementation RBLibraryController
+@synthesize storytellerRequested=_storytellerRequested;
 - (instancetype)initWithLoader:(RBLibraryLoader)loader selection:(void(^)(NSDictionary *))selection {
     if((self=[super initWithStyle:UITableViewStylePlain])){
         self.title=@"Library";self.loader=loader;self.selection=selection;
@@ -171,9 +172,11 @@ static CGFloat RBLibraryHeightForBook(NSDictionary *book,CGFloat rowWidth) {
     self.refreshItem.accessibilityLabel=@"Refresh library";
     self.sourcesItem=[[UIBarButtonItem alloc] initWithTitle:@"Sources" style:UIBarButtonItemStylePlain target:self action:@selector(openSources:)];
     self.sourcesItem.accessibilityHint=@"Audiobooks, comics and online catalogs";
-    UIBarButtonItem *online=[[UIBarButtonItem alloc] initWithTitle:@"Storyteller" style:UIBarButtonItemStylePlain target:self action:@selector(openStoryteller)];
-    online.accessibilityLabel=@"Storyteller library";online.accessibilityHint=@"Read online or download for offline use";
-    self.navigationItem.rightBarButtonItems=self.storytellerRequested?@[self.sourcesItem,online,self.refreshItem]:@[self.sourcesItem,self.refreshItem];
+    self.storytellerItem=[[UIBarButtonItem alloc] initWithTitle:@"Storyteller" style:UIBarButtonItemStylePlain target:self action:@selector(openStoryteller)];
+    self.storytellerItem.accessibilityLabel=@"Storyteller library";
+    self.storytellerItem.accessibilityHint=@"Read online or download for offline use";
+    self.storytellerItem.accessibilityIdentifier=@"library-storyteller";
+    [self updateLibraryButtons];
     self.tableView.rowHeight=RBLibraryRowHeight();
     self.headerView=[[UIView alloc] initWithFrame:CGRectMake(0,0,self.tableView.bounds.size.width,104)];
     self.headerView.backgroundColor=self.tableView.backgroundColor;
@@ -210,6 +213,15 @@ static CGFloat RBLibraryHeightForBook(NSDictionary *book,CGFloat rowWidth) {
     if(self.appeared&&self.navigationController.topViewController==self&&
        !self.isBeingDismissed&&!self.navigationController.isBeingDismissed)[self refreshCatalog];
 }
+- (void)updateLibraryButtons {
+    if(!self.sourcesItem||!self.refreshItem||!self.storytellerItem)return;
+    self.navigationItem.rightBarButtonItems=self.storytellerRequested?
+        @[self.sourcesItem,self.storytellerItem,self.refreshItem]:@[self.sourcesItem,self.refreshItem];
+}
+- (void)setStorytellerRequested:(void (^)(void))action {
+    _storytellerRequested=[action copy];
+    if(self.isViewLoaded)[self updateLibraryButtons];
+}
 - (void)openStoryteller {if(self.storytellerRequested)self.storytellerRequested();}
 - (void)typeSizeChanged:(NSNotification *)note {
     self.tableView.rowHeight=RBLibraryRowHeight();self.status.font=[UIFont preferredFontForTextStyle:UIFontTextStyleFootnote];
@@ -239,6 +251,9 @@ static CGFloat RBLibraryHeightForBook(NSDictionary *book,CGFloat rowWidth) {
 - (void)updateSortControl {self.sortControl.selectedSegmentIndex=[self.sortMode isEqual:@"title"]?1:[self.sortMode isEqual:@"author"]?2:[self.sortMode isEqual:@"series"]?3:0;}
 - (void)setSortMode:(NSString *)mode {
     _sortMode=[@[@"recent",@"title",@"author",@"series"] containsObject:mode?:@""]?[mode copy]:@"recent";
+    // Sorting is configured before the library actions. Asking for self.view
+    // here used to load the table early and miss the Storyteller button.
+    if(!self.isViewLoaded)return;
     [self updateSortControl];[self updateRows];
 }
 - (void)sortChanged:(UISegmentedControl *)sender {self.sortMode=@[@"recent",@"title",@"author",@"series"][MAX(0,MIN(3,sender.selectedSegmentIndex))];if(self.sortModeChanged)self.sortModeChanged(self.sortMode);}

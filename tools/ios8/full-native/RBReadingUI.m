@@ -571,6 +571,23 @@ NSUInteger RBNarrationCueAtTextIndex(NSUInteger index,NSArray *cues,NSDictionary
 - (void)done {[self dismissViewControllerAnimated:YES completion:nil];}
 @end
 
+// Classic UILabel may supply an opaque white background of its own.
+static UILabel *RBTablePanelLabel(void) {
+    UILabel *label=[UILabel new];label.opaque=NO;label.backgroundColor=[UIColor clearColor];
+    label.numberOfLines=0;label.lineBreakMode=NSLineBreakByWordWrapping;
+    return label;
+}
+static UIFont *RBPanelCaptionFont(NSDictionary *options) {
+    UIFont *preferred=[UIFont preferredFontForTextStyle:UIFontTextStyleFootnote];
+    CGFloat size=MIN(22,MAX(17,[options[@"fontSize"] doubleValue]-3));
+    return preferred.pointSize>=size?preferred:[UIFont systemFontOfSize:size];
+}
+static UIFont *RBTableHeadingFont(NSDictionary *options) {
+    return [UIFont boldSystemFontOfSize:MIN(20,MAX(16,[options[@"fontSize"] doubleValue]-5))];
+}
+static UIFont *RBTableRowFont(NSDictionary *options) {
+    return [UIFont boldSystemFontOfSize:MIN(18,MAX(15,[options[@"fontSize"] doubleValue]-7))];
+}
 static CGFloat RBTableLabelHeight(NSString *text,UIFont *font,CGFloat width) {
     if(!text.length)return font.lineHeight;
     CGRect rect=[text boundingRectWithSize:CGSizeMake(MAX(1,width),CGFLOAT_MAX)
@@ -587,8 +604,8 @@ static CGFloat RBTableFieldsHeight(NSArray *fields,CGFloat width,NSDictionary *o
     if(!fields.count)return 64;
     NSUInteger columns=width>=560?2:1,groups=(fields.count+columns-1)/columns;
     CGFloat gap=10,cardGap=8,cardWidth=(width-gap*(columns-1))/columns;
-    UIFont *heading=[UIFont systemFontOfSize:12],*value=RBTableValueFont(options);
-    CGFloat total=10+16+8;
+    UIFont *heading=RBTableHeadingFont(options),*value=RBTableValueFont(options);
+    CGFloat total=10+ceil(RBTableRowFont(options).lineHeight)+8;
     for(NSUInteger group=0;group<groups;group++){
         CGFloat groupHeight=64;
         for(NSUInteger column=0;column<columns;column++){
@@ -611,8 +628,7 @@ static CGFloat RBTableFieldsHeight(NSArray *fields,CGFloat width,NSDictionary *o
 @implementation RBTableFieldCard
 - (instancetype)initWithFrame:(CGRect)frame {
     if((self=[super initWithFrame:frame])){
-        _headingLabel=[UILabel new];_headingLabel.numberOfLines=0;_headingLabel.lineBreakMode=NSLineBreakByWordWrapping;
-        _valueLabel=[UILabel new];_valueLabel.numberOfLines=0;_valueLabel.lineBreakMode=NSLineBreakByWordWrapping;
+        _headingLabel=RBTablePanelLabel();_valueLabel=RBTablePanelLabel();
         [self addSubview:_headingLabel];[self addSubview:_valueLabel];
         self.layer.cornerRadius=9;self.layer.borderWidth=1/[UIScreen mainScreen].scale;
     }return self;
@@ -620,7 +636,7 @@ static CGFloat RBTableFieldsHeight(NSArray *fields,CGFloat width,NSDictionary *o
 - (void)configure:(NSDictionary *)field options:(NSDictionary *)options {
     self.options=options;
     self.headingLabel.text=field[@"heading"];self.valueLabel.text=field[@"value"];
-    self.headingLabel.font=[UIFont systemFontOfSize:12];
+    self.headingLabel.font=RBTableHeadingFont(options);
     self.headingLabel.textColor=RBReaderSecondary(options);
     self.valueLabel.font=RBTableValueFont(options);
     self.valueLabel.textColor=RBReadingForeground(options);
@@ -652,7 +668,10 @@ static CGFloat RBTableFieldsHeight(NSArray *fields,CGFloat width,NSDictionary *o
 - (instancetype)initWithStyle:(UITableViewCellStyle)style reuseIdentifier:(NSString *)reuseIdentifier {
     if((self=[super initWithStyle:style reuseIdentifier:reuseIdentifier])){
         self.selectionStyle=UITableViewCellSelectionStyleNone;
-        self.rowLabel=[UILabel new];self.rowLabel.font=[UIFont boldSystemFontOfSize:11];
+        self.rowLabel=RBTablePanelLabel();self.rowLabel.numberOfLines=1;
+#ifdef RB_IOS6
+        self.backgroundView=[UIView new];
+#endif
         [self.contentView addSubview:self.rowLabel];self.cards=[NSMutableArray array];
     }return self;
 }
@@ -669,7 +688,7 @@ static CGFloat RBTableFieldsHeight(NSArray *fields,CGFloat width,NSDictionary *o
     }
     self.backgroundColor=RBReadingBackground(options);self.contentView.backgroundColor=self.backgroundColor;
     self.rowLabel.text=[NSString stringWithFormat:@"ROW %lu",(unsigned long)row];
-    self.rowLabel.textColor=RBReaderSecondary(options);
+    self.rowLabel.font=RBTableRowFont(options);self.rowLabel.textColor=RBReaderSecondary(options);
     NSMutableArray *spoken=[NSMutableArray array];
     for(NSDictionary *field in fields)[spoken addObject:[NSString stringWithFormat:@"%@: %@",field[@"heading"],field[@"value"]]];
     self.isAccessibilityElement=YES;self.accessibilityLabel=[spoken componentsJoinedByString:@". "];
@@ -682,8 +701,9 @@ static CGFloat RBTableFieldsHeight(NSArray *fields,CGFloat width,NSDictionary *o
     CGFloat width=MAX(1,self.contentView.bounds.size.width-24),gap=10,verticalGap=8;
     NSUInteger columns=width>=560?2:1,groups=(self.cards.count+columns-1)/columns;
     CGFloat cardWidth=(width-gap*(columns-1))/columns,y=10;
-    self.rowLabel.frame=CGRectMake(12,y,width,16);y+=24;
-    UIFont *heading=[UIFont systemFontOfSize:12],*value=RBTableValueFont(self.options);
+    CGFloat rowHeight=ceil(self.rowLabel.font.lineHeight);
+    self.rowLabel.frame=CGRectMake(12,y,width,rowHeight);y+=rowHeight+8;
+    UIFont *heading=RBTableHeadingFont(self.options),*value=RBTableValueFont(self.options);
     for(NSUInteger group=0;group<groups;group++){
         CGFloat groupHeight=64;
         for(NSUInteger column=0;column<columns;column++){
@@ -720,7 +740,8 @@ static CGFloat RBTableFieldsHeight(NSArray *fields,CGFloat width,NSDictionary *o
 - (void)viewDidLoad {
     [super viewDidLoad];
     self.navigationItem.rightBarButtonItem=[[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemDone target:self action:@selector(done)];
-    self.view.backgroundColor=RBReadingBackground(self.options);self.tableView.backgroundColor=self.view.backgroundColor;
+    RBStyleTableView(self.tableView);
+    self.tableView.backgroundColor=RBReadingBackground(self.options);
     self.tableView.separatorStyle=UITableViewCellSeparatorStyleNone;
 #ifndef RB_IOS6
     self.tableView.rowHeight=UITableViewAutomaticDimension;
@@ -730,7 +751,7 @@ static CGFloat RBTableFieldsHeight(NSArray *fields,CGFloat width,NSDictionary *o
     if([self.tableData[@"complex"] boolValue])[notices addObject:@"Merged cells are repeated under each affected column."];
     if([self.tableData[@"truncated"] boolValue])[notices addObject:@"This table exceeds the native detail limit; only the first portion is shown."];
     if(notices.count){
-        UILabel *label=[UILabel new];label.numberOfLines=0;label.font=[UIFont preferredFontForTextStyle:UIFontTextStyleFootnote];
+        UILabel *label=RBTablePanelLabel();label.font=RBPanelCaptionFont(self.options);
         label.textColor=RBReaderSecondary(self.options);label.text=[notices componentsJoinedByString:@"\n"];
         UIView *header=[[UIView alloc] initWithFrame:CGRectMake(0,0,self.tableView.bounds.size.width,60)];
         self.noticeLabel=label;[header addSubview:label];
@@ -738,7 +759,7 @@ static CGFloat RBTableFieldsHeight(NSArray *fields,CGFloat width,NSDictionary *o
         [self layoutNoticeHeader];
     }
     if(!self.rows.count){
-        UILabel *empty=[UILabel new];empty.numberOfLines=0;empty.textAlignment=NSTextAlignmentCenter;
+        UILabel *empty=RBTablePanelLabel();empty.textAlignment=NSTextAlignmentCenter;
         empty.font=[UIFont preferredFontForTextStyle:UIFontTextStyleBody];empty.textColor=RBReaderSecondary(self.options);
         empty.text=@"This table contains no readable rows.";self.tableView.backgroundView=empty;
     }
@@ -770,9 +791,9 @@ static CGFloat RBTableFieldsHeight(NSArray *fields,CGFloat width,NSDictionary *o
     CGSize measured=[label sizeThatFits:CGSizeMake(textWidth,CGFLOAT_MAX)];
     CGFloat height=MAX(48,ceil(measured.height)+24);
     BOOL changed=fabs(header.frame.size.width-width)>.5||fabs(header.frame.size.height-height)>.5;
+    label.frame=CGRectMake(20,12,textWidth,ceil(measured.height));
     if(changed){
         header.frame=CGRectMake(0,0,width,height);
-        label.frame=CGRectMake(20,12,textWidth,ceil(measured.height));
         self.tableView.tableHeaderView=header;
     }
 }
@@ -789,7 +810,7 @@ static CGFloat RBTableFieldsHeight(NSArray *fields,CGFloat width,NSDictionary *o
 @property(nonatomic,strong) NSDictionary *options;
 @property(nonatomic,strong) UIScrollView *scrollView;
 @property(nonatomic,strong) UIImageView *imageView;
-@property(nonatomic,strong) UILabel *caption;
+@property(nonatomic,strong) UITextView *caption;
 @property(nonatomic) CGSize lastViewport;
 @end
 @implementation RBReaderImageController
@@ -804,7 +825,12 @@ static CGFloat RBTableFieldsHeight(NSArray *fields,CGFloat width,NSDictionary *o
     self.imageView=[[UIImageView alloc] initWithImage:self.image];self.imageView.contentMode=UIViewContentModeScaleAspectFit;
     self.imageView.isAccessibilityElement=YES;self.imageView.accessibilityLabel=self.imageDescription;self.imageView.accessibilityTraits=UIAccessibilityTraitImage;self.imageView.accessibilityHint=@"Pinch to enlarge the image.";
     [self.scrollView addSubview:self.imageView];[self.view addSubview:self.scrollView];
-    self.caption=[UILabel new];self.caption.text=self.imageDescription;self.caption.numberOfLines=3;self.caption.textAlignment=NSTextAlignmentCenter;self.caption.font=[UIFont preferredFontForTextStyle:UIFontTextStyleFootnote];self.caption.textColor=RBReadingForeground(self.options);
+    // A read-only text view can scroll long alt text independently of image zoom.
+    self.caption=[[UITextView alloc] initWithFrame:CGRectZero];self.caption.editable=NO;
+    self.caption.dataDetectorTypes=UIDataDetectorTypeNone;
+    self.caption.opaque=NO;self.caption.backgroundColor=[UIColor clearColor];
+    self.caption.font=RBPanelCaptionFont(self.options);self.caption.textColor=RBReadingForeground(self.options);
+    self.caption.textAlignment=NSTextAlignmentCenter;self.caption.text=self.imageDescription;
     [self.view addSubview:self.caption];
 }
 - (void)viewDidLayoutSubviews {
@@ -813,11 +839,18 @@ static CGFloat RBTableFieldsHeight(NSArray *fields,CGFloat width,NSDictionary *o
 #ifndef RB_IOS6
     top=self.topLayoutGuide.length;
 #endif
-    CGFloat width=self.view.bounds.size.width,height=MAX(60,self.view.bounds.size.height-top-80);
-    self.scrollView.frame=CGRectMake(0,top,width,height);self.caption.frame=CGRectMake(20,top+height,width-40,72);
+    CGFloat width=self.view.bounds.size.width,available=self.view.bounds.size.height-top;
+    if(width<=0||available<=0)return;
+    CGFloat captionWidth=MAX(1,width-24);
+    CGFloat textHeight=RBTableLabelHeight(self.imageDescription,self.caption.font,captionWidth-24);
+    CGFloat captionHeight=self.imageDescription.length?MIN(ceil(textHeight)+24,floor(available*.28)):0;
+    CGFloat height=available-captionHeight;
+    self.caption.frame=CGRectMake(12,top+height,captionWidth,captionHeight);
+    self.scrollView.frame=CGRectMake(0,top,width,height);
     if(!CGSizeEqualToSize(self.lastViewport,self.scrollView.bounds.size)){
         self.lastViewport=self.scrollView.bounds.size;self.scrollView.zoomScale=1;
-        self.imageView.frame=CGRectMake(12,12,MAX(1,width-24),MAX(1,height-24));self.scrollView.contentSize=CGSizeMake(width,height);
+        self.imageView.frame=CGRectMake(8,8,MAX(1,width-16),MAX(1,height-16));
+        self.scrollView.contentSize=CGSizeMake(width,height);
     }
 }
 - (UIView *)viewForZoomingInScrollView:(UIScrollView *)scrollView {return self.imageView;}
