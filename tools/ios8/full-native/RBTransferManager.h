@@ -4,6 +4,7 @@
 
 // Job state changes and status lookups run on the main thread.
 extern NSString *const RBTransferQueueChangedNotification;
+extern NSString *const RBTransferSavedNotification;
 NSDictionary *RBTransferQueueValidation(void);
 @interface RBTransferManager : NSObject
 + (instancetype)sharedManager;

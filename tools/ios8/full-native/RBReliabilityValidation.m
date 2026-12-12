@@ -65,6 +65,27 @@ static void CheckProgress(RBTextAudit *book,NSString *name,RBLibraryCatalog *cat
     checks[[name stringByAppendingString:@"LengthsStored"]]=@(recorded&&a>0);
 }
 
+// Exercise a lost write in the disposable generation of the bundled single
+// fixture. Keep its size unchanged so a length-only shortcut would fail.
+static void CheckDisposableCache(RBTextAudit *book,NSMutableDictionary *checks) {
+    NSString *chapter=book.chapterPaths.firstObject;
+    NSString *file=chapter?[book.cache stringByAppendingPathComponent:chapter]:nil;
+    NSData *original=file?[NSData dataWithContentsOfFile:file]:nil;
+    NSMutableData *damaged=[original mutableCopy];
+    if(damaged.length)((unsigned char *)damaged.mutableBytes)[0]^=1;
+    BOOL changed=damaged.length&&[damaged writeToFile:file atomically:YES];
+    RBTextAudit *repaired=[RBTextAudit new];
+    BOOL rebuilt=changed&&[repaired prepareBookAtPath:book.bookPath error:nil]&&
+        !repaired.structureCacheHit&&!repaired.indexCacheHit&&
+        ![repaired.cache isEqual:book.cache]&&
+        [original isEqualToData:[NSData dataWithContentsOfFile:[repaired.cache stringByAppendingPathComponent:chapter]]];
+    checks[@"damagedCacheMemberRebuilt"]=@(rebuilt);
+    RBTextAudit *warm=[RBTextAudit new];
+    checks[@"repairedCacheIndexReused"]=@(rebuilt&&[warm prepareBookAtPath:book.bookPath error:nil]&&
+        warm.structureCacheHit&&warm.indexCacheHit&&[warm.cache isEqual:repaired.cache]&&
+        [[warm renderChapter:chapter error:nil][@"text"] length]>0);
+}
+
 NSDictionary *RBRunReliabilityValidation(void) {
     NSBundle *bundle=[NSBundle mainBundle];
     if(![bundle.bundleIdentifier isEqual:@"local.dev.minstreltext.validation"])return @{@"ok":@NO};
@@ -140,8 +161,10 @@ NSDictionary *RBRunReliabilityValidation(void) {
                 checks[@"failedCRCLeavesReadableWarmGeneration"]=@(restored&&reopen.structureCacheHit&&
                     [[reopen renderChapter:reopen.chapterPaths.firstObject error:nil][@"text"] length]>0);
             }
-        }else if(linear)CheckProgress(book,name,catalog,checks);
-        else if(multiple)checks[@"firstPackageOnly"]=@([book.bookTitle isEqual:@"R1 multiple"]);
+        }else if(linear){
+            CheckProgress(book,name,catalog,checks);
+            if([name isEqual:@"single"])CheckDisposableCache(book,checks);
+        }else if(multiple)checks[@"firstPackageOnly"]=@([book.bookTitle isEqual:@"R1 multiple"]);
     }
     catalog=nil;
     checks[@"cleanup"]=@(made&&[fm removeItemAtPath:scratch error:nil]);

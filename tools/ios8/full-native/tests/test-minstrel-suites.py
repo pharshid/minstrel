@@ -99,7 +99,7 @@ class SuiteContract(unittest.TestCase):
         self.assertEqual(diagnostic["args"], ["--verify-storyteller-network"])
         self.assertEqual(diagnostic["group"], "automatic")
         self.assertEqual(diagnostic["report"], "native-storyteller-network.plist")
-        for name in ("storyteller-health", "storyteller-live", "storyteller-reader-live"):
+        for name in ("storyteller-health", "storyteller-live", "storyteller-reader-live", "online-live", "online-fixture"):
             self.assertEqual(self.by_name[name]["group"], "external")
 
     def test_dispatch_boundaries(self):

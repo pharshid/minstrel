@@ -18,6 +18,9 @@ static NSError *Unavailable(void) {
 static NSError *Expired(void) {
     return RangeError(NSURLErrorUserAuthenticationRequired,@"Sign in to Storyteller again to read this book.");
 }
+static NSError *Denied(void) {
+    return RangeError(NSURLErrorNoPermissionsToReadFile,@"This server did not grant access to this book.");
+}
 static NSError *Changed(void) {
     return RangeError(NSURLErrorBadServerResponse,@"This edition changed or the server cannot send part of the book. Reopen it or download it for offline reading.");
 }
@@ -97,7 +100,7 @@ static BOOL TransientError(NSError *error) {
 @property(nonatomic,strong) NSMutableData *buffer;
 @property(nonatomic) uint64_t start;
 @property(nonatomic) NSUInteger count;
-@property(nonatomic) BOOL done,retry;
+@property(nonatomic) BOOL done,retry,unauthorized;
 @property(nonatomic,strong) NSError *error;
 - (void)launchOn:(NSOperationQueue *)queue;
 - (void)finish:(NSError *)error retry:(BOOL)retry;
@@ -141,8 +144,11 @@ static BOOL TransientError(NSError *error) {
     if(!self.done&&[challenge.protectionSpace.authenticationMethod isEqual:NSURLAuthenticationMethodServerTrust]) {
         [challenge.sender performDefaultHandlingForAuthenticationChallenge:challenge];
     }else{
+        NSHTTPURLResponse *http=(NSHTTPURLResponse *)challenge.failureResponse;
+        self.unauthorized=[http isKindOfClass:NSHTTPURLResponse.class]&&http.statusCode==401&&
+            [http.URL.absoluteString isEqual:self.request.URL.absoluteString];
         [challenge.sender cancelAuthenticationChallenge:challenge];
-        [self finish:Expired() retry:NO];
+        [self finish:self.unauthorized?Expired():Denied() retry:NO];
     }
 }
 - (void)connection:(NSURLConnection *)connection didReceiveResponse:(NSURLResponse *)response {
@@ -156,7 +162,8 @@ static BOOL TransientError(NSError *error) {
     }
     NSHTTPURLResponse *http=(NSHTTPURLResponse *)response;
     NSInteger status=http.statusCode;
-    if(status==401||status==403){[self finish:Expired() retry:NO];return;}
+    if(status==401){self.unauthorized=YES;[self finish:Expired() retry:NO];return;}
+    if(status==403){[self finish:Denied() retry:NO];return;}
     if(status==408||status==500||status==502||status==503||status==504) {
         [self finish:Unavailable() retry:YES];return;
     }
@@ -263,7 +270,12 @@ static BOOL TransientError(NSError *error) {
             [delivery addOperationWithBlock:^{[item finish:Stopped() retry:NO];}];
         }else if(_cancelled)failure=Stopped();
         else if(_session&&!_session.isValid)failure=Expired();
-        else if(item.error){failure=item.error;retry=item.retry;}
+        else if(item.error){
+            // Only a 401 for this exact authenticated URL can expire this
+            // in-memory session. A denied title leaves other books readable.
+            if(item.unauthorized&&_session&&RBStorytellerSameOrigin(_session.origin,_url))[_session invalidate];
+            failure=item.error;retry=item.retry;
+        }
         else if(_edition&&![_edition isEqual:item.edition])failure=Changed();
         else {
             if(!_edition)_edition=item.edition;
@@ -311,6 +323,10 @@ NSDictionary *RBRangeClientValidation(void) {
     RBRangeAttempt *redirect=[RBRangeAttempt new];redirect.gate=[NSCondition new];redirect.request=request;
     NSURLRequest *foreign=[NSURLRequest requestWithURL:[NSURL URLWithString:@"https://other.invalid/file"]];
     BOOL refused=![redirect approveRequest:foreign redirect:reply(302,@{})];
+    RBRangeAttempt *expired=[RBRangeAttempt new],*denied=[RBRangeAttempt new];
+    for(RBRangeAttempt *test in @[expired,denied]){
+        test.gate=[NSCondition new];test.request=request;[test receiveResponse:reply(test==expired?401:403,@{})];
+    }
     return @{
         @"rangeHTTPSAndNoCookies":@(request&&!request.HTTPShouldHandleCookies&&
             ![request valueForHTTPHeaderField:@"Authorization"]&&
@@ -319,6 +335,9 @@ NSDictionary *RBRangeClientValidation(void) {
             [[request valueForHTTPHeaderField:@"Range"] isEqual:@"bytes=2147483646-2147483647"]&&
             ![[RBRangeClient alloc] initWithURL:[NSURL URLWithString:@"http://fixture.invalid/file"] session:nil]&&
             ![[RBRangeClient alloc] initWithURL:[NSURL URLWithString:@"https://reader@fixture.invalid/file"] session:nil]),
+        @"rangeDeniedBookPreservesLogin":@(expired.done&&expired.unauthorized&&!expired.retry&&
+            expired.error.code==NSURLErrorUserAuthenticationRequired&&denied.done&&!denied.unauthorized&&
+            !denied.retry&&denied.error.code==NSURLErrorNoPermissionsToReadFile),
         @"rangeNoRedirects":@(refused&&redirect.done&&redirect.error&&!redirect.retry),
         @"rangeExactEdition":@(edition&&[edition[@"sha256"] isEqual:sha]&&
             [ResponseEdition(tail,2147483646ULL,2,edition) isEqual:edition]&&

@@ -316,10 +316,17 @@ static NSAttributedString *RBTableBreaks(NSAttributedString *source) {
             NSString *fragment=cue[@"fragment"],*resource=cue[@"audio"];
             NSNumber *begin=cue[@"begin"],*end=cue[@"end"];
             if(![fragment isKindOfClass:[NSString class]]||!fragment.length||
-                !RBSafeCachedMember(resource)||![@[@"m4a",@"mp3"] containsObject:resource.pathExtension.lowercaseString]||
+                ![resource isKindOfClass:[NSString class]]||!resource.length||resource.length>4096||
                 ![begin isKindOfClass:[NSNumber class]]||![end isKindOfClass:[NSNumber class]]||
                 !RBSMILValidSeconds(begin.doubleValue)||!RBSMILValidSeconds(end.doubleValue)||end.doubleValue<=begin.doubleValue)return NO;
-            [audio addObject:resource];
+            // Members enter the set only after validation. A nonliteral match
+            // must still pass every path check, even on a Unicode alias.
+            NSString *verified=[audio member:resource];
+            if(verified!=resource&&(!verified||verified.length!=resource.length||
+               [verified compare:resource options:NSLiteralSearch]!=NSOrderedSame)){
+                if(!RBSafeCachedMember(resource)||![@[@"m4a",@"mp3"] containsObject:resource.pathExtension.lowercaseString])return NO;
+                [audio addObject:resource];
+            }
         }
     }
     NSDictionary *titles=index[@"chapterTitles"];
@@ -381,9 +388,9 @@ static NSAttributedString *RBTableBreaks(NSAttributedString *source) {
     // slot and cannot evict a prepared decoder. No audio session is started.
     NSError *problem=nil;
     @try {
-        NSString *source=self.online?[self.online audioArchive:member error:&problem]:self.bookPath;
-        NSArray *extracted=source?[self.archive extractArchive:source intoFolder:folder mode:@"selected"
-                                  options:@{@"entries":@[member],@"maximumMemberBytes":@(limit)} error:&problem]:nil;
+        NSArray *extracted=self.online?[self.online extractAudio:member inFolder:folder maximumBytes:limit error:&problem]:
+            [self.archive extractArchive:self.bookPath intoFolder:folder mode:@"selected"
+                 options:@{@"entries":@[member],@"maximumMemberBytes":@(limit)} error:&problem];
         if(extracted){
             NSString *filePath=[folder stringByAppendingPathComponent:member];
             NSDictionary *attributes=[fm attributesOfItemAtPath:filePath error:&problem];
@@ -523,7 +530,10 @@ static NSString *RBPublicationCacheRoot(void) {
             if(!entries)return NO;
             members=[self.archive extractArchive:self.bookPath intoFolder:self.cache mode:@"selected"
                 options:@{@"entries":entries} error:error];
-        }else members=[self.archive extractArchive:self.bookPath intoFolder:self.cache mode:@"allStructure" options:@{@"extensions":@[@".xml",@".opf",@".ncx",@".xhtml",@".html",@".smil",@".css",@".jpg",@".jpeg",@".png",@".gif",@".svg"]} error:error];
+        }else{
+            members=[self.archive extractDisposableStructureFromArchive:self.bookPath intoFolder:self.cache
+                extensions:@[@".xml",@".opf",@".ncx",@".xhtml",@".html",@".smil",@".css",@".jpg",@".jpeg",@".png",@".gif",@".svg"] error:error];
+        }
         if(!members)return NO;
         NSMutableDictionary *verified=[NSMutableDictionary dictionary];
         BOOL valid=YES;
@@ -610,20 +620,37 @@ static NSString *RBPublicationCacheRoot(void) {
             xmlDocPtr smil=RBReadPublicationXML([NSData dataWithContentsOfFile:[self.cache stringByAppendingPathComponent:member]]);
             if(!smil)failure=@"Invalid SMIL document";
             else {
+                // A sequence often contains hundreds of cues for the same
+                // two files. Cache only the last successful literal reference
+                // of each kind, scoped to this overlay and its relative base.
+                __block NSString *lastText=nil,*lastChapter=nil,*lastAudio=nil,*lastSound=nil;
                 RBParVisitor visit=^bool(const RBSMILPar *par){
                     NSString *ref=RBString(par->text);
                     NSRange hash=[ref rangeOfString:@"#"];
                     if(!ref.length||hash.location==NSNotFound){failure=@"SMIL reference has no fragment";return false;}
-                    NSString *chapter=RBResolve(member,[ref substringToIndex:hash.location]);
+                    NSString *text=[ref substringToIndex:hash.location];
                     NSString *fragment=[[ref substringFromIndex:hash.location+1] stringByRemovingPercentEncoding];
-                    if(!chapter.length||!fragment.length||![chapter isEqual:chapterOverlay[member]]){
+                    if(!text.length||!fragment.length){
                         failure=@"SMIL text must reference its associated spine chapter";return false;
                     }
-                    NSString *sound=RBResolve(member,RBString(par->audio));
-                    if(!RBSafeCachedMember(sound)||![@[@"m4a",@"mp3"] containsObject:sound.pathExtension.lowercaseString]||
-                       ![archiveMembers containsObject:sound]||![declaredAssets containsObject:sound]){
-                        failure=@"Unsupported or invalid timed audio reference";return false;
+                    if(lastText.length!=text.length||[lastText compare:text options:NSLiteralSearch]!=NSOrderedSame){
+                        NSString *resolved=RBResolve(member,text);
+                        if(!resolved.length||![resolved isEqual:chapterOverlay[member]]){
+                            failure=@"SMIL text must reference its associated spine chapter";return false;
+                        }
+                        lastText=text;lastChapter=resolved;
                     }
+                    NSString *audio=RBString(par->audio);
+                    if(!audio.length){failure=@"Unsupported or invalid timed audio reference";return false;}
+                    if(lastAudio.length!=audio.length||[lastAudio compare:audio options:NSLiteralSearch]!=NSOrderedSame){
+                        NSString *resolved=RBResolve(member,audio);
+                        if(!RBSafeCachedMember(resolved)||![@[@"m4a",@"mp3"] containsObject:resolved.pathExtension.lowercaseString]||
+                           ![archiveMembers containsObject:resolved]||![declaredAssets containsObject:resolved]){
+                            failure=@"Unsupported or invalid timed audio reference";return false;
+                        }
+                        lastAudio=audio;lastSound=resolved;
+                    }
+                    NSString *chapter=lastChapter,*sound=lastSound;
                     NSMutableDictionary *cue=[@{@"fragment":fragment,@"audio":sound,@"begin":@(par->begin),
                                               @"role":RBString(par->role)?:@""} mutableCopy];
                     if(par->hasEnd)cue[@"end"]=@(par->end);
@@ -777,6 +804,7 @@ static NSString *RBPublicationCacheRoot(void) {
 }
 - (NSDictionary *)renderChapter:(NSString *)chapter measuring:(BOOL)measuring error:(NSError **)error {
     NSDictionary *presentation=[self.renderOptions copy]?:@{};
+    BOOL findTextOnly=self.online&&[presentation[@"findTextOnly"] boolValue];
     CGFloat fontSize=RBRenderNumber(presentation,@"fontSize",23,16,36),spacing=RBRenderNumber(presentation,@"lineHeightMultiple",1,1,1.8);
     CGSize imageMaximum=CGSizeMake(RBRenderNumber(presentation,@"maximumImageWidth",640,24,1024),RBRenderNumber(presentation,@"maximumImageHeight",480,24,1024));
     NSString *family=[RBReadingFontFamilies() containsObject:presentation[@"fontFamily"]]?presentation[@"fontFamily"]:@"Georgia";
@@ -785,8 +813,8 @@ static NSString *RBPublicationCacheRoot(void) {
     NSArray *cues=self.cuesByChapter[chapter];
     if(!cues){RBFail(error,@"Unknown publication chapter");return nil;}
     if(self.online){
-        if(measuring&&![[NSFileManager defaultManager] isReadableFileAtPath:path])return nil;
-        if(!measuring&&![self.online materialize:chapter inFolder:self.cache error:error])return nil;
+        if((measuring||findTextOnly)&&![[NSFileManager defaultManager] isReadableFileAtPath:path])return nil;
+        if(!measuring&&!findTextOnly&&![self.online materialize:chapter inFolder:self.cache error:error])return nil;
     }
     NSMutableSet *wanted=[NSMutableSet set];
     for(NSDictionary *cue in cues)[wanted addObject:cue[@"fragment"]];
@@ -813,11 +841,12 @@ static NSString *RBPublicationCacheRoot(void) {
         if(ref.length){
             NSString *local=RBResolve(chapter,ref);
             NSString *resource=local?[self.cache stringByAppendingPathComponent:local]:nil;
-            if(self.online&&!measuring&&RBSafeCachedMember(local)&&
-               ![[NSFileManager defaultManager] isReadableFileAtPath:resource]&&images.count<24){
-                [self.online materialize:local inFolder:self.cache error:nil];
-            }
-            if(!local||!RBSafeCachedMember(local)||![[NSFileManager defaultManager] isReadableFileAtPath:resource])unsupported=YES;
+            BOOL valid=local&&RBSafeCachedMember(local);
+            // Do not wait on artwork before displaying text. The img below
+            // always gets a local bounded preview or placeholder. A missing
+            // stylesheet, active element or non-local path still fails closed.
+            if(!valid||(![[NSFileManager defaultManager] isReadableFileAtPath:resource]&&
+               !(self.online&&RBIs(n,"img"))))unsupported=YES;
         }
         if(RBIs(n,"a")&&RBProperty(n,"href")){
             NSDictionary *link=RBLinkMetadata(n,chapter,self.cache,self.online);
@@ -837,10 +866,18 @@ static NSString *RBPublicationCacheRoot(void) {
         if(RBIs(n,"img")){
             NSString *source=RBResolve(chapter,RBProperty(n,"src")),*local=source?[self.cache stringByAppendingPathComponent:source]:nil;
             NSError *imageError=nil;NSDictionary *preview=nil;
-            if(images.count<24&&imagePixels<2*1024*1024&&local&&!unsupported)preview=[RBNativeImage previewForPath:local maximumSize:imageMaximum error:&imageError];
+            BOOL eligible=images.count<24&&imagePixels<2*1024*1024&&local&&!unsupported;
+            BOOL pending=eligible&&!findTextOnly&&self.online&&
+                ![[NSFileManager defaultManager] isReadableFileAtPath:local]&&
+                [@[@"png",@"jpg",@"jpeg",@"gif",@"svg"] containsObject:source.pathExtension.lowercaseString]&&
+                [self.online.members containsObject:source];
+            if(pending||findTextOnly)preview=[RBNativeImage placeholderWithMaximumSize:CGSizeMake(160,80)
+                reason:pending?@"Illustration loading":@"Text search"];
+            else if(eligible)preview=[RBNativeImage previewForPath:local maximumSize:imageMaximum error:&imageError];
             else preview=[RBNativeImage placeholderWithMaximumSize:CGSizeMake(160,80) reason:@"Chapter image preview budget reached"];
             imagePixels+=[preview[@"width"] unsignedIntegerValue]*[preview[@"height"] unsignedIntegerValue];
             NSMutableDictionary *image=[preview mutableCopy];image[@"source"]=source?:@"";image[@"alt"]=RBProperty(n,"alt")?:RBProperty(n,"aria-label")?:source.lastPathComponent?:@"Image";
+            if(pending)image[@"pending"]=@YES;
             if(![image[@"alt"] length])image[@"alt"]=@"Decorative image";
             if(![preview[@"supported"] boolValue])[contentWarnings addObject:@{@"kind":@"image",@"source":source?:@"",@"reason":preview[@"reason"]?:@"Image unavailable"}];
             NSString *index=[NSString stringWithFormat:@"%lu",(unsigned long)images.count];xmlSetProp(n,(const xmlChar *)"data-rb-image-index",(const xmlChar *)index.UTF8String);[images addObject:image];
@@ -938,7 +975,7 @@ static NSString *RBPublicationCacheRoot(void) {
             }
         }
     }
-    if(self.didMeasureText)self.didMeasureText(chapter,attributed.length,presentation);
+    if(self.didMeasureText&&!findTextOnly)self.didMeasureText(chapter,attributed.length,presentation);
     return @{@"text":attributed,@"selectableText":RBSelectableText(attributed),@"ranges":ranges,@"logicalTextByFragment":logicalByFragment,@"links":links,@"images":images,@"tables":tables,@"contentWarnings":contentWarnings,@"renderOptions":@{@"fontSize":@(fontSize),@"fontFamily":family,@"lineHeightMultiple":@(spacing),@"maximumImageWidth":@(imageMaximum.width),@"maximumImageHeight":@(imageMaximum.height),@"theme":presentation[@"theme"]?:@"publisher"},@"cues":cues,@"total":@(cues.count),@"matched":@(matched),@"rawMatches":@(rawMatches),@"typographyDifferences":@(typography),@"structureDifferences":@(structure),@"combinedDifferences":@(both),@"missing":@(missing),@"mismatched":@(mismatched),@"issues":issues};
 }
 
@@ -988,9 +1025,10 @@ static NSString *RBPublicationCacheRoot(void) {
         if(digest&&[digest isEqual:self.audioReceipts[member]]){[self.verifiedAudio addObject:member];return path;}
         [self.audioReceipts removeObjectForKey:member];[self.verifiedAudio removeObject:member];
     }
-    NSString *source=self.online?[self.online audioArchive:member error:error]:self.bookPath;
-    RBArchiveService *service=self.online?[RBArchiveService new]:self.archive;
-    if(!source||![service extractArchive:source intoFolder:self.cache mode:@"selected" options:@{@"entries":@[member],@"maximumMemberBytes":@(RBAudioSlotLimit)} error:error])return nil;
+    NSArray *extracted=self.online?[self.online extractAudio:member inFolder:self.cache maximumBytes:RBAudioSlotLimit error:error]:
+        [self.archive extractArchive:self.bookPath intoFolder:self.cache mode:@"selected"
+            options:@{@"entries":@[member],@"maximumMemberBytes":@(RBAudioSlotLimit)} error:error];
+    if(![extracted containsObject:member])return nil;
     NSString *digest=RBDigest(path,RBAudioSlotLimit);
     if(!digest||![self.publicationIdentity isEqual:RBIdentity(self.bookPath)]){
         [fm removeItemAtPath:path error:nil];RBFail(error,@"Audio resource exceeds slot budget or failed validation");return nil;

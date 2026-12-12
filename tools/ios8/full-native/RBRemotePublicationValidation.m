@@ -2,6 +2,14 @@
 
 #ifdef RB_VALIDATION_MAILBOX
 #import "RBRangeClient.h"
+#import "RBLocalLibrary.h"
+#import "RBLibraryCatalog.h"
+#import "RBRenderedFind.h"
+#import "RBTextAudit.h"
+#import "RBStorytellerLogin.h"
+#import "RBStorytellerAcquisition.h"
+#import "RBStorytellerPosition.h"
+#import <CommonCrypto/CommonDigest.h>
 #import "RBArchiveService.h"
 #import <dispatch/dispatch.h>
 #include <zlib.h>
@@ -18,7 +26,8 @@ static void U32(NSMutableData *d,uint32_t n) {
 }
 static NSData *UTF8(NSString *s) {return [s dataUsingEncoding:NSUTF8StringEncoding];}
 static NSData *Chapter(NSUInteger i) {
-    return UTF8([NSString stringWithFormat:@"<html xmlns='http://www.w3.org/1999/xhtml'><head><title>Test</title></head><body><p>Chapter %lu.</p></body></html>",(unsigned long)i]);
+    NSString *image=i==5?@"<img src='cover5.png' alt='Cover'/>":@"";
+    return UTF8([NSString stringWithFormat:@"<html xmlns='http://www.w3.org/1999/xhtml'><head><title>Test</title></head><body><p>Chapter %lu.</p>%@</body></html>",(unsigned long)i,image]);
 }
 static NSString *const Sound=@"Text/sound.m4a";
 static NSString *const Package=@"Text/book.opf";
@@ -52,6 +61,7 @@ static NSData *Fixture(NSRange *audio,NSUInteger *bootstrap) {
         [spine appendFormat:@"<itemref idref='c%u'/>",i];
     }
     append(Package,UTF8([NSString stringWithFormat:@"<package xmlns='http://www.idpf.org/2007/opf' version='3.0'><metadata/><manifest>%@<item id='sound' href='sound.m4a' media-type='audio/mp4'/></manifest><spine>%@</spine></package>",manifest,spine]));
+    append(@"Text/style.css",UTF8(@"p { color: black; }"));
     *bootstrap=archive.length;
     // Synthetic media payload for transport and CRC checks only.
     append(Sound,[NSMutableData dataWithLength:192*1024]);
@@ -69,13 +79,16 @@ static NSData *Fixture(NSRange *audio,NSUInteger *bootstrap) {
 
 @interface RBFixtureRanges : RBRangeClient
 @property(nonatomic,strong) NSData *bytes;
+@property(nonatomic,copy) NSString *fixtureHash;
+@property(nonatomic,copy) void (^duringRead)(void);
 @property(nonatomic) NSRange audio;
 @property(nonatomic) NSUInteger sent,soundBytes,requests;
 @property(nonatomic) BOOL shortRead,stopped;
 @end
 @implementation RBFixtureRanges
 - (uint64_t)size {return self.bytes.length;}
-- (NSString *)validator {return @"\"fixture-v1\"";}
+- (NSString *)validator {return @"\"0123456789abcdef0123456789abcdef\"";}
+- (NSString *)sha256 {return self.fixtureHash;}
 - (BOOL)probe:(NSError **)error {return !self.stopped;}
 - (void)cancel {@synchronized(self){self.stopped=YES;}}
 - (NSData *)readFrom:(uint64_t)offset length:(NSUInteger)count error:(NSError **)error {
@@ -83,6 +96,7 @@ static NSData *Fixture(NSRange *audio,NSUInteger *bootstrap) {
         if(self.stopped||offset>=self.size||!count||count>self.size-offset)return nil;
         NSRange range=NSMakeRange((NSUInteger)offset,count);
         self.requests++;self.sent+=count;self.soundBytes+=NSIntersectionRange(range,self.audio).length;
+        if(self.duringRead){void (^callback)(void)=self.duringRead;self.duringRead=nil;callback();}
         if(self.shortRead)range.length--;
         return [self.bytes subdataWithRange:range];
     }
@@ -116,6 +130,156 @@ static BOOL Warm(RBRemotePublication *book,NSString *folder) {
     return completed;
 }
 
+// The only credential here is the test double's boolean validity flag. A
+// random book ID and filename isolate every run in the validation sandbox.
+@interface RBOnlineTestAccount : RBStorytellerSession
+@end
+@implementation RBOnlineTestAccount
+- (BOOL)isValid {return YES;}
+- (NSString *)userID {return @"A1111111-1111-4111-8111-11111111111B";}
+- (NSURL *)origin {return [NSURL URLWithString:@"https://fixture.invalid"];}
+@end
+
+static BOOL Damage(NSString *path,NSUInteger offset) {
+    if(!path.length)return NO;
+    NSMutableData *archive=[NSMutableData dataWithContentsOfFile:path];
+    if(archive.length<=offset)return NO;
+    ((uint8_t *)archive.mutableBytes)[offset]^=1;
+    return [archive writeToFile:path atomically:YES];
+}
+static void CheckOfflineHandoff(NSMutableDictionary *checks,NSData *fixture,NSRange audio,NSString *folder) {
+    RBOnlineTestAccount *account=[RBOnlineTestAccount new];
+    NSString *uuid=[NSUUID UUID].UUIDString.lowercaseString;
+    // The catalog and the saved binding may spell the same identifiers differently.
+    NSURL *url=[NSURL URLWithString:[NSString stringWithFormat:@"https://FIXTURE.invalid:443/api/v2/books/%@/files?format=readaloud",uuid.uppercaseString]];
+    RBFixtureRanges *client=[[RBFixtureRanges alloc] initWithURL:url session:account];
+    client.bytes=fixture;client.audio=audio;
+    unsigned char hash[CC_SHA256_DIGEST_LENGTH];CC_SHA256(fixture.bytes,(CC_LONG)fixture.length,hash);
+    NSMutableString *digest=[NSMutableString string];
+    for(unsigned i=0;i<sizeof(hash);i++)[digest appendFormat:@"%02x",hash[i]];
+    client.fixtureHash=digest;
+    RBFixturePublication *book=[[RBFixturePublication alloc] initWithURL:url session:account];
+    [book setValue:client forKey:@"client"];
+    NSString *docs=NSSearchPathForDirectoriesInDomains(NSDocumentDirectory,NSUserDomainMask,YES).firstObject;
+    NSString *name=[uuid stringByAppendingPathExtension:@"epub"];
+    NSString *file=[docs stringByAppendingPathComponent:name];
+    NSString *bindings=RBSTBindingDirectory();
+    NSDictionary *metadata=@{@"origin":account.origin.absoluteString,@"userID":account.userID.lowercaseString,
+        @"bookUUID":uuid,@"formatUUID":@"33333333-3333-4333-8333-333333333333",
+        @"format":@"readaloud",@"fingerprint":[NSString stringWithFormat:@"f:%llu:1767225600",client.size],
+        @"etag":client.validator,@"sha256":digest};
+    NSFileManager *fm=[NSFileManager defaultManager];
+    BOOL created=NO;NSString *mapping=nil,*historical=nil;
+    @try {
+        created=[fixture writeToFile:file options:NSDataWritingWithoutOverwriting error:nil];
+        BOOL verified=created&&[book prepare:nil]&&[RBStorytellerEdition verifyLocalPath:file metadata:metadata cancelled:nil]&&
+            RBSTSaveAcquiredBinding(bindings,name,metadata);
+        checks[@"onlineHandoffFixtureVerified"]=@(verified);
+        if(!verified)return;
+        NSString *key=book.readingKey;
+        checks[@"onlineHandoffRejectsHistoricalReceipt"]=@(![book adoptVerifiedOfflinePath:file]&&!book.offlinePath);
+        NSString *source=[RBRemotePublication catalogKeyForURL:url session:account];
+        NSURL *known=[NSURL URLWithString:@"https://FIXTURE.invalid:443/api/v2/books/AAAAAAAA-AAAA-4AAA-8AAA-AAAAAAAAAAAA/files?format=readaloud"];
+        checks[@"onlineCanonicalSourcePreservesReadingKey"]=@([source isEqual:[RBRemotePublication catalogKeyForBinding:metadata]]&&
+            [key isEqual:[RBRemotePublication readingKeyForBinding:metadata]]&&[url isEqual:book.fileURL]&&
+            [[RBRemotePublication catalogKeyForURL:known session:account] isEqual:@"fee0a907ff0cf9901893238f7423f66b34faebf1f049619a6f73d992116e2bc9"]);
+        NSMutableDictionary *otherPort=[metadata mutableCopy];otherPort[@"origin"]=@"https://fixture.invalid:8443";
+        NSString *distinct=[RBRemotePublication catalogKeyForBinding:otherPort];
+        NSURL *wrongPort=[NSURL URLWithString:@"https://fixture.invalid:8443/api/v2/books/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa/files?format=readaloud"];
+        NSURL *extra=[NSURL URLWithString:[known.absoluteString stringByAppendingString:@"&x=1"]];
+        checks[@"onlineCanonicalSourceRejectsUnrelatedURLs"]=@(distinct&&![source isEqual:distinct]&&
+            ![RBRemotePublication catalogKeyForURL:wrongPort session:account]&&
+            ![RBRemotePublication catalogKeyForURL:extra session:account]&&
+            ![RBRemotePublication catalogKeyForURL:url session:nil]);
+        NSString *identity=RBPublicationFileIdentity(file);
+        NSString *unlinked=[RBLocalLibrary readingKeyForPath:file identity:identity];
+        if(![unlinked hasPrefix:@"publication|renderer-v1|v2:"]){checks[@"onlinePrivateIdentity"]=@NO;return;}
+        mapping=[@"RBVerifiedReadAlong.v1." stringByAppendingString:unlinked];
+        RBLibraryCatalog *catalog=[[RBLibraryCatalog alloc] initWithPath:[folder stringByAppendingPathComponent:@"handoff.sqlite"] error:nil];
+        NSDictionary *last=@{@"chapter":ChapterName(6),@"textAnchor":@5};
+        BOOL finished=[catalog recordOnlineReadingPosition:last readingKey:key options:@{} nonlinear:[NSSet set] complete:YES error:nil];
+        BOOL linked=[RBLocalLibrary linkPublishedFile:file identity:identity toReadingKey:key];
+        NSString *offline=[RBLocalLibrary readingKeyForPath:file identity:identity];
+        NSMutableArray *fields=[[identity componentsSeparatedByString:@":"] mutableCopy];
+        fields[1]=[fields[1] isEqual:@"42"]?@"43":@"42";
+        NSString *remounted=[RBLocalLibrary readingKeyForPath:file identity:[fields componentsJoinedByString:@":"]];
+        checks[@"onlineStudyIdentitySurvivesHandoffAndRemount"]=@(linked&&[offline isEqual:key]&&[remounted isEqual:key]&&
+            ![RBLocalLibrary linkPublishedFile:file identity:identity toReadingKey:@"online|bad"]);
+        NSDictionary *item=@{@"path":file,@"identity":identity,@"title":@"Fixture",@"bytes":@(fixture.length)};
+        NSArray *records=[catalog scanInventory:@[item] statistics:nil error:nil];
+        NSDictionary *selected=[RBCatalogRows(records,@{key:@{@"position":last}},file) firstObject];
+        checks[@"onlineFinishedBeforeHandoffInLibrary"]=@(finished&&[selected[@"selected"] boolValue]&&
+            [selected[@"readingComplete"] boolValue]&&[selected[@"readingProgress"] doubleValue]==1.0);
+        [RBRemotePublication registerVerifiedOfflinePath:file metadata:metadata];
+        NSMutableDictionary *changed=[metadata mutableCopy];
+        changed[@"userID"]=@"44444444-4444-4444-8444-444444444444";
+        BOOL wrongUser=RBSTSaveAcquiredBinding(bindings,name,changed)&&![book adoptVerifiedOfflinePath:file];
+        checks[@"onlineStudyIdentityCannotBeRebound"]=@(![RBLocalLibrary linkPublishedFile:file identity:identity
+            toReadingKey:[RBRemotePublication readingKeyForBinding:changed]]&&
+            [[RBLocalLibrary readingKeyForPath:file identity:identity] isEqual:key]);
+        changed=[metadata mutableCopy];changed[@"etag"]=@"\"abcdefabcdefabcdefabcdefabcdefab\"";
+        BOOL wrongEdition=RBSTSaveAcquiredBinding(bindings,name,changed)&&![book adoptVerifiedOfflinePath:file];
+        checks[@"onlineHandoffRejectsOtherAccountOrEdition"]=@(wrongUser&&wrongEdition&&!book.offlinePath);
+        BOOL restored=RBSTSaveAcquiredBinding(bindings,name,metadata);
+        NSString *target=[folder stringByAppendingPathComponent:@"saved"];
+        NSUInteger before=client.requests;
+        __block BOOL switched=NO;
+        client.shortRead=YES;
+        client.duringRead=^{switched=[book adoptVerifiedOfflinePath:file];};
+        BOOL completed=[book materialize:ChapterName(0) inFolder:target error:nil];
+        client.duringRead=nil;
+        checks[@"onlineHandoffMatchesPublication"]=@(restored&&switched&&[book.offlinePath isEqual:file]&&
+            [key isEqual:book.readingKey]&&[key isEqual:[RBRemotePublication readingKeyForBinding:metadata]]);
+        checks[@"onlineHandoffCompletesInterruptedRequest"]=@(completed&&client.requests==before+1&&
+            [[NSData dataWithContentsOfFile:[target stringByAppendingPathComponent:ChapterName(0)]] isEqual:Chapter(0)]);
+        if(!switched)return;
+        before=client.requests;
+        BOOL text=[book materialize:ChapterName(6) inFolder:target error:nil]&&
+            [[NSData dataWithContentsOfFile:[target stringByAppendingPathComponent:ChapterName(6)]] isEqual:Chapter(6)];
+        BOOL narration=[book extractAudio:Sound inFolder:target maximumBytes:192*1024 error:nil]&&
+            [[NSData dataWithContentsOfFile:[target stringByAppendingPathComponent:Sound]] isEqual:[NSMutableData dataWithLength:192*1024]];
+        checks[@"onlineHandoffReadsTextAndAudioWithoutNetwork"]=@(text&&narration&&client.requests==before);
+        // Same path, same size, new inode. The cached pin must stop working
+        // even though the old binding file is still present.
+        client.shortRead=NO;
+        BOOL replaced=Damage(file,audio.location+80);
+        checks[@"onlineReplacementDoesNotInheritNotes"]=@(replaced&&
+            ![[RBLocalLibrary readingKeyForPath:file identity:RBPublicationFileIdentity(file)] isEqual:key]&&
+            ![RBLocalLibrary linkPublishedFile:file identity:identity toReadingKey:key]);
+        BOOL fetched=[book materialize:ChapterName(4) inFolder:target error:nil]&&
+            [[NSData dataWithContentsOfFile:[target stringByAppendingPathComponent:ChapterName(4)]] isEqual:Chapter(4)];
+        checks[@"onlineHandoffRollsBackOnReplacement"]=@(replaced&&fetched&&client.requests==before+1&&
+            !book.offlinePath&&![book adoptVerifiedOfflinePath:file]);
+        NSString *other=RBPublicationFileIdentity(file);
+        checks[@"onlineStaleFilenameReceiptRejected"]=@(replaced&&
+            ![RBLocalLibrary verifyHistoricalPath:file identity:other binding:metadata cancelled:nil]&&
+            ![RBLocalLibrary verifiedOnlineKeyForPath:file identity:other]);
+        if(![fixture writeToFile:file atomically:YES]){checks[@"onlineRestoreFixture"]=@NO;return;}
+        NSString *prior=RBPublicationFileIdentity(file);
+        NSString *original=[RBLocalLibrary readingKeyForPath:file identity:prior];
+        if(![original hasPrefix:@"publication|renderer-v1|v2:"]){checks[@"onlineLegacyLocalIdentity"]=@NO;return;}
+        historical=[@"RBHistoricalReadAlong.v1." stringByAppendingString:original];
+        checks[@"onlineLegacyFileNeedsFullProof"]=@(
+            ![RBLocalLibrary verifyHistoricalPath:file identity:prior binding:metadata cancelled:^BOOL{return YES;}]&&
+            ![RBLocalLibrary verifiedOnlineKeyForPath:file identity:prior]&&
+            [RBLocalLibrary verifyHistoricalPath:file identity:prior binding:metadata cancelled:nil]&&
+            [[RBLocalLibrary verifiedOnlineKeyForPath:file identity:prior] isEqual:key]&&
+            ![RBLocalLibrary linkPublishedFile:file identity:prior toReadingKey:key]&&
+            [[RBLocalLibrary readingKeyForPath:file identity:prior] isEqual:original]);
+    }@finally{
+        [book cancel];
+        if(mapping)[NSUserDefaults.standardUserDefaults removeObjectForKey:mapping];
+        if(historical)[NSUserDefaults.standardUserDefaults removeObjectForKey:historical];
+        if(created){
+            [fm removeItemAtPath:file error:nil];
+            [fm removeItemAtPath:[bindings stringByAppendingPathComponent:[name stringByAppendingString:@".binding.json"]] error:nil];
+        }
+        NSString *root=[book valueForKey:@"root"];
+        if(root.lastPathComponent.length==64&&[root.stringByDeletingLastPathComponent.lastPathComponent isEqual:@"MinstrelOnline-v1"])
+            [fm removeItemAtPath:root error:nil];
+    }
+}
+
 static NSDictionary *Exercise(void) {
     NSMutableDictionary *checks=[NSMutableDictionary dictionary];
     NSURL *url=[NSURL URLWithString:[NSString stringWithFormat:@"https://fixture.invalid/%@.epub",[NSUUID UUID].UUIDString]];
@@ -132,9 +296,13 @@ static NSDictionary *Exercise(void) {
         if(!ok)return checks;
         RBArchiveService *service=[RBArchiveService new];
         NSArray *core=[service entriesForArchive:book.structurePath error:nil];
-        checks[@"onlineBootstrapSkipsNarration"]=@(core.count==3&&[core containsObject:Package]&&
+        checks[@"onlineBootstrapSkipsNarration"]=@(core.count==4&&[core containsObject:Package]&&
             [book.members containsObject:Sound]&&![core containsObject:Sound]&&
             ![core containsObject:ChapterName(1)]&&client.requests==2&&client.sent==prefix+65557&&!client.soundBytes);
+        NSString *style=[folder stringByAppendingPathComponent:@"Text/style.css"];
+        checks[@"onlineCompactRepairAvoidsNetwork"]=@([book materialize:@"Text/style.css" inFolder:folder error:nil]&&
+            Damage(style,4)&&[book materialize:@"Text/style.css" inFolder:folder error:nil]&&
+            [[NSData dataWithContentsOfFile:style] isEqual:UTF8(@"p { color: black; }")]&&client.requests==2);
         BOOL (^correct)(NSUInteger)=^BOOL(NSUInteger i){
             NSData *stored=[NSData dataWithContentsOfFile:[folder stringByAppendingPathComponent:ChapterName(i)]];
             return [stored isEqual:Chapter(i)];
@@ -164,6 +332,26 @@ static NSDictionary *Exercise(void) {
             ![fm fileExistsAtPath:[folder stringByAppendingPathComponent:ChapterName(3)]];
         client.shortRead=NO;
         checks[@"onlineIncompleteMemberRetry"]=@(incomplete&&[book materialize:ChapterName(3) inFolder:folder error:nil]&&correct(3));
+        NSUInteger beforeFind=client.requests;
+        [checks addEntriesFromDictionary:RBRemoteFindValidation(book)];
+        checks[@"onlineFindFetchesOnlyOneChapter"]=@(client.requests==beforeFind+1&&client.soundBytes==audio.length);
+        uint64_t expanded=0,record=0;
+        checks[@"onlineDirectorySizesWithoutNetwork"]=@([book chapter:ChapterName(3) expandedBytes:&expanded recordBytes:&record]&&
+            expanded==Chapter(3).length&&record>expanded&&![book chapter:Sound expandedBytes:NULL recordBytes:NULL]&&
+            ![book chapter:@"unknown.html" expandedBytes:NULL recordBytes:NULL]&&client.requests==beforeFind+1);
+        NSString *third=[folder stringByAppendingPathComponent:ChapterName(3)];
+        NSUInteger before=client.requests;
+        checks[@"onlineRejectsAndRepairsCorruptText"]=@(Damage(third,4)&&![book hasCachedChapter:ChapterName(3) inFolder:folder]&&
+            [book materialize:ChapterName(3) inFolder:folder error:nil]&&correct(3)&&client.requests==before+1);
+        before=client.requests;
+        checks[@"onlineAudioRepairHonorsLimit"]=@(Damage(soundPath,100)&&
+            ![book extractAudio:Sound inFolder:folder maximumBytes:1 error:nil]&&client.requests==before);
+        checks[@"onlineRepairsCorruptNarrationOnce"]=@([book extractAudio:Sound inFolder:folder maximumBytes:192*1024 error:nil]&&
+            [[NSData dataWithContentsOfFile:[folder stringByAppendingPathComponent:Sound]] isEqual:payload]&&client.requests==before+1);
+        before=client.requests;
+        checks[@"onlineRepairsCorruptStructureOnce"]=@(Damage(again.structurePath,38)&&
+            [again openForReading:nil].chapterPaths.count==7&&client.requests==before+1);
+        CheckOfflineHandoff(checks,client.bytes,audio,folder);
         sent=client.sent;[book cancel];
         checks[@"onlineCancellationStopsRequests"]=@(book.cancelled&&client.stopped&&
             ![book materialize:ChapterName(4) inFolder:folder error:nil]&&![book audioArchive:Sound error:nil]&&

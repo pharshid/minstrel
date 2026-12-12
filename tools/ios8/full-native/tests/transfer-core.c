@@ -21,6 +21,16 @@ int main(void) {
         "bytes 18446744073709551621-9/10", "bytes 5-9/18446744073709551626", NULL};
     for(size_t i=0;i<sizeof bad/sizeof bad[0];i++)assert(!RBTransferMatchesRange(bad[i],5,10,5,tag,tag));
     assert(RBTransferMatchesRange("bytes 2147483647-2147483647/2147483648",2147483647,2147483648ULL,1,tag,tag));
+    assert(RBTransferCheckDelay(0,NULL)==1);
+    assert(RBTransferCheckDelay(1,NULL)==2);
+    assert(RBTransferCheckDelay(2,NULL)==0);
+    assert(RBTransferCheckDelay(1,"0")==2);
+    assert(RBTransferCheckDelay(0,"60")==60);
+    assert(!RBTransferCheckDelay(0,"61"));
+    assert(!RBTransferCheckDelay(0,""));
+    assert(!RBTransferCheckDelay(0,"3x"));
+    assert(!RBTransferCheckDelay(0,"-1"));
+    assert(!RBTransferCheckDelay(0,"Sat, 12 Dec 2026 12:00:00 GMT"));
     uint64_t size=0;
     assert(RBTransferProbeSize("bytes 0-0/1234",1,&size)&&size==1234);
     assert(RBTransferProbeSize("bytes 0-0/4294967296",1,&size)&&size==4294967296ULL);

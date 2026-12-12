@@ -18,7 +18,9 @@
 @implementation RBParallelPart
 @end
 
-@interface RBParallelDownload () <NSURLSessionDataDelegate,NSURLSessionTaskDelegate>
+@interface RBParallelDownload () <NSURLSessionDataDelegate,NSURLSessionTaskDelegate> {
+    RBParallelTuner _tuner;
+}
 @property(nonatomic,weak) id<RBParallelSink> sink;
 @property(nonatomic,copy) NSDictionary *details,*metadata;
 @property(nonatomic,strong) NSMutableArray *parts;
@@ -26,9 +28,7 @@
 @property(nonatomic) uint64_t cursor,total,received;
 @property(nonatomic) BOOL stopped,opened;
 @property(nonatomic) uint32_t span;
-@property(nonatomic) NSUInteger lanes,trial;
-@property(nonatomic) double sampleTime,twoRate;
-@property(nonatomic) uint64_t sampleStart;
+@property(nonatomic) NSUInteger lanes,retries;
 - (void)fill;
 - (void)issue:(RBParallelPart *)part;
 @end
@@ -54,6 +54,12 @@ static BOOL RetryTransport(NSError *error) {
         _parts=[NSMutableArray array];_span=RBParallelSpan;_lanes=RBParallelWidth;
     }
     return self;
+}
+- (double)uptime {return NSProcessInfo.processInfo.systemUptime;}
+- (NSDictionary *)laneSummary {
+    return @{@"selected":@(self.lanes),@"sampled":@((BOOL)(_tuner.rounds>0)),
+        @"rounds":@(_tuner.rounds),@"retries":@(self.retries),
+        @"Mbps1":@(_tuner.mbps[0]),@"Mbps2":@(_tuner.mbps[1]),@"Mbps3":@(_tuner.mbps[2])};
 }
 - (RBParallelPart *)partForTask:(NSURLSessionTask *)task {
     if(!task||self.stopped)return nil;
@@ -84,9 +90,6 @@ static BOOL RetryTransport(NSError *error) {
     if(self.parts.count||self.stopped)return;
     if(self.cursor>=self.total||self.total>2147483648ULL||(self.cursor&&!self.metadata)){
         [self fail:@"The download length or saved edition is invalid."];return;
-    }
-    if(self.total-self.cursor>=48ULL*1024*1024){
-        self.lanes=2;self.trial=1;self.sampleStart=self.cursor;
     }
     [self fill];
 }
@@ -145,6 +148,7 @@ static BOOL RetryTransport(NSError *error) {
         else if(seconds)seconds=MAX(seconds,(unsigned)retryAfter.intValue);
     }
     if(!seconds){[self fail:@"The download stopped. Check the connection and tap Retry."];return;}
+    self.retries++;
     [self.sink parallelProgress:self.received retrying:YES];
     [self delay:seconds part:part];
 }
@@ -203,9 +207,16 @@ static BOOL RetryTransport(NSError *error) {
     NSString *type=http.MIMEType.lowercaseString;
     BOOL format=!type.length||RBOPDSKindForType(type.UTF8String)==RBOPDSEPUB||
         [@[@"application/octet-stream",@"binary/octet-stream",@"application/zip"] containsObject:type];
-    if(!meta||!format||(self.metadata&&![self.metadata isEqual:meta])||
-       (http.expectedContentLength>=0&&(uint64_t)http.expectedContentLength!=part->slice.limit-part->slice.next)){
+    BOOL valid=meta&&format&&(http.expectedContentLength<0||
+        (uint64_t)http.expectedContentLength==part->slice.limit-part->slice.next);
+    if(!valid||(self.metadata&&![self.metadata isEqual:meta])){
         completion(NSURLSessionResponseCancel);
+        // A server can ignore If-Range and send a different tag in a 206.
+        // Reject that body. Before opening the file, the sink can still
+        // request one validated full response, as for a 200 or 416 above.
+        if(valid&&!self.opened&&self.received&&![self.metadata[@"etag"] isEqual:meta[@"etag"]]){
+            [self end:nil fallback:YES];return;
+        }
         [self fail:@"The range or book edition changed. No unverified data was added."];return;
     }
     if(!self.opened){
@@ -213,6 +224,8 @@ static BOOL RetryTransport(NSError *error) {
         if(![self.sink parallelOpen:meta]){
             completion(NSURLSessionResponseCancel);[self fail:@"Unable to open the partial download. Check free space and retry."];return;
         }
+        // Exclude the initial connection, edition proof and file open.
+        self.lanes=RBParallelTuneBegin(&_tuner,self.total,self.received,self.span,[self uptime],(unsigned)self.lanes);
         self.opened=YES;
     }
     part.accepted=YES;
@@ -238,29 +251,23 @@ static BOOL RetryTransport(NSError *error) {
         [part.buffer appendData:data];
     }
     self.received+=data.length;
-    if(self.trial){
-        if(!self.sampleTime)self.sampleTime=NSProcessInfo.processInfo.systemUptime;
-        if(self.received-self.sampleStart>=12ULL*1024*1024){
-            double now=NSProcessInfo.processInfo.systemUptime;
-            double rate=(self.received-self.sampleStart)/MAX(.001,now-self.sampleTime);
-            self.sampleStart=self.received;self.sampleTime=now;
-            if(self.trial==1){
-                self.twoRate=rate;self.trial=2;self.lanes=3;[self fill];
-            }else{
-                self.lanes=RBParallelBest(self.twoRate,rate);
-                self.trial=0;
-            }
-        }
+    if(RBParallelTuneDue(&_tuner,self.received)){
+        unsigned lanes=RBParallelTuneSample(&_tuner,self.total,self.received,[self uptime]);
+        if(lanes!=self.lanes){self.lanes=lanes;[self fill];}
     }
     [self.sink parallelProgress:self.received retrying:NO];
 }
 - (void)URLSession:(NSURLSession *)session task:(NSURLSessionTask *)task didCompleteWithError:(NSError *)error {
     RBParallelPart *part=[self partForTask:task];
     if(!part)return;
-    if((error&&RetryTransport(error))||(!error&&part->slice.next!=part->slice.limit)){
-        [self retry:part wait:nil];return;
+    // A transient disconnect can arrive after the final data callback.
+    // Retry only a missing suffix. An exact accepted 206 still goes through
+    // both whole-file digest checks. A hard error always stops the job.
+    if(error&&!RetryTransport(error)){
+        [self fail:@"The range download failed. Check the server and tap Retry."];return;
     }
-    if(error||!part.accepted){[self fail:@"The range download failed. Check the server and tap Retry."];return;}
+    if(part->slice.next!=part->slice.limit){[self retry:part wait:nil];return;}
+    if(!part.accepted){[self fail:@"The range was not accepted. Check the server and tap Retry."];return;}
     [self retire:part];part.complete=YES;
     while(self.parts.count){
         RBParallelPart *first=self.parts.firstObject;
@@ -292,14 +299,19 @@ static BOOL RetryTransport(NSError *error) {
 @property(nonatomic) NSUInteger completions,attempts;
 @property(nonatomic) uint64_t reported;
 @property(nonatomic) BOOL failed,fallback,retrying,unauthorized;
+@property(nonatomic) double clockSeconds;
 @end
 @implementation RBParallelFixture
-+ (instancetype)fixtureAt:(uint64_t)offset metadata:(NSDictionary *)metadata {
+- (double)uptime {return self.clockSeconds;}
++ (instancetype)fixtureAt:(uint64_t)offset metadata:(NSDictionary *)metadata size:(uint64_t)size {
     NSDictionary *details=@{@"origin":@"https://story.example",@"userID":@"11111111-1111-4111-8111-111111111111",
         @"bookUUID":@"22222222-2222-4222-8222-222222222222",@"formatUUID":@"33333333-3333-4333-8333-333333333333",
-        @"format":@"readaloud",@"fingerprint":@"f:12:1796817600",@"size":@12};
+        @"format":@"readaloud",@"fingerprint":[NSString stringWithFormat:@"f:%llu:1796817600",size],@"size":@(size)};
     RBParallelFixture *f=[[self alloc] initWithDetails:details offset:offset metadata:metadata sink:nil];
     f.span=4;f.result=[NSMutableData data];f.sink=f;[f start];return f;
+}
++ (instancetype)fixtureAt:(uint64_t)offset metadata:(NSDictionary *)metadata {
+    return [self fixtureAt:offset metadata:metadata size:12];
 }
 - (NSMutableURLRequest *)parallelRequest {
     return [NSMutableURLRequest requestWithURL:[NSURL URLWithString:
@@ -323,7 +335,7 @@ static BOOL RetryTransport(NSError *error) {
     if(!part)return;
     NSDictionary *headers=@{@"Content-Type":@"application/epub+zip",
         @"Content-Length":[NSString stringWithFormat:@"%llu",part->slice.limit-part->slice.next],
-        @"Content-Range":[NSString stringWithFormat:@"bytes %llu-%llu/12",part->slice.next,part->slice.limit-1],
+        @"Content-Range":[NSString stringWithFormat:@"bytes %llu-%llu/%llu",part->slice.next,part->slice.limit-1,self.total],
         @"Last-Modified":@"2026-12-09T12:00:00.789Z",
         @"ETag":changed?@"\"0123456789abcdef0123456789abcdea\"":@"\"0123456789abcdef0123456789abcdef\"",
         @"X-Storyteller-Hash":@"d682ed4ca4d989c134ec94f1551e1ec580dd6d5a6ecde9f3d35e6e4a717fbde4"};
@@ -366,13 +378,55 @@ NSDictionary *RBParallelDownloadValidation(void) {
             [f.result isEqual:[@"abcdefghijkl" dataUsingEncoding:NSUTF8StringEncoding]];
     }
     checks[@"parallelThreeBoundedRequestsAfterProof"]=@(window);
-    checks[@"parallelRetryOnlyMissingSuffix"]=@(retry);
+    checks[@"parallelRetryOnlyMissingSuffix"]=@(retry&&[f.laneSummary[@"retries"] isEqual:@1]&&
+        ![f.laneSummary[@"sampled"] boolValue]);
     checks[@"parallelOrderedWriteWithHeadPromotion"]=@(ordered);
+    // Exercise the real delegate and fill path with scaled-down 4-byte
+    // ranges. The slowest trial ends while two sibling requests are active.
+    NSString *body=@"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ";
+    RBParallelFixture *adaptive=[RBParallelFixture fixtureAt:0 metadata:nil size:body.length];
+    BOOL widths=YES,drained=YES;
+    for(NSUInteger i=0;i<13;i++){
+        RBParallelPart *part=adaptive.parts.firstObject;
+        if(!part||part->slice.start!=4*i){widths=NO;break;}
+        [adaptive respond:part status:206 change:NO];
+        NSUInteger expected=i<9?i/3+1:1;
+        widths=widths&&adaptive.lanes==expected&&adaptive.parts.count<=RBParallelWidth;
+        if(i==9||i==10)drained=drained&&adaptive.attempts==11&&adaptive.parts.count==11-i;
+        adaptive.clockSeconds+=expected;
+        [adaptive deliver:[body substringWithRange:NSMakeRange(i*4,4)] task:part.task];
+        [adaptive URLSession:nil task:part.task didCompleteWithError:nil];
+    }
+    NSDictionary *summary=adaptive.laneSummary;
+    checks[@"parallelMeasuresAllThreeWidths"]=@(widths&&[summary[@"sampled"] boolValue]&&
+        [summary[@"selected"] isEqual:@1]&&[summary[@"Mbps1"] doubleValue]>[summary[@"Mbps2"] doubleValue]&&
+        [summary[@"Mbps2"] doubleValue]>[summary[@"Mbps3"] doubleValue]&&[summary[@"Mbps3"] doubleValue]>0);
+    checks[@"parallelDownshiftDrainsOutstandingRanges"]=@(drained&&adaptive.attempts==13&&
+        adaptive.completions==1&&!adaptive.failed&&adaptive.reported==body.length&&
+        [adaptive.result isEqual:[body dataUsingEncoding:NSUTF8StringEncoding]]);
     RBParallelFixture *resume=[RBParallelFixture fixtureAt:4 metadata:f.metadata];
     BOOL resumed=[resume.range isEqual:@"bytes=4-7"]&&[resume.condition isEqual:f.metadata[@"etag"]];
     [resume respond:resume.parts.firstObject status:206 change:NO];
     [resume respond:resume.parts.lastObject status:206 change:YES];
     checks[@"parallelResumeRejectsEditionChange"]=@(resumed&&resume.failed&&!resume.fallback&&!resume.result.length);
+    RBParallelFixture *newTag=[RBParallelFixture fixtureAt:4 metadata:f.metadata];
+    [newTag respond:newTag.parts.firstObject status:206 change:YES];
+    checks[@"parallelChangedInitialTagRejectsBodyAndRequestsFullFile"]=@(newTag.fallback&&!newTag.failed&&
+        newTag.completions==1&&newTag.attempts==1&&!newTag.result.length);
+    // A transient close after the last byte must not request an empty
+    // suffix. A hard transport failure still aborts the same exact body.
+    BOOL transport=YES;
+    for(NSNumber *code in @[@(NSURLErrorNetworkConnectionLost),@(NSURLErrorSecureConnectionFailed)]){
+        RBParallelFixture *tail=[RBParallelFixture fixtureAt:8 metadata:f.metadata];
+        RBParallelPart *last=tail.parts.firstObject;
+        [tail respond:last status:206 change:NO];[tail deliver:@"ijkl" task:last.task];
+        NSError *close=[NSError errorWithDomain:NSURLErrorDomain code:code.integerValue userInfo:nil];
+        [tail URLSession:nil task:last.task didCompleteWithError:close];
+        transport=transport&&tail.completions==1&&tail.attempts==1&&!tail.fallback&&!tail.retrying&&
+            tail.reported==12&&[tail.result isEqual:[@"ijkl" dataUsingEncoding:NSUTF8StringEncoding]]&&
+            tail.failed==(code.integerValue==NSURLErrorSecureConnectionFailed);
+    }
+    checks[@"parallelExactSuffixAllowsOnlyTransientDisconnect"]=@(transport);
     BOOL fallback=YES;
     for(NSNumber *status in @[@200,@416]){
         RBParallelFixture *server=[RBParallelFixture fixtureAt:0 metadata:nil];

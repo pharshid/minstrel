@@ -1,6 +1,6 @@
 # Running Minstrel Checks over USB
 
-**Minstrel Checks 0.39, build 40** supports USB launch, serial test runs and report collection on a paired iPad running iOS 6.1.3. If developer launch is unavailable, open Checks by hand and use foreground mode.
+**Minstrel Checks 0.39.1, build 41** supports USB launch, serial test runs and report collection on a paired iPad running iOS 6.1.3. If developer launch is unavailable, open Checks by hand and use foreground mode.
 
 The test app has its own identifier, `local.dev.minstreltext.validation`. The ordinary Minstrel Text reader has no test mailbox. Use the same revision of the host scripts, [suite list](tests/minstrel-suites.json) and installed test build.
 
@@ -34,7 +34,7 @@ CHECKS_SHA=$(sha256sum "$IPA" | cut -d ' ' -f1)
 "${checks[@]}" device status
 ```
 
-For a supplied IPA, use its trusted build digest. The installer checks the package identity, version, architecture and bundled R1 fixtures. It accepts a new installation, an upgrade from Checks 0.37 (37), 0.37.1 (38) or 0.38 (39), or a reinstall of 0.39 (40). It rejects mismatched version and build pairs. Before upgrading, it copies the validation app's Documents folder to the host. This backup excludes app preferences, private databases and caches.
+For a supplied IPA, use its trusted build digest. The installer checks the package identity, version, architecture and bundled R1 fixtures. It accepts a new installation, an upgrade from Checks 0.37 (37), 0.37.1 (38), 0.38 (39) or 0.39 (40), or a reinstall of 0.39.1 (41). It rejects mismatched version and build pairs. Before upgrading, it copies the validation app's Documents folder to the host. This backup excludes app preferences, private databases and caches.
 
 ## Launch and run one check
 
@@ -148,6 +148,15 @@ Each command prints a new private run directory under `$OUT/runs`. Start with `s
 | 2 | At least one check was `unavailable`, `not_run` or `captured` for visual review. Invalid CLI syntax also returns 2. |
 
 Expect exit 2 from `test all` even when every eligible automatic check passes. The plan includes manual, unsupported and external gates. The live Storyteller server gates require an external test environment. `storyteller-network` only records local Wi-Fi IPv4 information and makes no server request.
+
+## Optional Wi-Fi checks on dev
+
+Use only the separate Minstrel Checks 0.39.1 app. Each launch requires the paired development iPad on iOS 6.1.3, the mounted matching developer image and an unused report path in a private directory. Neither check runs from the mailbox or the automatic suite. Run one at a time.
+
+1. For the synthetic transfer, run `python3 -B tests/online-fixture.py prepare Minstrel-reference-fixture.epub benchmark-0391.epub`. This accepts only the pinned synthetic source and creates an 84,094,247-byte file. Place it in the native Windows Storyteller deployment’s `scratch` folder. The developer-only Windows helper is kept with the server, outside the app package.
+2. In the native Windows deployment run `python.exe -u -B ops/benchmark-0391.py`. The temporary paired hotspot listener on port 18445 accepts only this test file. Once ready, run `python3 -B tests/online-fixture.py run first.plist` from the native reader source. The helper stops on Enter or after two minutes. Check the first and primed render times, all three connection rates, selected width, total rate, retry count, stream digest and independent disk verification.
+3. Restart the helper with `--drop` and use a new report filename. Require one injected disconnect, at least one client retry, resumed bytes in the affected 4 MiB slice and a successful final digest. The server deliberately ends the request one MiB into the slice beginning at 44 MiB. Compare server offsets with client results to identify replayed bytes. A fully successful transfer without an injected fault cannot establish recovery.
+4. For a live, read-only check, use `python3 -B tests/online-fixture.py live live.plist`. Complete the temporary device authorization yourself in Storyteller on dev. Keep any code private. Checks requests the signed catalog, requires the unique pinned Moby Dick read-along, measures a cold and a primed open, loads the title illustration and checks two adjacent chapters. It silently prepares both narration tracks, verifies cached forward and back navigation and removes its temporary publication caches. It uses a bounded two-track test, separate from the reader’s automatic prefetch policy. Neither a full download nor a shared position update is requested. The host accepts only fresh, allowlisted measurements and test outcomes.
 
 ### Privacy
 

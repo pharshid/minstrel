@@ -1,16 +1,105 @@
 #!/usr/bin/env python3
-"""Build a reproducible synthetic file or run the explicit paired Wi-Fi test."""
+"""Prepare the synthetic transfer or run an explicit paired iPad reading check."""
 import argparse
 import asyncio
+from datetime import datetime
 import hashlib
 import io
+import math
+import os
 from pathlib import Path
 import plistlib
 import time
 import zipfile
 
 REFERENCE = "c4df41eab7987b2ce904d59a0dca1e057448047e7ce868193c544c80590bc99a"
-EXPECTED = "4266e1d6156b801744bd877b2deb09b42d851db26308e9fc4cf145fe29c2cd27"
+EXPECTED = "e5425ea89f705f4da906edd30a5f9c4ef7c54582e727756f8a70924f3dd164fe"
+
+
+# Mirror RBOnlineLiveValidation's private report. Failed checks can stop at
+# any stage. A pass has to prove every stage, including cleanup and reuse.
+LIVE_FIELDS = {"startedAt", "finishedAt", "phase", "ok", "checks", "timings", "counts"}
+LIVE_PHASES = {
+    "approval", "catalog", "selection", "prepare", "cold", "artwork", "chapter",
+    "narration", "adjacent", "back", "preview", "primed", "cancelled", "timedOut", "passed",
+}
+LIVE_CHECKS = {
+    "approved", "catalog", "uniqueReadAlong", "coldPinned", "coldTitle", "coldIndex",
+    "titleImagePending", "imageMaterialized", "imageRendered", "adjacentSpine",
+    "firstChapterMapped", "currentAudioPrepared", "adjacentWarmed", "adjacentChapterMapped",
+    "adjacentAudioPrepared", "returnedToFirstChapter", "cachedNavigationWithoutRequests",
+    "coldCacheReleased", "previewPinned", "previewIndexed", "primedTitle",
+    "previewReusedWithoutRequests", "previewCacheReleased", "newPreviewsReleased",
+}
+LIVE_TIMINGS = {
+    "catalogSeconds", "coldOpenSeconds", "coldRenderSeconds", "titleImageSeconds",
+    "firstChapterSeconds", "currentAudioSeconds", "bothTracksCachedSeconds",
+    "adjacentChapterSeconds", "adjacentAudioSeconds", "backRenderSeconds",
+    "catalogPreparationSeconds", "primedOpenSeconds", "primedRenderSeconds",
+}
+LIVE_COUNTS = {
+    "coldTitlePayloadBytes", "primedTitlePayloadBytes", "firstChapterCharacters",
+    "firstChapterCues", "adjacentChapterCues", "coldPayloadBytes", "coldRequests",
+    "previewPayloadBytes", "previewRequests",
+}
+
+
+class _UniqueKeys(dict):
+    def __setitem__(self, key, value):
+        if key in self:
+            raise ValueError("Duplicate report key")
+        super().__setitem__(key, value)
+
+
+def _read_plist(data):
+    # Parser exceptions can contain raw input. Never forward their messages.
+    try:
+        return plistlib.loads(data, dict_type=_UniqueKeys)
+    except Exception:
+        raise ValueError("Unreadable online report") from None
+
+
+def _validate_live(report):
+    def require(valid):
+        if not valid:
+            raise ValueError("Unexpected live report")
+
+    require(isinstance(report, dict) and report.keys() == LIVE_FIELDS)
+    start, finish = report["startedAt"], report["finishedAt"]
+    require(type(start) is datetime and type(finish) is datetime and start <= finish)
+    ok, phase = report["ok"], report["phase"]
+    require(type(ok) is bool and type(phase) is str and phase in LIVE_PHASES and ok == (phase == "passed"))
+    checks, timings, counts = report["checks"], report["timings"], report["counts"]
+    for group, allowed in ((checks, LIVE_CHECKS), (timings, LIVE_TIMINGS), (counts, LIVE_COUNTS)):
+        require(isinstance(group, dict))
+        if not ok and group is checks and phase in ("cancelled", "timedOut"):
+            allowed = allowed | {"cleanupCompleted"}
+            require(checks.get("cleanupCompleted", False) is False)
+        require(group.keys() == allowed if ok else group.keys() <= allowed)
+    require(all(type(v) is bool and (v or not ok) for v in checks.values()))
+    require(all(type(v) is int and 0 <= v < 2**64 for v in counts.values()))
+    require(all((type(v) is float and math.isfinite(v) and v >= 0) or
+                (type(v) is int and 0 <= v < 2**64) for v in timings.values()))
+    if ok:
+        require(all(counts.values()) and counts["firstChapterCharacters"] > 100 and
+                counts["firstChapterCues"] == 106 and counts["adjacentChapterCues"] == 64)
+        require(counts["coldTitlePayloadBytes"] < counts["coldPayloadBytes"] <= 32 * 1024**2 + 1 and
+                counts["primedTitlePayloadBytes"] == counts["previewPayloadBytes"] <= 32 * 1024**2 + 1)
+        require(timings["coldOpenSeconds"] <= timings["coldRenderSeconds"] and
+                timings["primedOpenSeconds"] <= timings["primedRenderSeconds"] and
+                timings["currentAudioSeconds"] <= timings["bothTracksCachedSeconds"])
+
+
+def _previous_finish(data):
+    # Compare device timestamps, not the host clock. A damaged old result
+    # should never block a new run or expose anything in the old file.
+    if data:
+        try:
+            old = _read_plist(data)
+        except ValueError:
+            return None
+        if isinstance(old, dict) and type(old.get("finishedAt")) is datetime:
+            return old["finishedAt"]
 
 
 def make(source, destination):
@@ -24,24 +113,31 @@ def make(source, destination):
         padding = zipfile.ZipInfo("epub/unused.bin", (2026, 12, 12, 20, 23, 16))
         padding.create_system = 3
         padding.external_attr = 0o600 << 16
-        archive.writestr(padding, bytes(24 * 1024 * 1024))
+        archive.writestr(padding, bytes(80 * 1024 * 1024))
     if hashlib.sha256(output.getbuffer()).hexdigest() != EXPECTED:
         raise ValueError("Synthetic package did not match the device fixture")
     with destination.open("xb") as f:
         f.write(output.getbuffer())
 
 
-async def measure(destination):
+async def measure(destination, live=False):
     from minstrel_usb import connect
-    from minstrel_classic import launch_online_fixture
-    name = "native-online-fixture.plist"
+    from minstrel_classic import launch_online_fixture, launch_online_live
+    if destination.exists() or not destination.parent.is_dir():
+        raise ValueError("Choose an unused report name in an existing private directory")
+    name = "native-online-live.plist" if live else "native-online-fixture.plist"
     async with connect() as device:
         if (device.model, device.os) != ("iPad2,6", "6.1.3"):
             raise ValueError("Expected the paired development iPad on iOS 6.1.3")
         old = await device.read(name) if name in await device.listdir() else None
+        previous = _previous_finish(old) if live else None
         await device._close_files()
-        await launch_online_fixture(device._device)
-        end = time.monotonic() + 150
+        if live:
+            await launch_online_live(device._device)
+            print("Approve the code displayed on the iPad in Storyteller on dev. Keep the code private.", flush=True)
+        else:
+            await launch_online_fixture(device._device)
+        end = time.monotonic() + (900 if live else 150)
         while time.monotonic() < end:
             await asyncio.sleep(2)
             if name not in await device.listdir():
@@ -49,12 +145,24 @@ async def measure(destination):
             data = await device.read(name)
             if old == data:
                 continue
-            result = plistlib.loads(data)
-            with destination.open("xb") as f:
+            result = _read_plist(data)
+            if live:
+                _validate_live(result)
+                if previous and (result["startedAt"] < previous or result["finishedAt"] <= previous):
+                    continue
+                # Save only decoded, validated fields. XML comments and other
+                # unparsed bytes from a device have no place in this report.
+                data = plistlib.dumps(result, fmt=plistlib.FMT_BINARY)
+            with open(destination, "xb", opener=lambda path, flags: os.open(path, flags, 0o600)) as f:
                 f.write(data)
             if not result.get("ok"):
-                raise RuntimeError("The live fixture did not pass. Inspect the private report.")
-            for key in ("firstRenderSeconds", "primedRenderSeconds", "Mbps1", "Mbps2", "Mbps3"):
+                raise RuntimeError("The online check did not pass. Inspect the private report.")
+            if live:
+                for group in ("timings", "counts"):
+                    for key, value in sorted(result[group].items()):
+                        print(key, round(value, 3))
+                return
+            for key in ("firstRenderSeconds", "primedRenderSeconds", "totalMbps", "diskVerifySeconds", "selected", "retries", "Mbps1", "Mbps2", "Mbps3"):
                 print(key, round(result[key], 3))
             return
         raise TimeoutError("No fresh Wi-Fi fixture result")
@@ -68,8 +176,10 @@ if __name__ == "__main__":
     prepare.add_argument("destination", type=Path)
     run = steps.add_parser("run")
     run.add_argument("destination", type=Path)
+    live = steps.add_parser("live", help="Read the pinned Moby Dick edition from Storyteller after device approval")
+    live.add_argument("destination", type=Path)
     args = parser.parse_args()
     if args.action == "prepare":
         make(args.reference, args.destination)
     else:
-        asyncio.run(measure(args.destination))
+        asyncio.run(measure(args.destination, live=args.action == "live"))

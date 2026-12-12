@@ -28,12 +28,12 @@ async def _launch(device, args):
     from pymobiledevice3.services.installation_proxy import InstallationProxyService
     if not device.paired or device.product_version.split(".")[:2]!=["6","1"]:
         raise ValueError("A paired iOS 6.1 test iPad is required")
-    if list(args) not in (["--minstrel-remote"],["--verify-online-fixture"]):
+    if list(args) not in (["--minstrel-remote"],["--verify-online-fixture"],["--verify-online-live"]):
         raise ValueError("Unknown validation launch mode")
     async with InstallationProxyService(device) as ip:
         app=(await ip.get_apps(application_type="User",bundle_identifiers=[BUNDLE])).get(BUNDLE,{})
         if app.get("CFBundleIdentifier")!=BUNDLE or app.get("CFBundleExecutable")!="NativeText" or (
-                app.get("CFBundleShortVersionString"),app.get("CFBundleVersion"))!=("0.39","40"):
+                app.get("CFBundleShortVersionString"),app.get("CFBundleVersion"))!=("0.39.1","41"):
             raise ValueError("Minstrel Checks is missing")
         root=PurePosixPath(app["Path"])
         if not root.is_absolute() or root.suffix!='.app' or '..' in root.parts:
@@ -52,6 +52,11 @@ async def launch_checks(device,args):
     if list(args)!=["--minstrel-remote"]:
         raise ValueError("Unknown validation launch mode")
     await asyncio.wait_for(_launch(device,args),20)
+
+async def launch_online_live(device):
+    """External read-only test. Requires device approval in Storyteller."""
+    await asyncio.wait_for(_launch(device,["--verify-online-live"]),20)
+
 
 async def launch_online_fixture(device):
     """Explicit synthetic Wi-Fi test. Never selected by the mailbox or test all."""

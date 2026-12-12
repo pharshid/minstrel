@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check both Minstrel 0.39 iPad archives before deployment."""
+"""Check both Minstrel 0.39.1 iPad archives before deployment."""
 import argparse
 import hashlib
 import json
@@ -26,7 +26,7 @@ def check(path, validation):
             return ipa.read(prefix + name)
         info = plistlib.loads(member("Info.plist"))
         properties = dict(CFBundleIdentifier=bundle, CFBundleExecutable="NativeText",
-                          CFBundleVersion="40", CFBundleShortVersionString="0.39",
+                          CFBundleVersion="41", CFBundleShortVersionString="0.39.1",
                           MinimumOSVersion="6.1", UIDeviceFamily=[2], UIFileSharingEnabled=True)
         for key, expected in properties.items():
             require(info.get(key) == expected, "Unexpected " + key)
@@ -60,6 +60,8 @@ def check(path, validation):
                 (prefix + "MinstrelSuites.json" in names) == validation and
                 (b"RBValidationMailbox" in binary) == validation,
                 "USB runner isolation failed")
+        for marker in (b"--verify-online-live", b"--verify-online-fixture", b"native-online-live.plist"):
+            require((marker in binary) == validation, "External reading check leaked or missing")
         if validation:
             manifest = Path(__file__).with_name("minstrel-suites.json")
             require(member("MinstrelSuites.json") == manifest.read_bytes(), "Stale suite list")

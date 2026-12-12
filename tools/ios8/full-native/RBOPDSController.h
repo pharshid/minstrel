@@ -21,6 +21,10 @@ void RBSTCancelValidationTransfer(id transfer);
 // progress and error recovery. Public catalogs pass nil for the session.
 @property(nonatomic,copy) void (^readOnline)(NSURL *url,NSString *title,RBStorytellerSession *session);
 - (RBRemotePublication *)takePreviewForURL:(NSURL *)url;
+// Called on the main queue when the initial local receipt scan completes.
+- (void)offlineCopiesChanged;
+// Let a failed online open offer direct re-entry to this catalog's sign-in.
+- (void)reconnectOnReturnForSession:(RBStorytellerSession *)session;
 // Optional in-memory snapshot lookup. The reader opens this local path via
 // readOnline when one exists. Table drawing never touches disk or the network.
 @property(nonatomic,copy) NSString *(^offlinePath)(NSURL *url,RBStorytellerSession *session);

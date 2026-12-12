@@ -324,11 +324,21 @@ static NSDictionary *RBReadingSummary(sqlite3 *db,NSDictionary *row) {
 - (BOOL)recordReadingPosition:(NSDictionary *)position path:(NSString *)path identity:(NSString *)identity
                       options:(NSDictionary *)options nonlinear:(NSSet *)nonlinear complete:(BOOL)complete
                         error:(NSError **)error {
+    if(!path.length||!identity.length||![identity isEqual:RBPublicationFileIdentity(path)])return NO;
+    NSString *book=[RBLocalLibrary readingKeyForPath:path identity:identity];
+    return [self saveIntent:position book:book options:options nonlinear:nonlinear complete:complete error:error];
+}
+- (BOOL)recordOnlineReadingPosition:(NSDictionary *)position readingKey:(NSString *)key
+                     options:(NSDictionary *)options nonlinear:(NSSet *)nonlinear complete:(BOOL)complete
+                       error:(NSError **)error {
+    if(![key hasPrefix:@"online|"]||key.length!=71)return NO;
+    return [self saveIntent:position book:key options:options nonlinear:nonlinear complete:complete error:error];
+}
+- (BOOL)saveIntent:(NSDictionary *)position book:(NSString *)book options:(NSDictionary *)options
+          nonlinear:(NSSet *)nonlinear complete:(BOOL)complete error:(NSError **)error {
     NSDictionary *manual=RBManualAnchor(position);
     NSString *profile=RBReadingProfile(options);
-    if(!manual||!profile||!path.length||!identity.length||![identity isEqual:RBPublicationFileIdentity(path)])return NO;
-    NSString *book=[RBLocalLibrary readingKeyForPath:path identity:identity];
-    if(!book.length)return NO;
+    if(!manual||!profile||!book.length)return NO;
     NSDictionary *old=RBLookup(_db,"SELECT data FROM reading_intent WHERE book=? AND format=?",book,@"v1");
     BOOL supplement=[nonlinear containsObject:manual[@"chapter"]];
     NSDictionary *prior=RBManualAnchor(old[@"linear"]);

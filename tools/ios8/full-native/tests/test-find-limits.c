@@ -18,6 +18,17 @@ int main(void) {
     assert(!RBFindSourceFits(0, UINT32_MAX));
     assert(RBFindPlan(1, RBFindTotalSourceLimit, 2, 0) == RBFindDefer);
     assert(RBFindPlan(UINT64_MAX, 0, 0, 0) == RBFindSkip);
+    assert(RBFindRemotePlan(RBFindSourceLimit, RBFindRecordLimit, 0) == RBFindScan);
+    assert(RBFindRemotePlan(RBFindSourceLimit+1, 100, 0) == RBFindSkip);
+    assert(RBFindRemotePlan(100, RBFindRecordLimit+1, 0) == RBFindSkip);
+    assert(RBFindRemotePlan(UINT64_MAX, 1, 0) == RBFindSkip);
+    assert(RBFindRemotePlan(1, UINT64_MAX, 0) == RBFindSkip);
+    assert(RBFindRemotePlan(0, 100, 0) == RBFindSkip);
+    assert(RBFindRemotePlan(100, 0, 0) == RBFindSkip);
+    assert(RBFindRemotePlan(100, 200, RBFindTotalSourceLimit-200) == RBFindScan);
+    assert(RBFindRemotePlan(100, 201, RBFindTotalSourceLimit-200) == RBFindDefer);
+    assert(RBFindRemotePlan(201, 100, RBFindTotalSourceLimit-200) == RBFindDefer);
+    assert(RBFindRemotePlan(100, 100, UINT32_MAX) == RBFindDefer);
     assert(RBFindWindowEnd(5, 6) == 6);
     assert(RBFindWindowEnd(UINT32_MAX-1, UINT32_MAX) == UINT32_MAX);
     assert(RBFindWindowEnd(33, RBFindUnitLimit) == RBFindWindow+33);

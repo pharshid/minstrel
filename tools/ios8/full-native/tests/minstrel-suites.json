@@ -440,6 +440,14 @@
     "notes": "Record the local Wi-Fi IPv4 addresses from the device interfaces. This diagnostic makes no server request."
   },
   {
+    "name": "online-live",
+    "args": ["--verify-online-live"],
+    "report": "native-online-live.plist",
+    "timeout": 1200,
+    "group": "external",
+    "notes": "Explicit dev-only authenticated read check. Requires approval on the paired iPad and the expected Moby Dick edition. No changes to reading positions."
+  },
+  {
     "name": "online-fixture",
     "args": ["--verify-online-fixture"],
     "report": "native-online-fixture.plist",

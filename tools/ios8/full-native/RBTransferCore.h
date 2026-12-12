@@ -25,6 +25,16 @@ static inline bool RBTransferNumber(const char **cursor,uint64_t *number) {
     }
     *cursor=p;*number=value;return true;
 }
+// Only retry an idempotent edition check twice. An unsupported or long
+// Retry-After must never produce an earlier automatic request.
+static inline unsigned RBTransferCheckDelay(unsigned retries,const char *after) {
+    if(retries>=2)return 0;
+    unsigned seconds=1u<<retries;
+    if(!after)return seconds;
+    uint64_t requested=0;
+    if(strlen(after)>2||!RBTransferNumber(&after,&requested)||*after||requested>60)return 0;
+    return requested>seconds?(unsigned)requested:seconds;
+}
 static inline bool RBTransferProbeSize(const char *header,int64_t length,uint64_t *size) {
     if(!header||!size||length!=1||strncmp(header,"bytes 0-0/",10))return false;
     const char *p=header+10;

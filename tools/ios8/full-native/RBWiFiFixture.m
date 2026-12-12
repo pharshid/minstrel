@@ -6,9 +6,20 @@
 #import "RBParallelDownload.h"
 #import "RBStorytellerLogin.h"
 #import <CommonCrypto/CommonDigest.h>
+#include <unistd.h>
+#include <stdio.h>
+static const char *const FixtureSHA="e5425ea89f705f4da906edd30a5f9c4ef7c54582e727756f8a70924f3dd164fe";
+enum {FixtureBytes=84094247};
+static NSString *Digest(CC_SHA256_CTX *context) {
+    unsigned char hash[CC_SHA256_DIGEST_LENGTH];CC_SHA256_Final(hash,context);
+    NSMutableString *hex=[NSMutableString string];
+    for(unsigned i=0;i<sizeof(hash);i++)[hex appendFormat:@"%02x",hash[i]];
+    return hex;
+}
 
 @interface RBWiFiFixture : NSObject <RBParallelSink> {
     CC_SHA256_CTX _hash;
+    FILE *_file;
 }
 @property(nonatomic,strong) NSURL *url;
 @property(nonatomic,strong) RBParallelDownload *downloader;
@@ -21,6 +32,7 @@
 @property(nonatomic) NSUInteger requests;
 @end
 @implementation RBWiFiFixture
+- (void)dealloc { if(_file)fclose(_file); }
 - (NSMutableURLRequest *)parallelRequest {
     NSMutableURLRequest *request=[NSMutableURLRequest requestWithURL:self.url cachePolicy:NSURLRequestReloadIgnoringLocalCacheData timeoutInterval:20];
     request.HTTPShouldHandleCookies=NO;
@@ -29,9 +41,17 @@
 }
 - (BOOL)parallelOpen:(NSDictionary *)metadata {
     self.checksum=metadata[@"sha256"];
-    return self.checksum.length==64;
+    if(strcmp(self.checksum.UTF8String?:"",FixtureSHA))return NO;
+    NSString *path=[NSTemporaryDirectory() stringByAppendingPathComponent:NSUUID.UUID.UUIDString];
+    NSDictionary *fs=[NSFileManager.defaultManager attributesOfFileSystemForPath:NSTemporaryDirectory() error:nil];
+    if([fs[NSFileSystemFreeSize] unsignedLongLongValue]<FixtureBytes+64*1024*1024)return NO;
+    _file=fopen(path.fileSystemRepresentation,"w+b");
+    if(!_file)return NO;
+    // The test can only use an anonymous temporary file, even if terminated.
+    return unlink(path.fileSystemRepresentation)==0;
 }
 - (BOOL)parallelWrite:(NSData *)data {
+    if(!_file||self.count+data.length>FixtureBytes||fwrite(data.bytes,1,data.length,_file)!=data.length)return NO;
     self.count+=data.length;CC_SHA256_Update(&_hash,data.bytes,(CC_LONG)data.length);return YES;
 }
 - (void)parallelProgress:(uint64_t)received retrying:(BOOL)retry {}
@@ -82,19 +102,16 @@
     self.report[@"browseIndexed"]=@(indexed);
     if(!indexed||![page[@"text"] length]){self.report[@"error"]=issue.localizedDescription?:@"Cannot render primed section";return;}
     [preview cancel];
-    for(NSNumber *lanes in @[@3,@2,@1]){
-        self.count=0;self.requests=0;self.failure=nil;self.done=NO;
-        self.state=[NSCondition new];
-        CC_SHA256_Init(&_hash);
+    self.state=[NSCondition new];
+    CC_SHA256_Init(&_hash);
     NSDictionary *details=@{@"origin":@"https://192.168.137.1:18445",@"userID":@"11111111-1111-4111-8111-111111111111",
         @"bookUUID":@"22222222-2222-4222-8222-222222222222",@"formatUUID":@"33333333-3333-4333-8333-333333333333",
-        @"format":@"readaloud",@"fingerprint":@"f:25373991:1767225600",@"size":@25373991};
+        @"format":@"readaloud",@"fingerprint":@"f:84094247:1767225600",@"size":@(FixtureBytes)};
     self.downloader=[[RBParallelDownload alloc] initWithDetails:details offset:0 metadata:nil sink:self];
-    [self.downloader setValue:lanes forKey:@"lanes"];
     start=[NSProcessInfo processInfo].systemUptime;
     [RBTransferQueue() addOperationWithBlock:^{[self.downloader start];}];
-    NSDate *deadline=[NSDate dateWithTimeIntervalSinceNow:80];
-    [self.state lock];while(!self.done&&[self.state waitUntilDate:deadline]){}
+    NSDate *transferDeadline=[NSDate dateWithTimeIntervalSinceNow:90];
+    [self.state lock];while(!self.done&&[self.state waitUntilDate:transferDeadline]){}
     BOOL done=self.done;[self.state unlock];
     if(!done){
         [RBTransferQueue() addOperationWithBlock:^{[self.downloader cancel];}];
@@ -103,15 +120,23 @@
     double elapsed=[NSProcessInfo processInfo].systemUptime-start;
     self.report[@"bytes"]=@(self.count);
     self.report[@"requests"]=@(self.requests);
-    self.report[[NSString stringWithFormat:@"Mbps%@",lanes]]=@(8.*self.count/1e6/MAX(0.001,elapsed));
-    unsigned char hash[CC_SHA256_DIGEST_LENGTH];CC_SHA256_Final(hash,&_hash);
-    NSMutableString *hex=[NSMutableString string];
-    for(unsigned i=0;i<sizeof(hash);i++)[hex appendFormat:@"%02x",hash[i]];
-    BOOL ok=!self.failure&&self.requests>=7&&self.count==25373991&&[hex isEqual:self.checksum]&&
-        [hex isEqual:@"4266e1d6156b801744bd877b2deb09b42d851db26308e9fc4cf145fe29c2cd27"];
+    [self.report addEntriesFromDictionary:self.downloader.laneSummary];
+    self.report[@"totalMbps"]=@(8.*self.count/1e6/MAX(0.001,elapsed));
+    BOOL ok=!self.failure&&self.requests>=21&&self.count==FixtureBytes&&[Digest(&_hash) isEqual:self.checksum]&&
+        [self.report[@"sampled"] boolValue]&&[self.report[@"Mbps1"] doubleValue]>0&&
+        [self.report[@"Mbps2"] doubleValue]>0&&[self.report[@"Mbps3"] doubleValue]>0;
+    double verify=NSProcessInfo.processInfo.systemUptime;
+    if(ok&&_file&&fflush(_file)==0&&fsync(fileno(_file))==0&&fseek(_file,0,SEEK_SET)==0){
+        CC_SHA256_Init(&_hash);
+        unsigned char buffer[32768];size_t n;uint64_t total=0;
+        while((n=fread(buffer,1,sizeof(buffer),_file))>0){
+            total+=n;CC_SHA256_Update(&_hash,buffer,(CC_LONG)n);
+        }
+        ok=!ferror(_file)&&total==FixtureBytes&&[Digest(&_hash) isEqual:self.checksum];
+    }else ok=NO;
+    self.report[@"diskVerifySeconds"]=@(NSProcessInfo.processInfo.systemUptime-verify);
     self.report[@"ok"]=@(ok);
-    if(!ok){self.report[@"error"]=self.failure?:@"Offline verification failed";return;}
-    }
+    if(!ok)self.report[@"error"]=self.failure?:@"Offline verification failed";
 }
 @end
 

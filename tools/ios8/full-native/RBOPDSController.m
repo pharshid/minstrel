@@ -1,6 +1,7 @@
 #import "RBOPDSController.h"
 #import "RBTransferTask.h"
 #import "RBTransferRecord.h"
+#import "RBTransferCore.h"
 #import "RBParallelDownload.h"
 #import "RBParallelRanges.h"
 #import <CommonCrypto/CommonDigest.h>
@@ -10,6 +11,9 @@
 #import "RBStorytellerLogin.h"
 #import "RBStorytellerAcquisition.h"
 #import "RBStorytellerPosition.h"
+#import "RBArchiveService.h"
+#import "RBRemotePublication.h"
+#import "RBLocalLibrary.h"
 #import <fcntl.h>
 #import <unistd.h>
 #import <sys/stat.h>
@@ -74,6 +78,8 @@ static NSString *SafeFilename(NSString *title) {
 @property(nonatomic,strong) NSURL *detailURL;
 @property(nonatomic) NSUInteger detailStage; // 1 before file, 2 after verified file
 @property(nonatomic) BOOL detailResponseSeen,verifyingEdition;
+@property(nonatomic) BOOL checkingSavedEdition,probeByteReceived,editionRetryPending;
+@property(nonatomic) unsigned editionRetries;
 @property(nonatomic,copy) NSString *bindingDirectory;
 @property(nonatomic,copy) NSString *temporary;
 @property(nonatomic,strong) NSMutableData *feed;
@@ -89,6 +95,9 @@ static NSString *SafeFilename(NSString *title) {
 - (BOOL)claimPublication;
 - (void)appendBody:(NSData *)data;
 - (void)completeFile:(NSError *)error;
+- (void)validateClosedFile:(BOOL)digestOK;
+- (void)startPrepared;
+- (void)requestSavedEditionCheck;
 @end
 @implementation RBOPDSTransfer (ParallelQueue)
 - (BOOL)allowsParallelRanges {return self.parallelAllowed;}
@@ -110,7 +119,7 @@ static bool CommitTransfer(void *context) {return [(__bridge RBOPDSTransfer *)co
         if(!authorization)return nil;
         [request setValue:authorization forHTTPHeaderField:@"Authorization"];
     }
-    [self.record applyRange:request];
+    if(!self.restarted)[self.record applyRange:request];
     return request;
 }
 - (BOOL)cancellationRequested {@synchronized(self){return _cancellationIntent;}}
@@ -134,13 +143,25 @@ static bool CommitTransfer(void *context) {return [(__bridge RBOPDSTransfer *)co
     if(!ActiveTransfers)ActiveTransfers=[NSMutableSet set];[ActiveTransfers addObject:self];
     self.URL=RBOPDSURL(self.URL.absoluteString,nil);
     if(!self.URL){[self finish:nil error:TransferError(@"Enter a complete HTTP or HTTPS address without a username or password.")];return;}
+    if(!self.record){[self startPrepared];return;}
+    if(self.record.bytes)[self notifyProgress:self.record.bytes
+        expected:self.record.canResumeVerification?RBTransferVerifying:RBTransferCheckingPrefix];
+    __weak RBOPDSTransfer *weakSelf=self;
+    [self.record prepareForTransfer:^BOOL{
+        RBOPDSTransfer *item=weakSelf;return !item||[item terminalOrCancelled];
+    } completion:^(BOOL ok){
+        RBOPDSTransfer *item=weakSelf;
+        if(!item||item.finished||[item stopIfCancelled])return;
+        if(!ok){[item finish:nil error:TransferError(@"Could not prepare the download. Check free space and retry.")];return;}
+        [item startPrepared];
+    }];
+}
+- (void)startPrepared {
+    if(self.finished||[self stopIfCancelled])return;
     NSURLSessionConfiguration *configuration=[NSURLSessionConfiguration ephemeralSessionConfiguration];
     configuration.HTTPCookieStorage=nil;configuration.HTTPShouldSetCookies=NO;
     configuration.URLCredentialStorage=nil;configuration.URLCache=nil;
     configuration.timeoutIntervalForResource=60*60;
-    if(self.record&&![self.record prepareWithCancellation:^BOOL{return [self cancellationRequested];}]){
-        [self finish:nil error:TransferError(@"Could not prepare the download. Check free space and retry.")];return;
-    }
     NSMutableURLRequest *request=[self requestForURL:self.URL];
     if(!request){[self finish:nil error:TransferError(@"Sign in again or open an address on the same HTTPS Storyteller server.")];return;}
     self.session=[NSURLSession sessionWithConfiguration:configuration delegate:self delegateQueue:RBTransferQueue()];
@@ -160,6 +181,45 @@ static bool CommitTransfer(void *context) {return [(__bridge RBOPDSTransfer *)co
     if(!self.task){[self finish:nil error:TransferError(@"Could not start the download. Tap Retry.")];return;}
     [self.task resume];
 }
+// Delay only idempotent edition checks. The bytes, proof and session stay
+// attached to this task. A pause or cancel retires the scheduled retry.
+- (void)resumeEditionRetry {
+    if(!self.editionRetryPending||self.finished||[self stopIfCancelled])return;
+    self.editionRetryPending=NO;
+    if(self.record.canResumeVerification)[self notifyProgress:self.record.bytes expected:RBTransferVerifying];
+    if(self.checkingSavedEdition){
+        self.receivedResponse=NO;self.editionMetadata=nil;
+        [self requestSavedEditionCheck];
+    }else [self requestEditionDetails:self.detailStage];
+}
+- (void)deferEditionForSeconds:(unsigned)seconds {
+    __weak RBOPDSTransfer *item=self;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW,(int64_t)seconds*NSEC_PER_SEC),
+                   dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT,0),^{
+        [RBTransferQueue() addOperationWithBlock:^{[item resumeEditionRetry];}];
+    });
+}
+- (BOOL)retryEditionError:(NSError *)error response:(NSHTTPURLResponse *)response {
+    if(!self.record||(!self.checkingSavedEdition&&!self.detailStage)||self.editionRetryPending||
+       !self.storytellerSession.isValid||[self terminalOrCancelled])return NO;
+    if(response){
+        if(!RBParallelRetryStatus((int)response.statusCode))return NO;
+    }else{
+        if(![error.domain isEqual:NSURLErrorDomain])return NO;
+        switch(error.code){
+            case NSURLErrorTimedOut:case NSURLErrorCannotConnectToHost:
+            case NSURLErrorCannotFindHost:case NSURLErrorDNSLookupFailed:
+            case NSURLErrorNetworkConnectionLost:case NSURLErrorNotConnectedToInternet:break;
+            default:return NO;
+        }
+    }
+    NSString *after=RBTransferHeader(response,@"Retry-After");
+    unsigned seconds=RBTransferCheckDelay(self.editionRetries,after.UTF8String);
+    if(!seconds)return NO;
+    self.editionRetries++;self.editionRetryPending=YES;
+    [self.task cancel];[self notifyProgress:self.record.bytes expected:RBTransferRetrying];
+    [self deferEditionForSeconds:seconds];return YES;
+}
 - (void)requestEditionDetails:(NSUInteger)stage {
     if(self.finished||[self stopIfCancelled])return;
     NSURL *url=[NSURL URLWithString:[NSString stringWithFormat:@"/api/v2/books/%@",self.storytellerBookUUID] relativeToURL:self.storytellerSession.origin].absoluteURL;
@@ -170,6 +230,19 @@ static bool CommitTransfer(void *context) {return [(__bridge RBOPDSTransfer *)co
     self.detailStage=stage;self.detailURL=url;self.detailResponseSeen=NO;self.detailData=[NSMutableData data];
     [self beginFileRequest:request];
 }
+- (BOOL)savedSourceMatchesDetails {
+    if(![self.record.source.absoluteString isEqual:self.URL.absoluteString])return NO;
+    NSDictionary *prior=self.record.boundMetadata;
+    for(NSString *key in @[@"origin",@"userID",@"bookUUID",@"format"])
+        if(![prior[key] isEqual:self.editionDetails[key]])return NO;
+    return YES;
+}
+- (BOOL)savedEditionMatchesDetails {
+    NSDictionary *prior=self.record.boundMetadata;
+    return self.record.total==[self.editionDetails[@"size"] unsignedLongLongValue]&&
+        [prior[@"formatUUID"] isEqual:self.editionDetails[@"formatUUID"]]&&
+        [prior[@"fingerprint"] isEqual:self.editionDetails[@"fingerprint"]];
+}
 - (void)completeEditionDetails:(NSError *)error {
     NSUInteger stage=self.detailStage;
     NSDictionary *detail=error||!self.detailResponseSeen?nil:RBSTReadaloudDetails(self.storytellerSession.origin,self.storytellerSession.userID,self.storytellerBookUUID,RBSTParseBoundedBookDetail(self.detailData));
@@ -177,11 +250,22 @@ static bool CommitTransfer(void *context) {return [(__bridge RBOPDSTransfer *)co
     if(!detail||!self.storytellerSession.isValid){
         [self finish:nil error:TransferError(@"Could not verify the read-aloud edition on the server. No unfinished file was added.")];return;
     }
+    self.editionRetries=0;
     if(stage==1){
         self.editionDetails=detail;
+        if(self.record.canResumeVerification){[self requestSavedEditionCheck];return;}
+        if(self.record.bytes){
+            if(![self savedSourceMatchesDetails]){
+                [self finish:nil error:TransferError(@"The account or book changed. Start a new download from its catalog.")];return;
+            }
+            // An edition can be replaced without changing the file's ETag.
+            // Never retry the old offset against a new edition. Preserve the
+            // prefix until a validated 200 opens the replacement file.
+            self.restarted=![self savedEditionMatchesDetails];
+        }
         uint64_t total=[detail[@"size"] unsignedLongLongValue];
-        if(self.allowsParallelRanges&&self.record&&!self.record.persistent&&
-           total>RBParallelSpan&&self.record.bytes<total&&(!self.record.bytes||self.record.boundMetadata)){
+        if(!self.restarted&&self.allowsParallelRanges&&self.record&&!self.record.persistent&&
+           total>RBParallelSpan&&self.record.bytes<total){
             self.parallel=[[RBParallelDownload alloc] initWithDetails:detail offset:self.record.bytes
                 metadata:self.record.boundMetadata sink:self];
             [self.parallel start];return;
@@ -190,8 +274,62 @@ static bool CommitTransfer(void *context) {return [(__bridge RBOPDSTransfer *)co
         if(!request){[self finish:nil error:TransferError(@"The Storyteller session is no longer valid.")];return;}
         [self beginFileRequest:request];
     }else if(![self.editionDetails isEqual:detail]||![self.verifiedEdition matchesLocalFileAndMetadata:self.editionMetadata]){
+        [self.record invalidateVerification];
         [self finish:nil error:TransferError(@"The read-aloud edition changed while downloading. Reopen its catalog and retry.")];
     }else [self publishDownload];
+}
+- (void)requestSavedEditionCheck {
+    // An interrupted final hash or metadata request leaves the complete
+    // stream in this session. Never send an unsatisfiable range past EOF.
+    if(![self savedSourceMatchesDetails]||![self savedEditionMatchesDetails]){
+        [self.record invalidateVerification];
+        [self finish:nil error:TransferError(@"The read-aloud edition changed. Retry to download the new edition.")];return;
+    }
+    NSMutableURLRequest *request=[self requestForURL:self.URL];
+    if(!request){[self finish:nil error:TransferError(@"The Storyteller session is no longer valid.")];return;}
+    [request setValue:@"bytes=0-0" forHTTPHeaderField:@"Range"];
+    [request setValue:self.record.etag forHTTPHeaderField:@"If-Range"];
+    self.checkingSavedEdition=YES;self.probeByteReceived=NO;
+    [self beginFileRequest:request];
+}
+- (void)verifySavedEdition {
+    self.checkingSavedEdition=NO;self.editionRetries=0;
+    self.bytes=self.record.bytes;self.expected=(int64_t)self.record.total;
+    self.temporary=self.record.partial;
+    // This repeats EPUB admission and a full independent disk hash before
+    // the final metadata check. The one-byte probe never enters the file.
+    [self completeFile:nil];
+}
+- (void)checkSavedResponse:(NSHTTPURLResponse *)http task:(NSURLSessionDataTask *)task
+    completion:(void (^)(NSURLSessionResponseDisposition))completion {
+    BOOL same=[self.URL.absoluteString isEqual:http.URL.absoluteString]&&
+        RBStorytellerSameOrigin(self.storytellerSession.origin,http.URL);
+    if(same&&[self retryEditionError:nil response:http]){completion(NSURLSessionResponseCancel);return;}
+    BOOL full=http.statusCode==200;
+    NSDictionary *current=full?RBSTAcquisitionMetadata(self.editionDetails,http):RBSTRangeMetadata(self.editionDetails,http);
+    NSString *type=http.MIMEType.lowercaseString;
+    BOOL format=!type.length||RBOPDSKindForType(type.UTF8String)==RBOPDSEPUB||
+        [@[@"application/octet-stream",@"binary/octet-stream",@"application/zip"] containsObject:type];
+    if(!same||!format||self.receivedResponse||!self.storytellerSession.isValid||
+       !self.record.canResumeVerification||![current isEqual:self.record.boundMetadata]){
+        completion(NSURLSessionResponseCancel);
+        NSString *message=@"Could not confirm the saved edition. Check the connection and retry.";
+        if(same&&http.statusCode==401){
+            [self.storytellerSession forgetAndInvalidate];message=@"The Storyteller session was rejected. Sign in again.";
+        }else if(same&&http.statusCode==403)message=@"The account cannot read this publication.";
+        else if(same&&current&&![current isEqual:self.record.boundMetadata]){
+            [self.record invalidateVerification];
+            message=@"The read-aloud edition changed. Retry to download the new edition.";
+        }
+        [self finish:nil error:TransferError(message)];return;
+    }
+    self.editionMetadata=current;self.receivedResponse=YES;
+    if(full){
+        // A server may ignore Range. Matching full-response metadata binds
+        // the same file, so stop the body and verify the private copy.
+        [task cancel];completion(NSURLSessionResponseCancel);[self verifySavedEdition];return;
+    }
+    completion(NSURLSessionResponseAllow);
 }
 - (void)finish:(NSDictionary *)result error:(NSError *)error {
     @synchronized(self){
@@ -304,9 +442,12 @@ static bool CommitTransfer(void *context) {return [(__bridge RBOPDSTransfer *)co
     NSHTTPURLResponse *http=[response isKindOfClass:[NSHTTPURLResponse class]]?(NSHTTPURLResponse *)response:nil;
     NSURL *url=RBOPDSURL(response.URL.absoluteString,nil);
     NSString *failure=nil;
-    if(self.finished||[self cancellationRequested]||(task&&self.task&&task!=self.task)){completionHandler(NSURLSessionResponseCancel);[self stopIfCancelled];return;}
+    if(self.finished||self.editionRetryPending||[self cancellationRequested]||(task&&self.task&&task!=self.task)){
+        completionHandler(NSURLSessionResponseCancel);[self stopIfCancelled];return;
+    }
     if(self.detailStage){
         BOOL same=RBStorytellerSameOrigin(self.storytellerSession.origin,response.URL)&&[self.detailURL.absoluteString isEqual:response.URL.absoluteString];
+        if(same&&[self retryEditionError:nil response:http]){completionHandler(NSURLSessionResponseCancel);return;}
         BOOL forgotten=YES;
         if(same&&http.statusCode==401)forgotten=[self.storytellerSession forgetAndInvalidate];
         BOOL accepted=same&&http.statusCode==200&&!self.detailResponseSeen&&response.expectedContentLength<=RBSTBookDetailLimit;
@@ -316,17 +457,19 @@ static bool CommitTransfer(void *context) {return [(__bridge RBOPDSTransfer *)co
         }
         self.detailResponseSeen=YES;completionHandler(NSURLSessionResponseAllow);return;
     }
-    BOOL append=self.record&&[self.record acceptsPartial:http];
+    if(self.checkingSavedEdition){[self checkSavedResponse:http task:task completion:completionHandler];return;}
+    BOOL append=!self.restarted&&self.record&&[self.record acceptsPartial:http];
     if(self.record.bytes&&!self.restarted&&!self.receivedResponse&&
        (http.statusCode==416||(http.statusCode==206&&!append))){
         // Reject this response before writing. A single unconditional GET can
         // recover a changed entity or a server that implements Range incorrectly.
-        self.restarted=YES;[self.record discard];self.URL=self.record.source;
+        // Retain the checkpoint until the replacement 200 passes admission.
+        self.restarted=YES;self.URL=self.record.source;
         // The classic session may start another request only once the old
         // task has stopped. Its callbacks are ignored after cancellation.
         [task cancel];completionHandler(NSURLSessionResponseCancel);
         NSMutableURLRequest *fresh=[self requestForURL:self.URL];
-        if(!fresh||![self.record prepareWithCancellation:nil]){
+        if(!fresh){
             [self finish:nil error:TransferError(@"Reopen the original source to start a new download.")];return;
         }
         [self beginFileRequest:fresh];return;
@@ -381,12 +524,19 @@ static bool CommitTransfer(void *context) {return [(__bridge RBOPDSTransfer *)co
     completionHandler(NSURLSessionResponseAllow);
 }
 - (void)URLSession:(NSURLSession *)session dataTask:(NSURLSessionDataTask *)task didReceiveData:(NSData *)data {
-    if(self.finished||[self stopIfCancelled]||(task&&self.task&&task!=self.task))return;
+    if(self.finished||[self stopIfCancelled]||self.editionRetryPending||(task&&self.task&&task!=self.task))return;
     if(self.detailStage){
         if(!self.detailResponseSeen||!RBOPDSBytesFit(self.detailData.length,data.length,RBSTBookDetailLimit)){
             [self finish:nil error:TransferError(@"The book details exceeded the supported size limit.")];return;
         }
         [self.detailData appendData:data];return;
+    }
+    if(self.checkingSavedEdition){
+        if(!data.length)return;
+        if(!self.receivedResponse||self.probeByteReceived||data.length!=1){
+            [self finish:nil error:TransferError(@"Could not confirm the saved edition. Retry verification.")];return;
+        }
+        self.probeByteReceived=YES;return;
     }
     [self appendBody:data];
 }
@@ -468,12 +618,20 @@ static bool CommitTransfer(void *context) {return [(__bridge RBOPDSTransfer *)co
         NSString *name=i?[NSString stringWithFormat:@"%@ (%lu).%@",base,(unsigned long)i+1,extension]:[base stringByAppendingPathExtension:extension];
         NSString *destination=[self.directory stringByAppendingPathComponent:name];
         if(self.record&&![self.record willPublish:name])break;
+        NSString *verifiedID=RBPublicationFileIdentity(self.temporary);
         int result=RBOPDSPublishChecked(self.temporary.fileSystemRepresentation,destination.fileSystemRepresentation,CommitTransfer,(__bridge void *)self);
         if(!result){
             [ActivePartials removeObject:self.temporary];self.temporary=nil;
             NSMutableDictionary *saved=[@{@"path":destination,@"kind":@(self.kind)} mutableCopy];
+            if(verifiedID)saved[@"fileIdentity"]=verifiedID;
             if(self.storytellerBookUUID){
-                BOOL bound=RBSTSaveAcquiredBinding(self.bindingDirectory,destination.lastPathComponent,self.editionMetadata);
+                BOOL bound=[verifiedID isEqual:RBPublicationFileIdentity(destination)]&&
+                    RBSTSaveAcquiredBinding(self.bindingDirectory,destination.lastPathComponent,self.editionMetadata);
+                if(bound){
+                    [RBRemotePublication registerVerifiedOfflinePath:destination metadata:self.editionMetadata];
+                    [RBLocalLibrary linkPublishedFile:destination identity:verifiedID
+                        toReadingKey:[RBRemotePublication readingKeyForBinding:self.editionMetadata]];
+                }
                 saved[@"editionVerified"]=@YES;saved[@"bindingSaved"]=@(bound);
             }
             [self finish:saved error:nil];return;
@@ -486,8 +644,13 @@ static bool CommitTransfer(void *context) {return [(__bridge RBOPDSTransfer *)co
     [self finish:nil error:TransferError(@"Could not confirm a durable save of the completed file. Check storage and retry. Existing books were kept.")];
 }
 - (void)URLSession:(NSURLSession *)session task:(NSURLSessionTask *)task didCompleteWithError:(NSError *)error {
-    if(self.finished||[self stopIfCancelled]||(task&&self.task&&task!=self.task))return;
+    if(self.finished||[self stopIfCancelled]||self.editionRetryPending||(task&&self.task&&task!=self.task))return;
+    if(error&&[self retryEditionError:error response:nil])return;
     if(self.detailStage){[self completeEditionDetails:error];return;}
+    if(self.checkingSavedEdition){
+        if(error||!self.probeByteReceived){[self finish:nil error:TransferError(@"Could not confirm the saved edition. Retry verification.")];return;}
+        [self verifySavedEdition];return;
+    }
     [self completeFile:error];
 }
 - (void)verifyClosedEdition {
@@ -517,6 +680,7 @@ static bool CommitTransfer(void *context) {return [(__bridge RBOPDSTransfer *)co
                     [item finish:nil error:TransferError(@"The account or read-aloud edition changed. Reopen its catalog and retry.")];return;
                 }
                 if(!proof||![proof matchesLocalFileAndMetadata:item.editionMetadata]){
+                    [item.record invalidateVerification];
                     [item finish:nil error:TransferError(@"The downloaded EPUB did not match the server's full-file SHA-256. No unfinished file was added.")];return;
                 }
                 item.verifiedEdition=proof;
@@ -535,17 +699,50 @@ static bool CommitTransfer(void *context) {return [(__bridge RBOPDSTransfer *)co
     if(!self.receivedResponse||!self.bytes){[self finish:nil error:TransferError(@"The server returned an empty file.")];return;}
     if(self.expected>=0&&self.bytes!=(uint64_t)self.expected){[self finish:nil error:TransferError(@"The transfer ended before the complete file arrived.")];return;}
     if(self.descriptor>=0){
-        int result=fsync(self.descriptor);int closed=close(self.descriptor);self.descriptor=-1;
+        // Keep a full signed stream eligible for verification if iOS pauses
+        // us during the disk hash or the final authenticated detail request.
+        BOOL durable=self.storytellerBookUUID&&self.record?[self.record checkpoint:self.descriptor]:fsync(self.descriptor)==0;
+        int closed=close(self.descriptor);self.descriptor=-1;
+        if(!durable||closed){
+            [self.record invalidateVerification];
+            [self finish:nil error:[NSError errorWithDomain:NSCocoaErrorDomain code:NSFileWriteUnknownError userInfo:
+                @{NSLocalizedDescriptionKey:@"Could not finish saving the download."}]];return;
+        }
         if([self stopIfCancelled])return;
-        if(result||closed){[self finish:nil error:TransferError(@"Could not finish saving the download.")];return;}
     }
-    [self notifyProgress:self.bytes expected:-2];
-    // A bound Storyteller edition also gets an independent on-disk SHA-256
-    // proof below. Compare the streaming digest here, avoiding two disk passes.
-    BOOL digestOK=!self.record||(self.storytellerBookUUID?
-        [self.record matchesStreamDigest:self.editionMetadata[@"sha256"]]:
-        [self.record verifyWithCancellation:^BOOL{return [self cancellationRequested];}]);
+    [self notifyProgress:self.bytes expected:RBTransferVerifying];
+    // A signed read-along gets its independent disk proof after EPUB
+    // validation. Ordinary files also hash off the serial delegate queue.
+    if(!self.record||self.storytellerBookUUID){
+        [self validateClosedFile:!self.record||[self.record matchesStreamDigest:self.editionMetadata[@"sha256"]]];
+        return;
+    }
+    if([NSThread isMainThread]&&OfflineFixtureWindow){
+        // The exclusive delegate fixture explicitly suspends the work queue.
+        [self validateClosedFile:[self.record verifyWithCancellation:^BOOL{return [self cancellationRequested];}]];
+        return;
+    }
+    self.verifyingEdition=YES;
+    __weak RBOPDSTransfer *weakSelf=self;
+    RBTransferRecord *record=self.record;
+    NSURLSessionDataTask *task=self.task;
+    [record verifyForTransfer:^BOOL{
+        RBOPDSTransfer *item=weakSelf;return !item||[item terminalOrCancelled];
+    } completion:^(BOOL ok){
+        RBOPDSTransfer *item=weakSelf;
+        if(!item||item.finished||[item stopIfCancelled])return;
+        if(item.task!=task||!item.verifyingEdition||item.record!=record)return;
+        item.verifyingEdition=NO;
+        if(item.storytellerSession&&!item.storytellerSession.isValid){
+            [item finish:nil error:TransferError(@"The Storyteller session is no longer valid.")];return;
+        }
+        [item validateClosedFile:ok&&item.bytes==record.bytes&&[item.temporary isEqual:record.partial]];
+    }];
+}
+- (void)validateClosedFile:(BOOL)digestOK {
+    if(self.finished||[self stopIfCancelled])return;
     if(!digestOK){
+        [self.record invalidateVerification];
         [self finish:nil error:TransferError(@"The downloaded bytes changed. Retry to start a clean copy.")];return;
     }
     @autoreleasepool {
@@ -553,7 +750,10 @@ static bool CommitTransfer(void *context) {return [(__bridge RBOPDSTransfer *)co
         if(self.kind==RBOPDSCatalog){catalog=RBOPDSParseCatalog(self.feed,self.URL,&failure);valid=catalog!=nil;}
         else valid=RBOPDSValidateDownload(self.temporary,self.kind,&failure);
         if([self stopIfCancelled])return;
-        if(!valid)[self finish:nil error:failure?:TransferError(@"The completed file could not be validated.")];
+        if(!valid){
+            [self.record invalidateVerification];
+            [self finish:nil error:failure?:TransferError(@"The completed file could not be validated.")];
+        }
         else if(self.kind==RBOPDSCatalog)[self finish:catalog error:nil];
         else if(self.storytellerBookUUID)[self verifyClosedEdition];
         else [self publishDownload];
@@ -576,7 +776,21 @@ void RBSTCancelValidationTransfer(id transfer){
     if([[NSBundle mainBundle].bundleIdentifier isEqual:@"local.dev.minstreltext.validation"]&&[transfer isKindOfClass:[RBOPDSTransfer class]])[transfer cancel];
 }
 
-#import "RBRemotePublication.h"
+#import "RBOnlineOpen.h"
+#import "RBLocalization.h"
+
+// Keep queue identifiers in English. Localize only the visible actions.
+static NSString *RBDownloadCaption(NSString *state) {
+    if(!state)return RBL(@"Download");
+    if([state isEqual:@"Saved"])return RBL(@"Saved");
+    if([state isEqual:@"Queued"])return RBL(@"Queued");
+    if([state isEqual:@"Downloading"])return RBL(@"Downloading");
+    if([state isEqual:@"Verifying"])return RBL(@"Verifying");
+    if([state isEqual:@"Stopping"])return RBL(@"Stopping");
+    if([state isEqual:@"Paused"])return RBL(@"Paused");
+    if([state isEqual:@"Retry"])return RBL(@"Retry");
+    return state;
+}
 
 static NSString *const SavedFeedsKey=@"RBOPDSSavedCatalogs";
 static NSArray *SavedFeeds(void) {
@@ -638,22 +852,25 @@ static NSArray *SavedFeeds(void) {
     self.downloadState=state;
     NSString *icon=!status?@"download":[status isEqual:@"Saved"]?@"check":nil;
     BOOL local=self.hasOfflineCopy&&[status isEqual:@"Saved"];
-    NSString *label=local?[NSString stringWithFormat:@"Read saved copy of %@",self.textLabel.text]:
-        status?[NSString stringWithFormat:@"%@, %@. Open downloads",self.textLabel.text,status]:
-        [NSString stringWithFormat:@"Download %@ for offline reading",self.textLabel.text];
-    RBStyleActionButton(self.offlineButton,icon,status?:@"Download",label);
+    NSString *caption=RBDownloadCaption(status);
+    NSString *label=local?[NSString stringWithFormat:RBL(@"Read saved copy of %@"),self.textLabel.text]:
+        status?[NSString stringWithFormat:RBL(@"%@, %@. Open downloads"),self.textLabel.text,caption]:
+        [NSString stringWithFormat:RBL(@"Download %@ for offline reading"),self.textLabel.text];
+    RBStyleActionButton(self.offlineButton,icon,caption,label);
     RBStyleInsetButton(self.offlineButton,RBReaderButtonChip,nil);
-    self.offlineButton.accessibilityHint=local?@"Opens the copy on this iPad.":status?@"Shows the download queue.":@"Saves a complete copy on this iPad.";
+    self.offlineButton.accessibilityHint=local?RBL(@"Opens the copy on this iPad."):status?RBL(@"Shows the download queue."):RBL(@"Saves a complete copy on this iPad.");
 }
 @end
 
-@interface RBOPDSController ()
+@interface RBOPDSController () <UISearchBarDelegate>
+@property(nonatomic,strong) UISearchBar *catalogSearch;
+@property(nonatomic,strong) NSDictionary *searchLink;
 @property(nonatomic,strong) NSMutableDictionary *previews;
 @property(nonatomic,strong) NSDictionary *catalog;
-@property(nonatomic,strong) NSURL *initialURL,*loginOrigin;
-@property(nonatomic) BOOL connectOnAppear,opensAllBooks;
+@property(nonatomic,strong) NSURL *initialURL,*loginOrigin,*retryURL;
+@property(nonatomic) BOOL connectOnAppear,opensAllBooks,stopRequested,restartOnActive;
 @property(nonatomic) NSTimeInterval lastReadTime,lastDownloadTime;
-@property(nonatomic,weak) UIButton *lastDownloadButton;
+@property(nonatomic) NSInteger lastDownloadRow;
 @property(nonatomic,strong) RBOPDSTransfer *transfer;
 @property(nonatomic,strong) UILabel *messageLabel;
 @property(nonatomic,strong) UIView *statusFooter;
@@ -696,6 +913,7 @@ static NSArray *SavedFeeds(void) {
     self.tableView.tableFooterView=self.statusFooter;
     [self updateButton];
     [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(backgrounded:) name:UIApplicationDidEnterBackgroundNotification object:nil];
+    [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(activated:) name:UIApplicationDidBecomeActiveNotification object:nil];
     [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(typeSizeChanged:) name:UIContentSizeCategoryDidChangeNotification object:nil];
     [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(queueChanged:) name:RBTransferQueueChangedNotification object:nil];
 }
@@ -714,27 +932,44 @@ static NSArray *SavedFeeds(void) {
     }
 }
 - (void)setFooterMessage:(NSString *)message {self.messageLabel.text=message;[self.view setNeedsLayout];}
+- (void)viewWillAppear:(BOOL)animated {
+    [super viewWillAppear:animated];
+    self.lastReadTime=self.lastDownloadTime=0;
+    // Do not show the old account's rows during the return animation.
+    if(![self handleExpiredSession]&&!self.catalog)[self.tableView reloadData];
+}
 - (void)viewDidAppear:(BOOL)animated {
     [super viewDidAppear:animated];
-    if(self.storytellerSession&&!self.storytellerSession.isValid)[self clearStorytellerCatalog];
-    if(!self.catalog)[self.tableView reloadData];
+    [self handleExpiredSession];
     if(self.connectOnAppear&&!self.transfer&&!self.storytellerSession){
         self.connectOnAppear=NO;
-        NSURL *origin=self.loginOrigin;self.loginOrigin=nil;
+        NSURL *origin=self.loginOrigin;
         if(origin)[self signInToStorytellerOrigin:origin];else [self enterStoryteller];
         return;
     }
-    [self queueChanged:nil];[self schedulePreviews];
     NSURL *pending=self.initialURL;self.initialURL=nil;
     if(pending&&!self.transfer)[self loadCatalog:pending];
+    else [self activated:nil];
     [self updateButton];
 }
 - (void)viewWillDisappear:(BOOL)animated {
-    [super viewWillDisappear:animated];[self stopPreviews];
+    [super viewWillDisappear:animated];[self stopPreviews];[self.catalogSearch resignFirstResponder];
     if(self.isMovingFromParentViewController||self.isBeingDismissed||self.navigationController.isBeingDismissed)[self.transfer cancel];
 }
-- (void)dealloc {[[NSNotificationCenter defaultCenter] removeObserver:self];[self.transfer cancel];}
-- (void)backgrounded:(NSNotification *)note {[self stopPreviews];[self.transfer cancel];}
+- (void)dealloc {[[NSNotificationCenter defaultCenter] removeObserver:self];_catalogSearch.delegate=nil;[self stopPreviews];[self.transfer cancel];}
+- (void)backgrounded:(NSNotification *)note {
+    [self stopPreviews];
+    if(self.transfer&&!self.stopRequested){
+        self.restartOnActive=YES;
+        [self.transfer cancel];
+    }
+}
+- (void)activated:(NSNotification *)note {
+    if(self.navigationController.topViewController!=self||!self.view.window||
+       UIApplication.sharedApplication.applicationState!=UIApplicationStateActive||[self handleExpiredSession])return;
+    if(self.restartOnActive&&self.retryURL&&!self.transfer)[self loadCatalog:self.retryURL];
+    else [self queueChanged:nil];
+}
 - (void)stopPreviews {
     [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(primeVisibleBooks) object:nil];
     for(RBRemotePublication *item in self.previews.allValues)[item cancel];
@@ -742,14 +977,21 @@ static NSArray *SavedFeeds(void) {
 }
 - (void)schedulePreviews {
     [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(primeVisibleBooks) object:nil];
-    if(self.storytellerSession.isValid&&self.catalog&&self.readOnline)
+    if(self.storytellerSession.isValid&&self.catalog&&self.readOnline&&!self.transfer&&
+       UIApplication.sharedApplication.applicationState==UIApplicationStateActive)
         [self performSelector:@selector(primeVisibleBooks) withObject:nil afterDelay:0.35];
 }
+- (void)scrollViewWillBeginDragging:(UIScrollView *)scrollView {[self.catalogSearch resignFirstResponder];}
 - (void)scrollViewDidEndDecelerating:(UIScrollView *)scrollView {[self schedulePreviews];}
 - (void)scrollViewDidEndDragging:(UIScrollView *)scrollView willDecelerate:(BOOL)decelerate {if(!decelerate)[self schedulePreviews];}
+- (BOOL)canPreviewURL:(NSURL *)url {
+    return self.storytellerSession.isValid&&RBSTReadaloudBookUUID(self.storytellerSession.origin,url)&&
+        ![self hasOfflineCopy:url]&&![[RBTransferManager sharedManager] statusForURL:url session:self.storytellerSession];
+}
 - (void)primeVisibleBooks {
-    if(self.navigationController.topViewController!=self||!self.view.window||!self.storytellerSession.isValid||
-       UIApplication.sharedApplication.applicationState!=UIApplicationStateActive)return;
+    if(self.transfer||self.navigationController.topViewController!=self||!self.view.window||
+       UIApplication.sharedApplication.applicationState!=UIApplicationStateActive||[self handleExpiredSession]||
+       !self.storytellerSession.isValid)return;
     NSMutableArray *wanted=[NSMutableArray array];
     NSArray *rows=self.catalog[@"rows"];
     for(NSIndexPath *index in self.tableView.indexPathsForVisibleRows){
@@ -757,8 +999,7 @@ static NSArray *SavedFeeds(void) {
         NSDictionary *row=rows[index.row];NSURL *url=row[@"URL"];
         // Only the known authenticated read-along route is eligible. Never
         // follow an arbitrary public acquisition, purchase or action link.
-        if(![self canReadOnline:row]||!RBSTReadaloudBookUUID(self.storytellerSession.origin,url)||
-           [self hasOfflineCopy:url]||[[RBTransferManager sharedManager] statusForURL:url session:self.storytellerSession])continue;
+        if(![self canReadOnline:row]||![self canPreviewURL:url]||[wanted containsObject:url])continue;
         [wanted addObject:url];if(wanted.count==2)break;
     }
     if(!self.previews)self.previews=[NSMutableDictionary dictionary];
@@ -772,10 +1013,32 @@ static NSArray *SavedFeeds(void) {
 }
 - (RBRemotePublication *)takePreviewForURL:(NSURL *)url {
     RBRemotePublication *preview=self.previews[url];
-    [self.previews removeObjectForKey:url];return preview;
+    [self.previews removeObjectForKey:url];
+    if(preview&&(preview.cancelled||preview.account!=self.storytellerSession||![self canPreviewURL:url])){
+        [preview cancel];return nil;
+    }
+    return preview;
+}
+- (void)reconnectOnReturnForSession:(RBStorytellerSession *)session {
+    if(session&&session==self.storytellerSession&&!session.isValid)self.connectOnAppear=YES;
+}
+- (BOOL)handleExpiredSession {
+    if(!self.storytellerSession||self.storytellerSession.isValid)return NO;
+    // Discard protected rows before they can be handled as public links.
+    // Wait for an in-flight catalog request to finish with its own error.
+    [self stopPreviews];
+    if(self.transfer)return YES;
+    NSURL *origin=self.storytellerSession.origin;
+    BOOL reconnect=self.connectOnAppear;
+    [self clearStorytellerCatalog];
+    self.loginOrigin=origin;self.connectOnAppear=reconnect;
+    self.navigationItem.prompt=@"Sign in again to open your Storyteller library.";
+    [self setFooterMessage:nil];[self.tableView reloadData];
+    return YES;
 }
 - (void)clearStorytellerCatalog {
-    [self stopPreviews];self.storytellerSession=nil;self.catalog=nil;self.initialURL=nil;self.title=@"Catalogs";
+    self.loginOrigin=self.retryURL=nil;self.stopRequested=self.restartOnActive=self.connectOnAppear=NO;
+    [self stopPreviews];self.storytellerSession=nil;[self installCatalog:nil];self.initialURL=nil;self.title=@"Catalogs";
     self.navigationItem.prompt=nil;[self setFooterMessage:@"Read from a catalog or download a book for offline reading."];
     [self.tableView reloadData];[self updateButton];
 }
@@ -849,6 +1112,36 @@ static NSArray *SavedFeeds(void) {
     next.readOnline=self.readOnline;next.offlinePath=self.offlinePath;
     [self.navigationController pushViewController:next animated:YES];
 }
+// A single search link belongs above the books, including on long feeds.
+// Keep separately named search feeds as rows so the user can choose one.
+- (void)installCatalog:(NSDictionary *)catalog {
+    self.catalogSearch.delegate=nil;self.catalogSearch=nil;self.searchLink=nil;
+    self.catalog=catalog;self.tableView.tableHeaderView=nil;
+    NSArray *rows=catalog[@"rows"];
+    NSDictionary *search=nil;
+    for(NSDictionary *row in rows)if(row[@"searchTemplate"]){
+        if(search)return;
+        search=row;
+    }
+    if(!search||rows.count<2)return;
+    NSMutableArray *books=[rows mutableCopy];[books removeObjectIdenticalTo:search];
+    NSMutableDictionary *display=[catalog mutableCopy];display[@"rows"]=[books copy];
+    self.catalog=[display copy];self.searchLink=search;
+    UISearchBar *bar=[[UISearchBar alloc] initWithFrame:CGRectMake(0,0,self.tableView.bounds.size.width,44)];
+    bar.autoresizingMask=UIViewAutoresizingFlexibleWidth;
+    bar.placeholder=self.storytellerSession?RBL(@"Search Storyteller"):RBL(@"Search catalog");
+    bar.accessibilityLabel=bar.placeholder;
+    bar.autocorrectionType=UITextAutocorrectionTypeNo;bar.delegate=self;
+    self.catalogSearch=bar;self.tableView.tableHeaderView=bar;
+}
+- (void)searchBarSearchButtonClicked:(UISearchBar *)bar {
+    if(bar!=self.catalogSearch||self.transfer||[self handleExpiredSession])return;
+    [bar resignFirstResponder];
+    NSString *terms=[bar.text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+    NSURL *url=RBOPDSExpandSearch(self.searchLink[@"searchTemplate"],self.searchLink[@"URL"],terms);
+    if(url)[self openPage:url];
+    else [self showMessage:RBL(@"Use between 1 and 256 characters for this search.") title:RBL(@"Search catalog")];
+}
 - (void)searchRow:(NSDictionary *)row {
     UIAlertController *alert=[UIAlertController alertControllerWithTitle:@"Search catalog" message:[row[@"URL"] host] preferredStyle:UIAlertControllerStyleAlert];
     [alert addTextFieldWithConfigurationHandler:^(UITextField *field){field.placeholder=@"Search terms";field.autocorrectionType=UITextAutocorrectionTypeNo;}];
@@ -906,6 +1199,7 @@ static NSArray *SavedFeeds(void) {
             for(UIViewController *controller in catalog.navigationController.viewControllers){
                 if(![controller isKindOfClass:[RBOPDSController class]])continue;
                 RBOPDSController *page=(RBOPDSController *)controller;
+                [page stopPreviews];page.loginOrigin=page.retryURL=nil;page.connectOnAppear=page.restartOnActive=NO;
                 page.storytellerSession=session;page.catalog=nil;page.initialURL=rootURL;
             }
             if(catalog.storytellerSessionChanged)catalog.storytellerSessionChanged(session);
@@ -915,8 +1209,9 @@ static NSArray *SavedFeeds(void) {
 }
 - (void)stop {
     if(!self.transfer)return;
-    self.navigationItem.prompt=@"Stopping transfer…";
-    [self setFooterMessage:@"Stopping the transfer and removing the unfinished download…"];
+    self.stopRequested=YES;self.restartOnActive=NO;
+    self.navigationItem.prompt=@"Stopping…";
+    [self setFooterMessage:RBL(@"Stopping the catalog request…")];
     [self.transfer cancel];
 }
 - (void)enterURL {
@@ -971,15 +1266,27 @@ static NSArray *SavedFeeds(void) {
         RBOPDSController *owner=weakSelf;
         if(!owner||owner.transfer!=weakTransfer)return;
         owner.transfer=nil;
-        if(owner.storytellerSession&&!owner.storytellerSession.isValid)[owner clearStorytellerCatalog];
+        if([owner handleExpiredSession]){
+            if(error)[owner setFooterMessage:error.localizedDescription];
+            return;
+        }
         [owner updateButton];[owner.tableView reloadData];
-        if(error){[owner showMessage:error.localizedDescription title:@"Transfer stopped"];return;}
-        owner.catalog=result;owner.title=result[@"title"];
+        if(error){
+            if(owner.stopRequested||owner.restartOnActive){
+                owner.navigationItem.prompt=nil;
+                [owner setFooterMessage:owner.stopRequested?RBL(@"Catalog stopped. Tap Try again to reload."):RBL(@"Waiting to reload the catalog…")];
+                if(owner.restartOnActive)[owner activated:nil];
+            }else [owner showMessage:error.localizedDescription title:@"Cannot load catalog"];
+            return;
+        }
+        owner.retryURL=nil;owner.restartOnActive=NO;
+        [owner installCatalog:result];owner.title=result[@"title"];
         NSUInteger count=[result[@"rows"] count];
         owner.navigationItem.prompt=[result[@"partial"] boolValue]?@"Some items could not be shown":nil;
         [owner setFooterMessage:[result[@"restricted"] boolValue]?@"Purchases, loans and protected formats require another app.":count?nil:@"No readable books or catalogs are available here."];
         [owner updateButton];[owner.tableView reloadData];[owner schedulePreviews];
     };
+    [self stopPreviews];self.stopRequested=self.restartOnActive=NO;self.retryURL=url;
     NSString *message=@"Loading books and catalogs…";
     [self setFooterMessage:message];self.progressView.progress=0;self.progressView.hidden=YES;
     self.transfer=transfer;self.navigationItem.prompt=@"Loading catalog…";
@@ -1004,15 +1311,21 @@ static NSArray *SavedFeeds(void) {
     BOOL local=[self hasOfflineCopy:url];
     if(cell.hasOfflineCopy!=local||!cell.downloadState){
         cell.hasOfflineCopy=local;cell.downloadState=nil;
-        cell.detailTextLabel.text=[NSString stringWithFormat:@"%@  ·  %@",local?@"Read offline":@"Read now",url.host];
-        cell.readButton.accessibilityLabel=[NSString stringWithFormat:@"%@ %@, %@",local?@"Read offline":@"Read",row[@"title"],url.host];
-        cell.readButton.accessibilityHint=local?@"Opens the copy on this iPad.":@"Opens the book without waiting for a full download.";
+        cell.detailTextLabel.text=[NSString stringWithFormat:@"%@  ·  %@",local?RBL(@"Read offline"):RBL(@"Read now"),url.host];
+        cell.readButton.accessibilityLabel=[NSString stringWithFormat:local?RBL(@"Read offline %@, %@"):RBL(@"Read %@, %@"),row[@"title"],url.host];
+        cell.readButton.accessibilityHint=local?RBL(@"Opens the copy on this iPad."):RBL(@"Opens the book without waiting for a full download.");
     }
     NSString *status=[[RBTransferManager sharedManager] statusForURL:url session:self.storytellerSession];
     [cell showDownloadState:status?:(local?@"Saved":nil)];
 }
+- (void)offlineCopiesChanged {[self queueChanged:nil];}
 - (void)queueChanged:(NSNotification *)note {
-    if(!self.catalog||self.navigationController.topViewController!=self)return;
+    if(self.navigationController.topViewController!=self||[self handleExpiredSession]||!self.catalog)return;
+    // Do not race a queued download or a late local receipt against its preview.
+    for(NSURL *url in self.previews.allKeys)if(![self canPreviewURL:url]){
+        [self.previews[url] cancel];[self.previews removeObjectForKey:url];
+    }
+    [self schedulePreviews];
     // Keep scrolling and VoiceOver focus stable while another book downloads.
     NSArray *rows=self.catalog[@"rows"];
     for(NSIndexPath *index in self.tableView.indexPathsForVisibleRows){
@@ -1024,7 +1337,7 @@ static NSArray *SavedFeeds(void) {
 }
 - (NSIndexPath *)bookIndex:(UIButton *)sender {
     if(self.transfer||self.presentedViewController||self.navigationController.topViewController!=self||
-       sender.tag<0||sender.tag>=[self.catalog[@"rows"] count])return nil;
+       [self handleExpiredSession]||sender.tag<0||sender.tag>=[self.catalog[@"rows"] count])return nil;
     NSIndexPath *index=[NSIndexPath indexPathForRow:sender.tag inSection:0];
     RBOnlineBookCell *cell=(id)[self.tableView cellForRowAtIndexPath:index];
     if(![cell isKindOfClass:[RBOnlineBookCell class]]||(cell.readButton!=sender&&cell.offlineButton!=sender))return nil;
@@ -1037,8 +1350,8 @@ static NSArray *SavedFeeds(void) {
 - (void)offlineBook:(UIButton *)sender {
     NSIndexPath *index=[self bookIndex:sender];if(!index)return;
     NSTimeInterval now=[NSProcessInfo processInfo].systemUptime;
-    if(self.lastDownloadButton==sender&&now-self.lastDownloadTime<.55)return;
-    self.lastDownloadButton=sender;self.lastDownloadTime=now;
+    if(self.lastDownloadTime>0&&self.lastDownloadRow==index.row&&now-self.lastDownloadTime<.55)return;
+    self.lastDownloadRow=index.row;self.lastDownloadTime=now;
     NSDictionary *row=self.catalog[@"rows"][index.row];
     NSURL *url=row[@"URL"];
     NSString *status=[[RBTransferManager sharedManager] statusForURL:url session:self.storytellerSession];
@@ -1054,7 +1367,7 @@ static NSArray *SavedFeeds(void) {
     }
     [self queueChanged:nil];
     UIAccessibilityPostNotification(UIAccessibilityAnnouncementNotification,
-        [NSString stringWithFormat:@"%@ added to downloads",row[@"title"]]);
+        [NSString stringWithFormat:RBL(@"%@ added to downloads"),row[@"title"]]);
 }
 - (RBOnlineBookCell *)onlineCellForRow:(NSDictionary *)row index:(NSIndexPath *)index {
     RBOnlineBookCell *cell=(id)[self.tableView dequeueReusableCellWithIdentifier:@"onlineEPUB"];
@@ -1070,7 +1383,7 @@ static NSArray *SavedFeeds(void) {
 }
 - (void)loadCatalog:(NSURL *)url {[self beginURL:url kind:RBOPDSCatalog title:nil];}
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
-    return self.catalog?[self.catalog[@"rows"] count]:(self.storytellerSession?1:2+SavedFeeds().count);
+    return self.catalog?[self.catalog[@"rows"] count]:(self.storytellerSession||self.retryURL||self.loginOrigin?1:2+SavedFeeds().count);
 }
 - (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath {
     NSDictionary *book=self.catalog[@"rows"][indexPath.row];
@@ -1081,7 +1394,12 @@ static NSArray *SavedFeeds(void) {
     if(!self.catalog){
         cell.textLabel.text=self.storytellerSession?@"Open Storyteller library":indexPath.row==0?@"Open catalog":@"Connect Storyteller";
         cell.detailTextLabel.text=self.storytellerSession?@"Try loading your library again":indexPath.row==0?@"Books from an OPDS address":@"Your Storyteller library";
-        if(!self.storytellerSession&&indexPath.row>=2){
+        if(self.retryURL){
+            cell.textLabel.text=self.transfer?RBL(@"Loading catalog…"):RBL(@"Try again");
+            cell.detailTextLabel.text=self.retryURL.host;
+        }else if(self.loginOrigin){
+            cell.textLabel.text=@"Sign in to Storyteller";cell.detailTextLabel.text=self.loginOrigin.host;
+        }else if(!self.storytellerSession&&indexPath.row>=2){
             NSDictionary *saved=SavedFeeds()[indexPath.row-2];
             cell.textLabel.text=saved[@"title"];cell.detailTextLabel.text=[@"Saved catalog · " stringByAppendingString:[NSURL URLWithString:saved[@"address"]].host];
         }
@@ -1099,9 +1417,12 @@ static NSArray *SavedFeeds(void) {
 }
 - (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
     [tableView deselectRowAtIndexPath:indexPath animated:YES];
-    if(self.transfer)return;
+    if(self.transfer||self.presentedViewController||[self handleExpiredSession]||
+       (NSUInteger)indexPath.row>=(NSUInteger)[self tableView:tableView numberOfRowsInSection:indexPath.section])return;
     if(!self.catalog){
-        if(self.storytellerSession)[self loadCatalog:[NSURL URLWithString:self.opensAllBooks?@"/opds/v2/books":@"/opds/v2" relativeToURL:self.storytellerSession.origin].absoluteURL];
+        if(self.retryURL)[self loadCatalog:self.retryURL];
+        else if(self.loginOrigin)[self signInToStorytellerOrigin:self.loginOrigin];
+        else if(self.storytellerSession)[self loadCatalog:[NSURL URLWithString:self.opensAllBooks?@"/opds/v2/books":@"/opds/v2" relativeToURL:self.storytellerSession.origin].absoluteURL];
         else if(indexPath.row==0)[self enterURL];
         else if(indexPath.row==1)[self enterStoryteller];
         else [self openPage:RBOPDSURL(SavedFeeds()[indexPath.row-2][@"address"],nil)];return;
@@ -1131,6 +1452,15 @@ static NSArray *SavedFeeds(void) {
 }
 @end
 
+// Test the catalog's session transitions without a token or a network request.
+@interface RBPreviewFixtureSession : RBStorytellerSession
+@property(nonatomic) BOOL expired;
+@end
+@implementation RBPreviewFixtureSession
+- (BOOL)isValid {return !self.expired;}
+- (NSURL *)origin {return RBStorytellerOrigin(@"https://books.example");}
+@end
+
 // Exercise the real cell and tap route without loading any network resource.
 NSDictionary *RBOPDSCatalogUIValidation(void) {
     if(![NSThread isMainThread])return @{@"opdsCatalogMainThread":@NO};
@@ -1150,24 +1480,53 @@ NSDictionary *RBOPDSCatalogUIValidation(void) {
     BOOL controls=[cell accessibilityElementCount]==2&&cell.readButton.accessibilityLabel.length&&
         cell.offlineButton.accessibilityLabel.length&&cell.offlineButton.bounds.size.height>=44&&
         cell.readButton.bounds.size.height>=44&&cell.readButton.bounds.size.width>=44&&
-        [cell.offlineButton.currentTitle isEqual:@"Download"];
+        [cell.offlineButton.currentTitle isEqual:RBL(@"Download")];
     [cell showDownloadState:@"Queued"];
-    BOOL state=[cell.offlineButton.currentTitle isEqual:@"Queued"];
+    BOOL state=[cell.offlineButton.currentTitle isEqual:RBL(@"Queued")];
     [cell showDownloadState:nil];
     catalog.offlinePath=^NSString *(NSURL *target,RBStorytellerSession *session){
         return !session&&[target isEqual:url]?@"sample.epub":nil;
     };
     [catalog updateOnlineCell:cell row:epub];
-    BOOL saved=[cell.offlineButton.currentTitle isEqual:@"Saved"]&&[cell.detailTextLabel.text hasPrefix:@"Read offline"];
+    BOOL saved=[cell.offlineButton.currentTitle isEqual:RBL(@"Saved")]&&[cell.detailTextLabel.text hasPrefix:RBL(@"Read offline")];
     catalog.offlinePath=nil;[catalog updateOnlineCell:cell row:epub];
     [catalog tableView:catalog.tableView didSelectRowAtIndexPath:index];
     [catalog tableView:catalog.tableView didSelectRowAtIndexPath:index];
-    return @{@"opdsCatalogReadNowOnce":@(opens==1&&!catalog.transfer),
-             @"opdsCatalogSeparateOfflineButton":@(controls&&state&&[cell.offlineButton.currentTitle isEqual:@"Download"]),
+    NSMutableDictionary *checks=[RBOnlineOpenValidation() mutableCopy];
+    [checks addEntriesFromDictionary:@{@"opdsCatalogReadNowOnce":@(opens==1&&!catalog.transfer),
+             @"opdsCatalogSeparateOfflineButton":@(controls&&state&&[cell.offlineButton.currentTitle isEqual:RBL(@"Download")]),
              @"opdsCatalogOfflineCopyShown":@(saved),
              @"opdsCatalogReadEligibility":@(requiresReader&&[catalog canReadOnline:epub]&&
                  ![catalog canReadOnline:@{@"URL":url,@"kind":@(RBOPDSMP3)}]&&
-                 ![catalog canReadOnline:@{@"URL":[NSURL URLWithString:@"http://books.example/title.epub"],@"kind":@(RBOPDSEPUB)}])};
+                 ![catalog canReadOnline:@{@"URL":[NSURL URLWithString:@"http://books.example/title.epub"],@"kind":@(RBOPDSEPUB)}])}];
+    RBPreviewFixtureSession *account=[RBPreviewFixtureSession new];
+    NSURL *story=[NSURL URLWithString:@"https://books.example/api/v2/books/22222222-2222-4222-8222-222222222222/files?format=readaloud"];
+    catalog.storytellerSession=account;
+    BOOL eligible=[catalog canPreviewURL:story]&&![catalog canPreviewURL:url];
+    RBRemotePublication *preview=[[RBRemotePublication alloc] initWithURL:story session:account];
+    catalog.previews=[@{story:preview} mutableCopy];
+    catalog.offlinePath=^NSString *(NSURL *target,RBStorytellerSession *session){
+        return session==account&&[target isEqual:story]?@"saved.epub":nil;
+    };
+    checks[@"opdsCatalogLateSaveCancelsPreview"]=@(eligible&&![catalog takePreviewForURL:story]&&preview.cancelled&&!catalog.previews.count);
+    catalog.offlinePath=nil;
+    preview=[[RBRemotePublication alloc] initWithURL:story session:account];catalog.previews[story]=preview;
+    [catalog backgrounded:nil];
+    checks[@"opdsCatalogBackgroundStopsPreviews"]=@(preview.cancelled&&!catalog.previews.count&&[catalog canPreviewURL:story]);
+    NSDictionary *lookup=@{@"searchTemplate":@"/opds/v2/search{?query}",@"URL":account.origin,
+        @"title":@"Search",@"kind":@(RBOPDSCatalog)};
+    [catalog installCatalog:@{@"rows":@[epub,lookup]}];
+    checks[@"opdsInlineLibrarySearch"]=@(catalog.searchLink==lookup&&catalog.catalogSearch&&
+        catalog.tableView.tableHeaderView==catalog.catalogSearch&&[catalog.catalog[@"rows"] isEqual:@[epub]]);
+    account.expired=YES;[catalog reconnectOnReturnForSession:account];
+    BOOL expired=[catalog handleExpiredSession];
+    checks[@"opdsCatalogExpiredSessionDropsRows"]=@(expired&&!catalog.storytellerSession&&!catalog.catalog&&!catalog.searchLink&&!catalog.tableView.tableHeaderView&&
+        catalog.connectOnAppear&&[catalog.loginOrigin isEqual:account.origin]&&
+        [catalog tableView:catalog.tableView numberOfRowsInSection:0]==1);
+    [catalog clearStorytellerCatalog];catalog.retryURL=url;
+    UITableViewCell *retry=[catalog tableView:catalog.tableView cellForRowAtIndexPath:index];
+    checks[@"opdsCatalogRetainsFailedPageForRetry"]=@([retry.textLabel.text isEqual:RBL(@"Try again")]&&[retry.detailTextLabel.text isEqual:url.host]);
+    return checks;
 }
 
 // The synchronous fixture takes an exclusive, bounded test window without
@@ -1199,9 +1558,17 @@ static BOOL BeginOfflineFixtureWindow(void) {
 @end
 @interface RBOPDSBoundFixtureTransfer : RBOPDSTransfer
 @property(nonatomic,strong) NSURLRequest *capturedRequest;
+@property(nonatomic) BOOL pauseAtVerification;
+@property(nonatomic) unsigned deferredSeconds;
 @end
 @implementation RBOPDSBoundFixtureTransfer
+// A regression must not turn a synthetic large-edition test into live I/O.
+- (NSMutableURLRequest *)parallelRequest {return nil;}
+- (void)deferEditionForSeconds:(unsigned)seconds {self.deferredSeconds=seconds;}
 - (void)beginFileRequest:(NSURLRequest *)request {self.capturedRequest=request;}
+- (void)verifyClosedEdition {
+    if(self.pauseAtVerification)[self pause];else [super verifyClosedEdition];
+}
 @end
 @interface RBTransferRecord (OfflineFixture)
 - (void)useBase:(NSString *)base;
@@ -1328,7 +1695,8 @@ static NSDictionary *TransferFixtureChecks(void) {
     RBOPDSBoundFixtureTransfer *restart=[RBOPDSBoundFixtureTransfer new];
     restart.record=pausedRecord();restart.kind=RBOPDSEPUB;restart.URL=url;restart.directory=directory;restart.title=@"Restart";
     [restart URLSession:nil dataTask:nil didReceiveResponse:media(206,@"\"changed\"") completionHandler:^(NSURLSessionResponseDisposition disposition){}];
-    checks[@"opdsManagedChangedTailRetriesUnconditionally"]=@(restart.capturedRequest&&restart.record&&!restart.record.bytes&&
+    checks[@"opdsManagedChangedTailRetriesUnconditionally"]=@(restart.capturedRequest&&restart.record.bytes==split&&
+        [files fileExistsAtPath:restart.record.partial]&&
         ![restart.capturedRequest valueForHTTPHeaderField:@"Range"]&&![restart.capturedRequest valueForHTTPHeaderField:@"If-Range"]);
     [restart URLSession:nil dataTask:nil didReceiveResponse:media(200,@"\"changed\"") completionHandler:^(NSURLSessionResponseDisposition disposition){}];
     [restart URLSession:nil dataTask:nil didReceiveData:tiny];[restart cancel];
@@ -1385,6 +1753,166 @@ static NSDictionary *TransferFixtureChecks(void) {
     NSMutableDictionary *changedJSON=[detailJSON mutableCopy];NSMutableDictionary *changedReadaloud=[detailJSON[@"readaloud"] mutableCopy];changedReadaloud[@"uuid"]=@"44444444-4444-4444-8444-444444444444";changedJSON[@"readaloud"]=changedReadaloud;
     deliverDetail(changed,changedJSON);
     checks[@"opdsBoundEditionChangeNeverPublishes"]=@(changed.finished&&!changed.committed&&!changed.temporary&&![files fileExistsAtPath:[directory stringByAppendingPathComponent:@"Changed edition.epub"]]);
+    // Pause a real signed prefix. An unchanged edition can request the
+    // suffix. A different account must never use it, even with the same tag.
+    RBOPDSBoundFixtureTransfer *prefixJob=boundTransfer(@"Prefix");
+    RBTransferRecord *prefix=[[RBTransferRecord alloc] initWithURL:fileURL kind:RBOPDSEPUB title:prefixJob.title sessionOnly:YES];
+    [prefix useBase:[directory stringByAppendingPathComponent:NSUUID.UUID.UUIDString]];
+    BOOL prefixReady=[prefix prepareWithCancellation:nil];
+    prefixJob.record=prefix;deliverDetail(prefixJob,detailJSON);
+    [prefixJob URLSession:nil dataTask:nil didReceiveResponse:boundResponse(goodHash) completionHandler:^(NSURLSessionResponseDisposition d){}];
+    NSData *firstHalf=[epub subdataWithRange:NSMakeRange(0,split)];
+    [prefixJob URLSession:nil dataTask:nil didReceiveData:firstHalf];[prefixJob pause];
+    prefixReady=prefixReady&&prefixJob.finished&&[prefix prepareWithCancellation:nil]&&prefix.bytes==split;
+    RBOPDSBoundFixtureTransfer *unchanged=boundTransfer(@"Unchanged");
+    unchanged.record=prefix;deliverDetail(unchanged,detailJSON);
+    NSString *suffix=[NSString stringWithFormat:@"bytes=%lu-",(unsigned long)split];
+    checks[@"opdsBoundUnchangedPartialKeepsRange"]=@(prefixReady&&!unchanged.restarted&&
+        [[unchanged.capturedRequest valueForHTTPHeaderField:@"Range"] isEqual:suffix]&&
+        [[unchanged.capturedRequest valueForHTTPHeaderField:@"If-Range"] isEqual:prefix.etag]);
+    [unchanged pause];
+    NSDictionary *original=prefix.boundMetadata;
+    NSMutableDictionary *foreign=[original mutableCopy];foreign[@"userID"]=formatUUID;
+    prefix.boundMetadata=foreign;
+    RBOPDSBoundFixtureTransfer *otherUser=boundTransfer(@"Other account");
+    otherUser.record=prefix;deliverDetail(otherUser,detailJSON);
+    checks[@"opdsBoundForeignPartialStopsBeforeFileRequest"]=@(prefixReady&&otherUser.finished&&
+        [otherUser.capturedRequest.URL isEqual:detailURL]&&prefix.bytes==split);
+    prefix.boundMetadata=original;
+
+    // Model a replacement large enough for parallel GETs. Reject a bad full
+    // response before opening or truncating the old private file.
+    NSMutableDictionary *largeEdition=[changedReadaloud mutableCopy];
+    largeEdition[@"fileSize"]=@(RBParallelSpan+1);
+    largeEdition[@"fingerprint"]=[NSString stringWithFormat:@"f:%u:1796817600",RBParallelSpan+1u];
+    RBOPDSBoundFixtureTransfer *stale=boundTransfer(@"Large replacement");
+    stale.record=prefix;stale.allowsParallelRanges=YES;
+    deliverDetail(stale,@{@"uuid":bookUUID,@"readaloud":largeEdition});
+    BOOL freshRequest=stale.restarted&&!stale.parallel&&[stale.capturedRequest.URL isEqual:fileURL]&&
+        ![stale.capturedRequest valueForHTTPHeaderField:@"Range"]&&![stale.capturedRequest valueForHTTPHeaderField:@"If-Range"];
+    [stale URLSession:nil dataTask:nil didReceiveResponse:boundResponse(goodHash) completionHandler:^(NSURLSessionResponseDisposition d){}];
+    checks[@"opdsBoundChangedPartialKeepsPrefixUntilAdmission"]=@(prefixReady&&freshRequest&&stale.finished&&
+        !stale.committed&&[prefix prepareWithCancellation:nil]&&prefix.bytes==split&&
+        [[NSData dataWithContentsOfFile:prefix.partial] isEqual:firstHalf]);
+    // Re-importing identical bytes can change just the format UUID. A valid
+    // full body followed by the new details must succeed on this attempt.
+    RBOPDSBoundFixtureTransfer *replacement=boundTransfer(@"Reimported");
+    replacement.record=prefix;deliverDetail(replacement,changedJSON);
+    BOOL freshBody=replacement.restarted&&[replacement.capturedRequest.URL isEqual:fileURL]&&
+        ![replacement.capturedRequest valueForHTTPHeaderField:@"Range"]&&![replacement.capturedRequest valueForHTTPHeaderField:@"If-Range"];
+    deliverFile(replacement,goodHash);deliverDetail(replacement,changedJSON);
+    NSDictionary *newBinding=RBSTLoadAcquiredBinding(bindingDir,@"Reimported.epub");
+    checks[@"opdsBoundChangedUUIDRestartsWithoutMixingBytes"]=@(prefixReady&&freshBody&&replacement.committed&&
+        [newBinding[@"formatUUID"] isEqual:changedReadaloud[@"uuid"]]&&[newBinding[@"sha256"] isEqual:goodHash]);
+
+    // The full managed file must survive suspension at the final byte, the
+    // disk proof and the second detail request. Reuse the production callbacks
+    // above, with each request captured rather than sent to a network.
+    RBTransferRecord *(^interrupted)(NSUInteger)=^RBTransferRecord *(NSUInteger phase){
+        RBOPDSBoundFixtureTransfer *item=boundTransfer(@"Interrupted");
+        RBTransferRecord *record=[[RBTransferRecord alloc] initWithURL:fileURL kind:RBOPDSEPUB title:item.title sessionOnly:YES];
+        [record useBase:[directory stringByAppendingPathComponent:[NSUUID UUID].UUIDString]];
+        if(![record prepareWithCancellation:nil])return nil;
+        item.record=record;item.pauseAtVerification=phase==1;
+        deliverDetail(item,detailJSON);
+        [item URLSession:nil dataTask:nil didReceiveResponse:boundResponse(goodHash) completionHandler:^(NSURLSessionResponseDisposition d){}];
+        [item URLSession:nil dataTask:nil didReceiveData:epub];
+        if(phase==0)[item pause];
+        else{
+            [item URLSession:nil task:nil didCompleteWithError:nil];
+            if(phase==2){
+                if(item.detailStage!=2||!item.verifiedEdition)return nil;
+                NSError *timeout=[NSError errorWithDomain:NSURLErrorDomain code:NSURLErrorTimedOut userInfo:nil];
+                for(unsigned attempt=0;attempt<2;attempt++){
+                    [item URLSession:nil task:nil didCompleteWithError:timeout];
+                    if(!item.editionRetryPending||item.deferredSeconds!=(1u<<attempt)||item.finished)return nil;
+                    [item resumeEditionRetry];
+                    if(![item.capturedRequest.URL isEqual:detailURL]||item.detailStage!=2)return nil;
+                }
+                [item URLSession:nil task:nil didCompleteWithError:timeout];
+            }
+        }
+        return item.finished&&!item.committed&&record.canResumeVerification&&[files fileExistsAtPath:record.partial]?record:nil;
+    };
+    RBOPDSBoundFixtureTransfer *(^retryFile)(RBTransferRecord *,NSDictionary *)=
+        ^RBOPDSBoundFixtureTransfer *(RBTransferRecord *record,NSDictionary *json){
+        if(!record||![record prepareWithCancellation:nil]||!record.canResumeVerification)return nil;
+        RBOPDSBoundFixtureTransfer *item=boundTransfer(@"Retried");
+        item.record=record;deliverDetail(item,json);return item;
+    };
+    void (^probe)(RBOPDSBoundFixtureTransfer *,NSString *,NSData *)=
+        ^(RBOPDSBoundFixtureTransfer *item,NSString *sha,NSData *body){
+        NSMutableDictionary *headers=[boundResponse(sha).allHeaderFields mutableCopy];
+        headers[@"Content-Length"]=@"1";headers[@"Content-Range"]=[NSString stringWithFormat:@"bytes 0-0/%lu",(unsigned long)epub.length];
+        NSHTTPURLResponse *http=[[NSHTTPURLResponse alloc] initWithURL:fileURL statusCode:206 HTTPVersion:@"HTTP/1.1" headerFields:headers];
+        [item URLSession:nil dataTask:nil didReceiveResponse:http completionHandler:^(NSURLSessionResponseDisposition d){}];
+        if(body)[item URLSession:nil dataTask:nil didReceiveData:body];
+        [item URLSession:nil task:nil didCompleteWithError:nil];
+    };
+    NSData *firstByte=[epub subdataWithRange:NSMakeRange(0,1)];
+    RBTransferRecord *lastByte=interrupted(0);
+    RBOPDSBoundFixtureTransfer *recovered=retryFile(lastByte,detailJSON);
+    checks[@"opdsBoundResumeProbesOneByteAfterLastWrite"]=@(recovered.checkingSavedEdition&&
+        [recovered.capturedRequest.URL isEqual:fileURL]&&[[recovered.capturedRequest valueForHTTPHeaderField:@"Range"] isEqual:@"bytes=0-0"]&&
+        [[recovered.capturedRequest valueForHTTPHeaderField:@"If-Range"] isEqual:lastByte.etag]&&
+        [[recovered.capturedRequest valueForHTTPHeaderField:@"Authorization"] isEqual:@"Bearer fixture-token"]);
+    __block NSString *recoveredPath=nil;
+    recovered.completion=^(NSDictionary *result,NSError *error){recoveredPath=error?nil:result[@"path"];};
+    [recovered URLSession:nil task:nil didCompleteWithError:[NSError errorWithDomain:NSURLErrorDomain code:NSURLErrorNetworkConnectionLost userInfo:nil]];
+    BOOL retryScheduled=recovered.editionRetryPending&&recovered.deferredSeconds==1;
+    [recovered resumeEditionRetry];
+    checks[@"opdsBoundTransientProbeRepeatsOnlyOneByte"]=@(retryScheduled&&!recovered.editionRetryPending&&
+        [[recovered.capturedRequest valueForHTTPHeaderField:@"Range"] isEqual:@"bytes=0-0"]);
+    probe(recovered,goodHash,firstByte);
+    BOOL verifiedAgain=recovered.detailStage==2&&recovered.verifiedEdition&&!recovered.committed&&
+        recovered.bytes==epub.length&&[recovered.capturedRequest.URL isEqual:detailURL];
+    deliverDetail(recovered,detailJSON);
+    checks[@"opdsBoundResumePublishesOnlyAfterDiskProofAndSecondDetail"]=@(verifiedAgain&&recovered.committed&&recoveredPath&&
+        [[NSData dataWithContentsOfFile:recoveredPath] isEqual:epub]&&![files fileExistsAtPath:lastByte.partial]&&
+        [RBSTLoadAcquiredBinding(bindingDir,recoveredPath.lastPathComponent)[@"sha256"] isEqual:goodHash]);
+    RBOPDSBoundFixtureTransfer *noRanges=retryFile(interrupted(1),detailJSON);
+    __block BOOL bodyStopped=NO;
+    [noRanges URLSession:nil dataTask:nil didReceiveResponse:boundResponse(goodHash)
+        completionHandler:^(NSURLSessionResponseDisposition d){bodyStopped=d==NSURLSessionResponseCancel;}];
+    checks[@"opdsBoundResumeSkipsMatchingFullBodyAfterHashPause"]=@(bodyStopped&&noRanges.detailStage==2&&noRanges.verifiedEdition&&!noRanges.committed);
+    [noRanges cancel];
+    checks[@"opdsBoundResumeCancellationDropsPendingFile"]=@(noRanges.finished&&!noRanges.committed&&![files fileExistsAtPath:noRanges.record.partial]);
+    RBTransferRecord *timedOut=interrupted(2);
+    checks[@"opdsBoundFinalConfirmationRetriesAreBounded"]=@(timedOut.canResumeVerification);
+    NSHTTPURLResponse *notReady=[[NSHTTPURLResponse alloc] initWithURL:fileURL statusCode:503 HTTPVersion:@"HTTP/1.1"
+        headerFields:@{@"Retry-After":@"4"}];
+    RBOPDSBoundFixtureTransfer *deferred=retryFile(timedOut,detailJSON);
+    [deferred URLSession:nil dataTask:nil didReceiveResponse:notReady completionHandler:^(NSURLSessionResponseDisposition d){}];
+    [deferred URLSession:nil task:nil didCompleteWithError:nil]; // callback from the retired task
+    BOOL delayHonored=deferred.editionRetryPending&&deferred.deferredSeconds==4&&!deferred.finished;
+    NSURLRequest *beforePause=deferred.capturedRequest;
+    [deferred pause];[deferred resumeEditionRetry];
+    checks[@"opdsBoundRetryHonorsServerDelayAndPause"]=@(delayHonored&&deferred.finished&&timedOut.canResumeVerification&&
+        beforePause==deferred.capturedRequest);
+    RBOPDSBoundFixtureTransfer *trust=retryFile(timedOut,detailJSON);
+    [trust URLSession:nil task:nil didCompleteWithError:[NSError errorWithDomain:NSURLErrorDomain code:NSURLErrorSecureConnectionFailed userInfo:nil]];
+    checks[@"opdsBoundTrustFailureNeverRetried"]=@(trust.finished&&!trust.editionRetries&&!trust.committed);
+    RBOPDSBoundFixtureTransfer *deniedProbe=retryFile(timedOut,detailJSON);
+    NSHTTPURLResponse *forbidden=[[NSHTTPURLResponse alloc] initWithURL:fileURL statusCode:403 HTTPVersion:@"HTTP/1.1" headerFields:@{}];
+    [deniedProbe URLSession:nil dataTask:nil didReceiveResponse:forbidden completionHandler:^(NSURLSessionResponseDisposition d){}];
+    checks[@"opdsBoundPermissionFailureNeverRetried"]=@(deniedProbe.finished&&!deniedProbe.editionRetries&&!deniedProbe.committed);
+    RBOPDSBoundFixtureTransfer *truncated=retryFile(timedOut,detailJSON);
+    probe(truncated,goodHash,nil);
+    checks[@"opdsBoundFinalDetailAndProbeFailureKeepCheckpoint"]=@(truncated.finished&&!truncated.committed&&timedOut.canResumeVerification);
+    RBOPDSBoundFixtureTransfer *different=retryFile(timedOut,detailJSON);
+    probe(different,@"0000000000000000000000000000000000000000000000000000000000000000",firstByte);
+    checks[@"opdsBoundResumeRejectsChangedServerHash"]=@(different.finished&&!different.committed&&!timedOut.canResumeVerification&&
+        [timedOut prepareWithCancellation:nil]&&!timedOut.bytes);
+    RBOPDSBoundFixtureTransfer *newEdition=retryFile(interrupted(1),changedJSON);
+    checks[@"opdsBoundResumeRejectsChangedBookDetails"]=@(newEdition.finished&&!newEdition.committed&&!newEdition.record.canResumeVerification&&
+        [newEdition.capturedRequest.URL isEqual:detailURL]);
+    RBTransferRecord *altered=interrupted(1);
+    RBOPDSBoundFixtureTransfer *corrupt=retryFile(altered,detailJSON);
+    NSMutableData *tampered=[epub mutableCopy];
+    ((unsigned char *)tampered.mutableBytes)[10]^=1; // local ZIP timestamp only
+    BOOL replaced=altered&&[tampered writeToFile:altered.partial atomically:YES];
+    probe(corrupt,goodHash,firstByte);
+    checks[@"opdsBoundResumeRejectsChangedDiskBytes"]=@(replaced&&corrupt.finished&&!corrupt.committed&&!altered.canResumeVerification);
     RBOPDSBoundFixtureTransfer *cancelBound=boundTransfer(@"Cancel bound");deliverDetail(cancelBound,detailJSON);deliverFile(cancelBound,goodHash);[cancelBound cancel];
     checks[@"opdsBoundCancelDuringSecondDetailRemovesFile"]=@(cancelBound.finished&&!cancelBound.committed&&!cancelBound.temporary&&![files fileExistsAtPath:[directory stringByAppendingPathComponent:@"Cancel bound.epub"]]);
     RBOPDSBoundFixtureTransfer *redirectBound=boundTransfer(@"Redirect bound");__block BOOL refused=NO;

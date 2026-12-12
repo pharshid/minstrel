@@ -1,5 +1,9 @@
 #import <UIKit/UIKit.h>
 @class RBTextAudit;
+#ifdef RB_VALIDATION_MAILBOX
+@class RBRemotePublication;
+NSDictionary *RBRemoteFindValidation(RBRemotePublication *book);
+#endif
 BOOL RBVerifyFindHit(NSString *text, NSDictionary *hit);
 NSArray *RBFindMatches(NSString *text, NSString *query, NSUInteger limit, NSOperation *token);
 

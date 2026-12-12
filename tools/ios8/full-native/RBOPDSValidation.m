@@ -65,6 +65,14 @@ NSDictionary *RBOPDSNativeValidation(void) {
     NSURL *base=searchRow[@"URL"],*expanded=RBOPDSExpandSearch(searchRow[@"searchTemplate"],base,@"a & b");
     checks[@"opdsTemplatedSearchEscapesTerms"]=@([expanded.host isEqual:@"catalog.example"]&&[expanded.path isEqual:@"/find"]&&
         [expanded.absoluteString rangeOfString:@"q=a%20%26%20b"].location!=NSNotFound);
+    NSDictionary *storySearch=Parse(@"{\"metadata\":{\"title\":\"All Books\"},\"publications\":[],\"links\":[{\"rel\":\"search\",\"type\":\"application/opds+json\",\"templated\":true,\"href\":\"/opds/v2/search{?query}\"}]}");
+    NSDictionary *storyRow=[storySearch[@"rows"] firstObject];
+    NSURL *query=RBOPDSExpandSearch(storyRow[@"searchTemplate"],storyRow[@"URL"],@"Moby & 海");
+    checks[@"opdsStorytellerQueryLink"]=@(storyRow&&![storySearch[@"partial"] boolValue]&&
+        [query.absoluteString isEqual:@"https://catalog.example/opds/v2/search?query=Moby%20%26%20%E6%B5%B7"]&&
+        [RBOPDSExpandSearch(@"/opds/v2/search?query={query}",base,@"Moby & 海") isEqual:query]&&
+        !RBOPDSExpandSearch(@"https://other.invalid/search{?query}",base,@"x")&&
+        !RBOPDSExpandSearch(@"/search?query={query}-suffix",base,@"x"));
     checks[@"opdsSearchRejectsForeignOriginAndUnsafeSlots"]=@(base&&!RBOPDSExpandSearch(@"https://other.example/?q={searchTerms}",base,@"test")&&
         !RBOPDSExpandSearch(@"/{searchTerms}",base,@"test")&&!RBOPDSExpandSearch(@"?q={q}&other={q}",base,@"test"));
     checks[@"opdsExplainsUnsupportedAcquisitions"]=@([atom[@"restricted"] boolValue]&&[json[@"restricted"] boolValue]);

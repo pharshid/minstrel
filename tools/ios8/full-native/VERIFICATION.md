@@ -1,6 +1,6 @@
 # Full-native release verification
 
-For 0.39 build 40, verify both iOS 6.1.3 packages with `python3 -B tests/verify-ios6-delivery.py READER.ipa CHECKS.ipa` from `tools/ios8/full-native`. Keep separate reader and Checks installation records. The remainder of this paragraph describes prior releases. Host/build and device results are separate gates. The 0.14 installed baseline passed the automated device suites and actual store migration documented in the [0.14 device report](MILESTONE-0.14-DEVICE.md). Manual and extended acceptance remain incomplete; the historical 0.13 reports do not certify new code. The [0.15 authentication milestone](MILESTONE-0.15.md) uses a separate validation bundle and records its own offline native checks. Build that package using build.py --validation-bundle in a dedicated directory; its fixed ID is local.dev.minstreltext.validation. Confirm that bundle is absent before installing it and remove only that temporary test bundle after retaining its reports.
+For 0.39.1 build 41, verify both iOS 6.1.3 packages with `python3 -B tests/verify-ios6-delivery.py READER.ipa CHECKS.ipa` from `tools/ios8/full-native`. Keep separate reader and Checks installation records. The remainder of this paragraph describes prior releases. Host/build and device results are separate gates. The 0.14 installed baseline passed the automated device suites and actual store migration documented in the [0.14 device report](MILESTONE-0.14-DEVICE.md). Manual and extended acceptance remain incomplete; the historical 0.13 reports do not certify new code. The [0.15 authentication milestone](MILESTONE-0.15.md) uses a separate validation bundle and records its own offline native checks. Build that package using build.py --validation-bundle in a dedicated directory; its fixed ID is local.dev.minstreltext.validation. Confirm that bundle is absent before installing it and remove only that temporary test bundle after retaining its reports.
 
 ## Host regression and packaging
 
@@ -12,14 +12,29 @@ CFLAGS='-O2 -Wall -Wextra -Werror' \
   --build /path/to/dedicated-output --repro
 ```
 
-- Run the USB transport, launcher, manifest, client, observation and timer tests with mocked iOS services on the host. Run every native C suite registered in `tests/run-host.py`, two offline OPDS tests, seven EPUB profile groups, six localization tests, four reliability fixture tests, four guide tests, 60 USB and timer tests and the synthetic SQLite recovery check. The new C coverage includes shared package inspection, progress, cache recovery and classic Base64 decoding. C coverage includes listening policy, SMIL, source search, package structure, persistent bookmark/annotation SQL, rendered-find bounds, audiobook time bounds, catalog fields, OPDS policy/publication, Storyteller position/locator rules, comic ordering/image limits and ABZ playlists/path/order/budgets.
+- Run the USB transport, launcher, manifest, client, observation and timer tests with mocked iOS services on the host. Run every native C suite registered in `tests/run-host.py`, two offline OPDS tests, seven EPUB profile groups, six localization tests, four reliability fixture tests, four guide tests, ten online report and launcher tests, the USB and timer tests and the synthetic SQLite recovery check. The new C coverage includes shared package inspection, progress, cache recovery and classic Base64 decoding. C coverage includes listening policy, SMIL, source search, package structure, persistent bookmark/annotation SQL, rendered-find bounds, audiobook time bounds, catalog fields, OPDS policy/publication, Storyteller position/locator rules, comic ordering/image limits and ABZ playlists/path/order/budgets.
 - Use Python 3.10+ for the host tests, a host C99 compiler, and host libxml2 and SQLite development headers/libraries. The runner uses local pkg-config metadata. Nonstandard paths can be supplied through `CC`, `CPPFLAGS`, `CFLAGS`, `LDFLAGS` and `SQLITE_FLAGS`; the last accepts both include and link flags. Do not mix the full Apple SDK include tree into a host C build.
 - The builder replaces its stage, so choose a dedicated output directory. It requires the ARMv7 toolchain, iPhoneOS SDK, signer, and clean pinned DTCoreText 1.6.27 / DTFoundation 1.7.5 checkouts. Use `--refs DIR`, `--sdk`, `--toolchain` or `--signer` for alternative locations.
 - `--repro` compares every object and both signed and unsigned IPAs across two fresh staging paths. Record the exact source commit, bundle version, candidate path/size/SHA-256 and complete test/build result. Compilation does not execute UIKit, Foundation or AVFoundation device assertions.
 
-## 0.39 remote validation
+## 0.39.1 remote validation
 
 Follow [Remote validation](REMOTE-VALIDATION.md) for the isolated build. Verify that two warm requests use distinct request IDs in the same live session. Each cold test must change sessions. Require a real foreground transition for the background cases. Review every screenshot separately. Preserve unavailable, manual, external and unsupported entries in the result. Record how long a remote EPUB takes to display the first readable page, then check forward and backward navigation, offline saving, and recovery after interruption. Check the completed file against its source. Use the [build 39 results](MILESTONE-0.38.md) and [device evidence](tests/evidence/0.38-device-results.json) only for historical comparison.
+
+### Check a local read-along without a device
+
+From `tools/ios8/full-native` on Linux, set `EPUB` to an authorized local file and `OUT` to a private build directory. This optional integration test uses the same range directory parser and MiniZip as the app. It verifies every member, including CRC and exact size, using anonymous temporary archives. Its output contains only counts and sizes.
+
+```sh
+mini=../../../cordova/src_plugins/readbeyond-plugin-unzipper/src/ios/MiniZip
+clang -std=c99 -D_GNU_SOURCE -D_FILE_OFFSET_BITS=64 -O1 -g \
+  -fsanitize=address,undefined -fno-omit-frame-pointer -I. -I"$mini" \
+  tests/verify-online-subsets.c RBRemoteZIP.c "$mini/ioapi.c" "$mini/unzip.c" \
+  -lz -o "$OUT/subsets"
+UBSAN_OPTIONS=halt_on_error=1 "$OUT/subsets" "$EPUB"
+```
+
+This checks local file correctness. Measure network latency, bandwidth, silent playback preparation and actual cache use separately with the [optional Wi-Fi checks](REMOTE-VALIDATION.md#optional-wi-fi-checks-on-dev).
 
 ## 0.37 import, reading and recovery checks
 

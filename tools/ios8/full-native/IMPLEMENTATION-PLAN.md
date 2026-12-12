@@ -1,4 +1,4 @@
-# Minstrel Text 0.38 implementation checklist · build 39
+# Minstrel Text 0.39.1 implementation checklist · build 41
 
 **Target** • iPad mini 1, ARMv7, iOS 6.1.3. The [classic build](build.py) uses a 6.1 deployment target, UIKit, Core Text and DTCoreText. The separate iOS 8 build remains a compatibility target. Reading local books works offline without an account.
 
@@ -6,7 +6,11 @@ This checklist tracks the [27 original requests](../../../README.md#limitationsm
 
 **How to read the checklist** • `[x]` means implemented within the stated limits. `[-]` identifies a partial implementation with remaining work. `[ ]` marks pending work. Canceled items are outside the iOS scope. No implementation marker implies a device, live-service or release result. Each **Pass when** paragraph remains an acceptance criterion for the candidate.
 
-## 0.38 status
+## Reading directly from Storyteller
+
+[Build 40](MILESTONE-0.39.md) introduced online EPUB reading and concurrent transfers. [Build 41](MILESTONE-0.39.1.md) adds inline catalog search, online text search, adaptive one-to-three connection transfers, recovery of completed downloads and handoff from an open book to its verified offline copy. The signed catalog and personal library share local study and reading records on newly verified read-alongs. Temporary caches and offline acquisition remain separate. Live device and physical accessibility results are tracked separately for each build.
+
+## Native scope
 
 | Work | Status | What the source supports | Remaining scope or limit |
 |---|---|---|---|
@@ -15,13 +19,13 @@ This checklist tracks the [27 original requests](../../../README.md#limitationsm
 | R3 | `[x]` | [Resumable search](FULL-TEXT-SEARCH.md), [vocabulary, notes, lookup and sharing](STUDY.md) | Search reports unavailable sections, including XHTML over 512 KiB. |
 | R4 | `[x]` | [Book details and illustrations](RBBookDetails.m), [ID3 metadata](ID3-AND-ANCHORS.md) | Share image previews or save verified JPEG, PNG and GIF originals in Documents. |
 | R5 | `[x]` | [Font import and per-book CSS](CUSTOM-CSS.md) with reversible sample preview | The regular reader supports a documented CSS subset. |
-| R6 | `[-]` | [Direct downloads, resume and OPDS](TRANSFERS-AND-STREAMS.md) | Foreground transfers only. Live Storyteller acceptance remains open. |
+| R6 | `[-]` | [Direct downloads, resume and OPDS](TRANSFERS-AND-STREAMS.md) | iOS 6 foreground transfers. Confirm rate selection, recovery and reading on the target device. |
 | R7 | `[-]` | [AVPlayer streaming](RBRemoteAudioSource.m) for public MP3 and M4B files | Synchronized EPUB audio still uses local files. |
 | R8 | `[-]` | [Local and WebDAV snapshots](BACKUP-AND-RESTORE.md), [EPUB backups](RBBookBackupController.m), [study merge](RBStudyMerge.m) | Review and retry are manual. Test two-client convergence and conflict recovery. |
 | R9 | `[-]` | [Basic fixed pages](RBPublicationPage.m) and [facing spreads](RBSpread.h) | Complex positioning and timed narration in the workspace remain open. |
 | R10 | `[-]` | [Two panes, mappings and manual pairing](RBPublicationWorkspace.m) | Section search and workspace notes are separate from regular reader tools. |
 | R11 | `[-]` | [PO language packs](RBLocalization.m), [offline guide](USER-GUIDE.md), [walkthrough](RBWelcome.m) and [test runner](tests/run-host.py) | Finish string coverage, physical accessibility checks and observed usability studies. |
-| A1 | Canceled | Cordova, JavaScript refactoring, iframe rendering and Android pagination | No Android or browser deliverable for 0.38. |
+| A1 | Canceled | Cordova, JavaScript refactoring, iframe rendering and Android pagination | The current release targets native iPad reading. |
 
 ### Device and service acceptance to record
 

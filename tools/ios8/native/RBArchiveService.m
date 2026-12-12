@@ -223,6 +223,18 @@ static BOOL RBSafeDirectory(NSString *path,NSError **error) {
     return YES;
 }
 - (NSArray *)extractArchive:(NSString *)path intoFolder:(NSString *)folder mode:(NSString *)mode options:(NSDictionary *)options error:(NSError **)error {
+    return [self extractArchive:path intoFolder:folder mode:mode options:options syncStructure:YES error:error];
+}
+- (NSArray *)extractDisposableStructureFromArchive:(NSString *)path intoFolder:(NSString *)folder
+                                       extensions:(NSArray *)extensions error:(NSError **)error {
+    // The generation receipt and selector are flushed when the cache is
+    // published. A power loss can discard individual cache files, which the
+    // reader detects by digest on reopen and rebuilds from the original EPUB.
+    return [self extractArchive:path intoFolder:folder mode:@"allStructure"
+                        options:(extensions?@{@"extensions":extensions}:nil) syncStructure:NO error:error];
+}
+- (NSArray *)extractArchive:(NSString *)path intoFolder:(NSString *)folder mode:(NSString *)mode
+                    options:(NSDictionary *)options syncStructure:(BOOL)syncStructure error:(NSError **)error {
     NSString *identity=RBArchiveIdentity(path);
     if(!identity){RBArchiveFail(error,@"Archive not found");return nil;}
     unzFile file=unzOpen64(path.fileSystemRepresentation);
@@ -265,7 +277,7 @@ static BOOL RBSafeDirectory(NSString *path,NSError **error) {
             NSError *memberFailure=nil;
             @autoreleasepool {
                 NSError *localError=nil;
-                ok=[self extractMember:member file:file folder:root buffer:buffer sync:structure error:&localError];
+                ok=[self extractMember:member file:file folder:root buffer:buffer sync:(structure&&syncStructure) error:&localError];
                 memberFailure=localError;
             }
             if(!ok){if(error)*error=memberFailure;return nil;}

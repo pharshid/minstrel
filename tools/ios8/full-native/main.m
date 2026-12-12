@@ -80,6 +80,9 @@ static void RBSetValidationArguments(NSArray *arguments) {
 #import "RBReaderUIValidation.h"
 #import "RBStorytellerConnectivity.h"
 #import "RBStorytellerLiveValidation.h"
+#ifdef RB_VALIDATION_MAILBOX
+#import "RBOnlineLiveValidation.h"
+#endif
 #import "RBStorytellerLiveReaderValidation.h"
 #import "RBStorytellerReader.h"
 #import "RBStorytellerLogin.h"
@@ -224,7 +227,8 @@ static NSUInteger RBContinuousLineIndex(NSArray *lines,CGFloat y) {
 @property(nonatomic) CGFloat continuousLeadingExtent;
 @property(nonatomic) BOOL continuousManualMotion;
 @property(nonatomic,strong) RBReadingStore *readingStore;
-@property(nonatomic,strong) dispatch_queue_t catalogWork,onlineAudioWork;
+@property(nonatomic,strong) dispatch_queue_t catalogWork,onlineAudioWork,artworkWork;
+@property(atomic) NSUInteger artworkGeneration;
 @property(nonatomic,strong) RBReadingProgressIndexer *progressIndexer;
 @property(nonatomic,strong) RBReadingPositionCoordinator *positionCoordinator;
 @property(nonatomic,strong) RBStorytellerSession *storytellerSession;
@@ -437,7 +441,10 @@ static double RBListeningUptime(void){return [NSProcessInfo processInfo].systemU
     [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(saveBeforeBackground:) name:UIApplicationDidEnterBackgroundNotification object:nil];
     self.work=dispatch_queue_create("minstrel.text.prototype",DISPATCH_QUEUE_SERIAL);
     self.onlineAudioWork=dispatch_queue_create("minstrel.online.audio",DISPATCH_QUEUE_SERIAL);
+    self.artworkWork=dispatch_queue_create("minstrel.online.visible-art",DISPATCH_QUEUE_SERIAL);
     self.catalogWork=dispatch_queue_create("minstrel.library.catalog",DISPATCH_QUEUE_SERIAL);
+    if(![self isTestLaunch])[[NSNotificationCenter defaultCenter] addObserver:self
+        selector:@selector(onlineCopySaved:) name:RBTransferSavedNotification object:nil];
     self.publication=[RBTextAudit new];self.highlightLayers=[NSMutableArray array];
     self.playback=[RBPlaybackSession new];
 #ifdef RB_IOS6
@@ -840,6 +847,11 @@ static double RBListeningUptime(void){return [NSProcessInfo processInfo].systemU
     if([self isTestLaunch]||![RBLocalLibrary containsPath:path]){
         [self openReflowable:path target:target];return;
     }
+    // Returning from Library should preserve the live page, selection and
+    // audio. A replaced file or a request for a specific passage must reopen.
+    if(!target&&self.chapter&&!self.busy&&!self.publication.online&&
+       [self.publication.bookPath isEqual:path]&&
+       [self.publication.publicationIdentity isEqual:RBPublicationFileIdentity(path)])return;
     // Probe before retiring the current reader. A spread opens in a separate
     // workspace, so closing the workspace always returns to the previous book.
     self.busy=YES;[self controls];NSUInteger request=++self.openRequest;
@@ -877,8 +889,10 @@ static double RBListeningUptime(void){return [NSProcessInfo processInfo].systemU
     [self refreshPersonalHighlights];
     self.typographyOptions=self.appearanceStore.defaultOptions;
     [self applyDisplayOptions];[self applyReadingColors];
+    self.artworkGeneration++;
     [self.publication.online cancel];
     self.publication=prepared?:[RBTextAudit new];RBTextAudit *publication=self.publication;
+    if(prepared)[self onlineCopySaved:nil];
     publication.renderOptions=[self effectiveRenderOptions];
     self.beginUptime=[NSProcessInfo processInfo].systemUptime;self.testReport=[NSMutableDictionary dictionaryWithDictionary:@{@"runID":[NSUUID UUID].UUIDString,@"startedAt":[NSDate date]}];
     self.status.text=prepared?@"Opening your page…":@"Opening local EPUB…";[self controls];
@@ -922,8 +936,12 @@ static double RBListeningUptime(void){return [NSProcessInfo processInfo].systemU
             if(self.readingStore&&!self.storageWriteTest){
                 NSError *readError=nil;saved=[self.readingStore positionForBook:self.readingKey error:&readError];
                 if(!saved&&!readError&&!publication.online&&![self isTestLaunch]){
-                    NSString *onlineKey=[RBRemotePublication readingKeyForBinding:[self storytellerBinding]];
-                    if(onlineKey)saved=[self.readingStore positionForBook:onlineKey error:&readError];
+                    // A legacy filename receipt cannot establish identity after
+                    // a replacement. Only a previous full-file match suffices.
+                    NSString *onlineKey=[RBLocalLibrary verifiedOnlineKeyForPath:path identity:publication.publicationIdentity];
+                    if(onlineKey&&![onlineKey isEqual:self.readingKey]&&
+                       [onlineKey isEqual:[RBRemotePublication readingKeyForBinding:[self storytellerBinding]]])
+                        saved=[self.readingStore positionForBook:onlineKey error:&readError];
                 }
                 if(readError)self.storageFailed=YES;
                 else if(![self isTestLaunch])RBReconcileRestore(self.readingKey,saved);
@@ -1001,29 +1019,54 @@ static double RBListeningUptime(void){return [NSProcessInfo processInfo].systemU
 }
 - (void)configureOnlineCatalog:(RBOPDSController *)catalog {
     __weak RBReader *weakSelf=self;
-    __block NSDictionary *available=@{};
+    __weak RBOPDSController *weakCatalog=catalog;
+    // Keep fast, already verified matches separate from old 0.39 receipts.
+    // Hash an older copy only when its signed catalog row is actually needed.
+    // Until then Read now, navigation and speculative previews remain usable.
+    NSMutableDictionary *available=[NSMutableDictionary dictionary],*legacy=[NSMutableDictionary dictionary];
+    dispatch_queue_t verification=dispatch_queue_create("minstrel.catalog.verify",DISPATCH_QUEUE_SERIAL);
+    dispatch_set_target_queue(verification,dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_LOW,0));
+    void (^refresh)(void)=^{
+        UIViewController *top=weakCatalog.navigationController.topViewController;
+        if([top isKindOfClass:RBOPDSController.class])[(RBOPDSController *)top offlineCopiesChanged];
+    };
     dispatch_async(self.catalogWork,^{@autoreleasepool{
         NSString *docs=NSSearchPathForDirectoriesInDomains(NSDocumentDirectory,NSUserDomainMask,YES).firstObject;
-        NSMutableDictionary *paths=[NSMutableDictionary dictionary];
+        NSMutableDictionary *matches=[NSMutableDictionary dictionary],*older=[NSMutableDictionary dictionary];
         for(NSDictionary *entry in [RBLocalLibrary books]){
             NSString *file=entry[@"path"];
             if(![file.stringByDeletingLastPathComponent isEqual:docs])continue;
             NSDictionary *proof=RBSTLoadAcquiredBinding(RBSTBindingDirectory(),file.lastPathComponent);
             if(!proof||![[proof[@"fingerprint"] componentsSeparatedByString:@":"][1] isEqual:[entry[@"bytes"] stringValue]])continue;
-            NSString *key=[NSString stringWithFormat:@"%@|%@|%@",proof[@"origin"],proof[@"userID"],proof[@"bookUUID"]];
-            paths[key]=file;
+            NSString *key=[RBRemotePublication catalogKeyForBinding:proof];
+            if(!key)continue;
+            NSString *known=[RBLocalLibrary verifiedOnlineKeyForPath:file identity:entry[@"identity"]];
+            if([known isEqual:[RBRemotePublication readingKeyForBinding:proof]])matches[key]=entry;
+            else if(!known)older[key]=@[entry,proof];
         }
-        dispatch_async(dispatch_get_main_queue(),^{available=[paths copy];[catalog.navigationController.topViewController.view setNeedsLayout];
-            if([catalog.navigationController.topViewController isKindOfClass:RBOPDSController.class])
-                [[(RBOPDSController *)catalog.navigationController.topViewController tableView] reloadData];
+        dispatch_async(dispatch_get_main_queue(),^{
+            [available addEntriesFromDictionary:matches];[legacy addEntriesFromDictionary:older];refresh();
         });
     }});
     NSString *(^local)(NSURL *,RBStorytellerSession *)=^NSString *(NSURL *url,RBStorytellerSession *account){
         NSString *saved=[[RBTransferManager sharedManager] savedPathForURL:url session:account];
         if(saved)return saved;
-        NSString *book=account.isValid?RBSTReadaloudBookUUID(account.origin,url):nil;
-        if(!book)return nil;
-        return available[[NSString stringWithFormat:@"%@|%@|%@",account.origin.absoluteString,account.userID,book]];
+        NSString *key=account.isValid?[RBRemotePublication catalogKeyForURL:url session:account]:nil;
+        if(!key)return nil;
+        NSDictionary *entry=available[key];
+        if(entry&&[entry[@"identity"] isEqual:RBPublicationFileIdentity(entry[@"path"])])return entry[@"path"];
+        NSArray *candidate=legacy[key];
+        if(candidate){
+            [legacy removeObjectForKey:key];
+            dispatch_async(verification,^{@autoreleasepool{
+                NSDictionary *item=candidate[0];
+                if([RBLocalLibrary verifyHistoricalPath:item[@"path"] identity:item[@"identity"] binding:candidate[1]
+                    cancelled:^BOOL{return !weakCatalog||!account.valid;}]){
+                    dispatch_async(dispatch_get_main_queue(),^{available[key]=item;refresh();});
+                }
+            }});
+        }
+        return nil;
     };
     catalog.offlinePath=local;
     catalog.readOnline=^(NSURL *url,NSString *title,RBStorytellerSession *account){
@@ -1031,9 +1074,17 @@ static double RBListeningUptime(void){return [NSProcessInfo processInfo].systemU
         UINavigationController *nav=(UINavigationController *)reader.presentedViewController;
         if(![nav isKindOfClass:UINavigationController.class]||![nav.topViewController isKindOfClass:RBOPDSController.class])return;
         NSString *path=local(url,account);
+        // Returning to the open stream should preserve playback, selection
+        // and the live scroll anchor. A new session must open its own copy.
+        RBRemotePublication *active=reader.publication.online;
+        NSString *linked=[reader libraryPathReturningIdentity:NULL];
+        if((!path||[linked isEqual:path])&&reader.chapter&&!reader.busy&&[active.fileURL isEqual:url]&&
+           active.account==account&&(!account||account.valid)&&!active.cancelled){
+            [reader dismissViewControllerAnimated:YES completion:nil];return;
+        }
         if(path&&[RBLocalLibrary containsPath:path]){
             [reader dismissViewControllerAnimated:YES completion:^{
-                if(![reader.publication.bookPath isEqual:path]||!reader.chapter)[reader openPublication:path];
+                [reader openPublication:path];
             }];return;
         }
         RBOnlineOpen *page=[[RBOnlineOpen alloc] initWithURL:url title:title session:account opened:^(RBTextAudit *publication){
@@ -1043,6 +1094,13 @@ static double RBListeningUptime(void){return [NSProcessInfo processInfo].systemU
                 [r openReflowable:publication.bookPath target:nil prepared:publication];
             }];
         }];
+        page.offlinePath=local;
+        page.openSaved=^BOOL(NSString *saved){
+            RBReader *r=weakSelf;
+            if(!r.presentedViewController||![RBLocalLibrary containsPath:saved])return NO;
+            [r dismissViewControllerAnimated:YES completion:^{[r openPublication:saved];}];
+            return YES;
+        };
         page.preview=[(RBOPDSController *)nav.topViewController takePreviewForURL:url];
         [nav pushViewController:page animated:YES];
     };
@@ -1081,10 +1139,7 @@ static double RBListeningUptime(void){return [NSProcessInfo processInfo].systemU
     }]];
     [menu addAction:[UIAlertAction actionWithTitle:@"Downloads & streams" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action){
         if(weakSelf.presentedViewController!=nav)return;
-        __weak RBLibraryController *library=(RBLibraryController *)nav.topViewController;
-        [nav pushViewController:[[RBTransferController alloc] initWithImportCompletion:^(NSString *path){
-            [library refreshCatalog];
-        }] animated:YES];
+        [nav pushViewController:[[RBTransferController alloc] initWithImportCompletion:nil] animated:YES];
     }]];
     [menu addAction:[UIAlertAction actionWithTitle:@"Online catalogs" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action){
         RBReader *r=weakSelf;
@@ -1103,6 +1158,19 @@ static double RBListeningUptime(void){return [NSProcessInfo processInfo].systemU
 #endif
     [nav presentViewController:menu animated:YES completion:nil];
 }
+// A remote structure package is disposable. It never appears in Library.
+- (NSString *)libraryPathReturningIdentity:(NSString **)identity {
+    RBTextAudit *publication=self.publication;
+    if(!publication.online){
+        if(identity)*identity=publication.publicationIdentity;
+        return publication.bookPath;
+    }
+    NSString *path=publication.online.offlinePath;
+    NSString *current=path?RBPublicationFileIdentity(path):nil;
+    if(!current||![[RBLocalLibrary readingKeyForPath:path identity:current] isEqual:publication.online.readingKey])return nil;
+    if(identity)*identity=current;
+    return path;
+}
 - (void)showLibrary {
     if(self.busy||self.playback.state==RBPlaybackLoading)return;
     [self clearReaderSelection];self.annotationRequestGeneration++;
@@ -1116,7 +1184,7 @@ static double RBListeningUptime(void){return [NSProcessInfo processInfo].systemU
         NSError *readError=nil;NSDictionary *activities=[r.readingStore libraryActivitiesForBooks:keys error:&readError]?:@{};
         if(readError){completion(nil,nil,readError);return;}
         RBTextAudit *publication=r.publication;
-        NSString *selected=publication.bookPath,*identity=publication.publicationIdentity;
+        NSString *identity=nil,*selected=[r libraryPathReturningIdentity:&identity];
         NSArray *chapters=publication.chapterPaths;NSDictionary *cues=publication.cuesByChapter;
         NSDictionary *position=r.readingKey?activities[r.readingKey][@"position"]:nil;
         NSDictionary *profile=[r effectiveRenderOptions];
@@ -1419,13 +1487,35 @@ static NSString *RBBookmarkExcerpt(NSString *text, NSUInteger anchor) {
     __weak RBReader *weakSelf=self;
     [self presentSelection:@"Contents" entries:entries action:^(NSDictionary *row){if(row[@"find"]){[weakSelf showRenderedFind];return;}if(row[@"bookmarks"]){[weakSelf showBookmarks:nil];return;}if(row[@"annotations"]){[weakSelf showAnnotations];return;}if(row[@"storyteller"]){[weakSelf showStorytellerSync];return;}[weakSelf navigateToChapter:[row[@"index"] integerValue] fragment:row[@"fragment"]];}];
 }
+// The last range can finish while the reader is being presented. Check both
+// then and on publication, without replacing the open page or its audio source.
+- (void)onlineCopySaved:(NSNotification *)event {
+    RBRemotePublication *edition=self.publication.online;
+    if(!edition||edition.offlinePath||!edition.account.valid||edition.cancelled)return;
+    NSString *saved=[[RBTransferManager sharedManager] savedPathForURL:edition.fileURL session:edition.account];
+    if(!saved)return;
+    dispatch_async(self.catalogWork,^{@autoreleasepool{
+        if(![edition adoptVerifiedOfflinePath:saved])return;
+        dispatch_async(dispatch_get_main_queue(),^{
+            if(self.publication.online!=edition||edition.cancelled||!edition.offlinePath)return;
+            // Relaunch the complete edition after a successful handoff. Its
+            // verified binding restores this online place on the first open.
+            if(!self.isTestLaunch)[NSUserDefaults.standardUserDefaults setObject:saved forKey:@"RBLastPublicationPath"];
+            if(self.chapter){[self.publication warmAroundChapter:self.chapterIndex];[self loadVisibleArtwork];}
+            if(event&&!self.busy&&!self.presentedViewController){
+                self.status.text=@"Saved on this iPad. You can keep reading offline.";
+                UIAccessibilityPostNotification(UIAccessibilityAnnouncementNotification,self.status.text);
+            }
+        });
+    }});
+}
 - (void)saveOnlineEdition {
     RBRemotePublication *edition=self.publication.online;
     if(!edition)return;
     if(edition.account&&!edition.account.valid){self.status.text=@"Sign in again from Library to download this book.";return;}
     RBTransferManager *manager=RBTransferManager.sharedManager;
     RBTransferController *queue=[[RBTransferController alloc] initWithImportCompletion:nil];
-    if(![manager statusForURL:edition.fileURL session:edition.account]){
+    if(!edition.offlinePath&&![manager statusForURL:edition.fileURL session:edition.account]){
         [queue enqueueURL:edition.fileURL kind:RBOPDSEPUB title:self.publication.bookTitle session:edition.account];
         self.status.text=queue.navigationItem.prompt?:@"Downloading for offline reading…";
         UIAccessibilityPostNotification(UIAccessibilityAnnouncementNotification,self.status.text);
@@ -1448,8 +1538,8 @@ static NSString *RBBookmarkExcerpt(NSString *text, NSUInteger anchor) {
         [entries removeObjectsAtIndexes:[entries indexesOfObjectsPassingTest:^BOOL(NSDictionary *entry,NSUInteger i,BOOL *stop){
             return entry[@"parallel"]!=nil||entry[@"backup"]!=nil;
         }]];
-        [entries insertObject:@{@"title":state?@"Downloads":@"Download for offline reading",
-            @"detail":state?:@"Keep reading while this book is saved",@"icon":@"download",@"saveOffline":@YES} atIndex:0];
+        [entries insertObject:@{@"title":online.offlinePath?@"Saved on this iPad • Downloads":state?@"Downloads":@"Download for offline reading",
+            @"detail":online.offlinePath?@"Available without Wi-Fi":state?:@"Keep reading while this book is saved",@"icon":@"download",@"saveOffline":@YES} atIndex:0];
     }
     RBStandaloneAudioSession *standalone=[RBStandaloneAudioSession sharedSession];
     if(standalone.path.length)[entries insertObject:@{@"title":@"Now playing",@"detail":standalone.title?:@"Audiobook",@"icon":@"play",@"standalone":@YES} atIndex:0];
@@ -1616,13 +1706,87 @@ static NSString *RBBookmarkExcerpt(NSString *text, NSUInteger anchor) {
 - (void)persistBookAppearance {
     if(![self isTestLaunch]||self.appearanceTesting)[self.appearanceStore saveOptions:self.typographyOptions forBook:self.readingKey];
 }
+// Image bytes and layouts are separate jobs. Do not block chapter navigation,
+// the audio worker or search while the network catches up with the page.
+- (void)applyArtwork:(NSDictionary *)page generation:(NSUInteger)generation
+             options:(NSDictionary *)options attempts:(unsigned)remaining {
+    if(generation!=self.artworkGeneration||!page||!self.publication.online||self.publication.online.cancelled||
+       UIApplication.sharedApplication.applicationState!=UIApplicationStateActive||
+       ![[self effectiveRenderOptions] isEqual:options]||
+       ![[page[@"text"] string] isEqual:[self.chapter[@"text"] string]]||
+       ![page[@"ranges"] isEqual:self.chapter[@"ranges"]]||
+       ![page[@"logicalTextByFragment"] isEqual:self.chapter[@"logicalTextByFragment"]])return;
+    if(self.reader.dragging||self.reader.decelerating||self.reader.tracking||self.continuousManualMotion||
+       self.rotating||self.busy||self.continuousPromoting||self.displayLoading){
+        // Finish a gesture before changing the layout. Never reschedule a
+        // stale section or keep the controller alive waiting for interaction.
+        if(remaining){
+            __weak RBReader *weakSelf=self;
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW,NSEC_PER_SEC/4),dispatch_get_main_queue(),^{
+                [weakSelf applyArtwork:page generation:generation options:options attempts:remaining-1];
+            });
+        }
+        return;
+    }
+    // A later batch may already have redrawn the complete chapter while a
+    // gesture delayed this callback. Do not regress to older placeholders.
+    NSUInteger before=0,after=0;
+    for(NSDictionary *image in self.chapter[@"images"])if([image[@"pending"] boolValue])before++;
+    for(NSDictionary *image in page[@"images"])if([image[@"pending"] boolValue])after++;
+    if(after>=before)return;
+    NSUInteger anchor=self.preservesReflowAnchor?self.reflowAnchor:[self visibleTextAnchor];
+    self.chapter=page;self.reader.attributedString=page[@"text"];
+    [self rebuildPagesAtOffset:anchor];
+    if(self.currentID)[self highlight:self.currentID scroll:NO];
+    [self refreshPersonalHighlights];[self updatePageAccessibility];
+}
+- (void)loadVisibleArtwork {
+    RBTextAudit *publication=self.publication;
+    if(!publication.online||publication.online.cancelled||!self.chapter)return;
+    NSUInteger generation=++self.artworkGeneration;
+    NSMutableOrderedSet *images=[NSMutableOrderedSet orderedSet];
+    for(NSDictionary *image in self.chapter[@"images"])
+        if([image[@"pending"] boolValue]&&[image[@"source"] length])[images addObject:image[@"source"]];
+    if(!images.count)return;
+    NSString *chapter=self.chapterPath;
+    NSDictionary *options=[self effectiveRenderOptions];
+    dispatch_async(self.artworkWork,^{@autoreleasepool{
+        // Two at a time leaves room for an explicit chapter request. Refresh
+        // the opening illustrations promptly and batch any remaining layout.
+        NSUInteger failures=0,loaded=0;
+        for(NSUInteger i=0;i<images.count&&failures<2;i+=2){
+            if(generation!=self.artworkGeneration||publication.online.cancelled)return;
+            NSUInteger width=MIN((NSUInteger)2,images.count-i);
+            __block NSUInteger successes=0;
+            dispatch_apply(width,dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT,0),^(size_t j){@autoreleasepool{
+                if(generation==self.artworkGeneration&&
+                   [publication.online materialize:[images objectAtIndex:i+j] inFolder:publication.cache error:nil])
+                    @synchronized(images){successes++;}
+            }});
+            failures=successes?0:failures+1;loaded+=successes;
+            if(loaded&&(i==0||i+width==images.count||failures>=2)){
+                loaded=0;
+                dispatch_async(self.work,^{@autoreleasepool{
+                    if(generation!=self.artworkGeneration||publication.online.cancelled)return;
+                    NSDictionary *prior=publication.renderOptions;publication.renderOptions=options;
+                    NSDictionary *page=[publication renderChapter:chapter error:nil];
+                    publication.renderOptions=prior;
+                    dispatch_async(dispatch_get_main_queue(),^{
+                        if(publication==self.publication&&[self.chapterPath isEqual:chapter])
+                            [self applyArtwork:page generation:generation options:options attempts:32];
+                    });
+                }});
+            }
+        }
+    }});
+}
 - (void)finishAppearanceChangeAtAnchor:(NSUInteger)anchor {
     self.preservesReflowAnchor=YES;self.reflowAnchor=anchor;
     [self applyDisplayOptions];[self applyReadingColors];
     [self.view layoutIfNeeded];
     [self rebuildPagesAtOffset:anchor];self.preservesReflowAnchor=YES;self.reflowAnchor=anchor;
     if(self.currentID)[self highlight:self.currentID scroll:NO];
-    [self persistBookAppearance];
+    [self persistBookAppearance];[self loadVisibleArtwork];
     [self.progressIndexer startWithOptions:[self effectiveRenderOptions]];
     if(self.lastSavedPosition)[self cacheManualReading:self.lastSavedPosition finished:NO];
     self.status.text=[NSString stringWithFormat:@"%@ • Section %ld of %lu",self.playback.state==RBPlaybackPlaying?@"Reading aloud":@"Ready to read",(long)self.chapterIndex+1,(unsigned long)self.publication.chapterPaths.count];
@@ -2092,6 +2256,7 @@ static NSString *RBBookmarkExcerpt(NSString *text, NSUInteger anchor) {
     if([path isEqual:self.listeningChapterPath]&&self.playback.cueIndex<self.listeningCues.count)[self highlight:self.listeningCues[self.playback.cueIndex][@"fragment"] scroll:NO];
     [self updateContinuousNavigation];[self refreshPersonalHighlights];[self updatePageAccessibility];[self controls];
     [self recordReadingPosition];[self savePosition];
+    [self.publication warmAroundChapter:index];[self loadVisibleArtwork];
     self.continuousPromoting=NO;
     UIAccessibilityPostNotification(UIAccessibilityPageScrolledNotification,self.pageLabel.accessibilityValue);
     return YES;
@@ -2412,11 +2577,14 @@ static NSString *RBBookmarkExcerpt(NSString *text, NSUInteger anchor) {
     RBTextAudit *publication=self.publication;
     if(!position||!publication.bookPath||!publication.publicationIdentity||[self isTestLaunch])return;
     NSString *path=publication.bookPath,*identity=publication.publicationIdentity;
+    NSString *onlineKey=publication.online.readingKey;
     NSSet *nonlinear=publication.nonlinearChapters;
     NSDictionary *options=[self effectiveRenderOptions];
     dispatch_async(self.catalogWork,^{@autoreleasepool{
         RBLibraryCatalog *catalog=[[RBLibraryCatalog alloc] initWithPath:[RBLibraryCatalog defaultPath] error:nil];
-        BOOL ok=[catalog recordReadingPosition:position path:path identity:identity options:options
+        BOOL ok=onlineKey?[catalog recordOnlineReadingPosition:position readingKey:onlineKey options:options
+                                     nonlinear:nonlinear complete:finished error:nil]:
+            [catalog recordReadingPosition:position path:path identity:identity options:options
                                      nonlinear:nonlinear complete:finished error:nil];
         if(finished)dispatch_async(dispatch_get_main_queue(),^{
             if(self.publication==publication&&[self.lastSavedPosition[@"chapter"] isEqual:position[@"chapter"]]&&
@@ -2467,10 +2635,11 @@ static NSString *RBBookmarkExcerpt(NSString *text, NSUInteger anchor) {
         BOOL listeningChanged=!previous;
         for(NSString *field in @[@"listeningChapter",@"fragment",@"resource",@"cue",@"offset"])
             if(![previous[field] isEqual:position[field]])listeningChanged=YES;
-        if(listeningChanged&&!self.publication.online&&![self isTestLaunch]&&self.publication.bookPath&&self.publication.publicationIdentity&&[position[@"resource"] length]){
+        if(listeningChanged&&![self isTestLaunch]&&[position[@"resource"] length]){
             // Progress is derived from the exact committed listening snapshot.
             // Copy immutable model references and do not touch the live decoder.
-            NSString *path=self.publication.bookPath,*identity=self.publication.publicationIdentity;
+            NSString *identity=nil,*path=[self libraryPathReturningIdentity:&identity];
+            if(!path||!identity)return ok;
             NSArray *chapters=self.publication.chapterPaths;NSDictionary *cues=self.publication.cuesByChapter;
             dispatch_async(self.catalogWork,^{@autoreleasepool{
                 NSDictionary *summary=RBCatalogListeningSummary(position,chapters,cues);
@@ -2580,7 +2749,7 @@ static NSString *RBBookmarkExcerpt(NSString *text, NSUInteger anchor) {
     }
 }
 - (void)enteredForeground:(NSNotification *)note {
-    [self expireSleepAtSectionEnd:NO];
+    [self expireSleepAtSectionEnd:NO];[self loadVisibleArtwork];
     if(self.progressIndexer && self.chapter)
         [self.progressIndexer startWithOptions:[self effectiveRenderOptions]];
     // Paused legacy restoration may deliberately show the manual reading page.
@@ -2778,7 +2947,7 @@ static NSString *RBBookmarkExcerpt(NSString *text, NSUInteger anchor) {
         self.status.text=[NSString stringWithFormat:@"Ready to read • Section %ld of %lu",(long)index+1,(unsigned long)publication.chapterPaths.count];
         if([path isEqual:self.listeningChapterPath]&&self.playback.cueIndex<self.listeningCues.count)
             [self highlight:self.listeningCues[self.playback.cueIndex][@"fragment"] scroll:[self shouldFollowListeningPosition]];
-        [publication warmAroundChapter:index];
+        [publication warmAroundChapter:index];[self loadVisibleArtwork];
         if(![self isTestLaunch]&&!publication.online&&publication.bookPath)[[NSUserDefaults standardUserDefaults] setObject:publication.bookPath forKey:@"RBLastPublicationPath"];
         if(completion)completion();
         [self controls];[self savePosition];[self refreshContinuousWindow];
@@ -3841,6 +4010,13 @@ UIViewController *RBSTMakeLiveReader(void){
     self.window=[[UIWindow alloc] initWithFrame:[UIScreen mainScreen].bounds];
     NSArray *arguments=[NSProcessInfo processInfo].arguments;
 #ifdef RB_VALIDATION_MAILBOX
+    if([arguments containsObject:@"--verify-online-live"]){
+        UIViewController *online=RBOnlineLiveRoot(arguments);
+        if(!online)return NO;
+        self.window.rootViewController=online;
+        [self.window makeKeyAndVisible];
+        return YES;
+    }
     extern BOOL RBRunWiFiFixture(NSArray *,UIViewController *);
     if([arguments containsObject:@"--verify-online-fixture"]){
         UIViewController *fixture=[UIViewController new];self.window.rootViewController=fixture;

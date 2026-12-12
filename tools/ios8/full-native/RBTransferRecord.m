@@ -1,5 +1,6 @@
 #import "RBTransferRecord.h"
 #import "RBTransferCore.h"
+#import "RBTransferTask.h"
 #import "RBParallelDownload.h"
 #import <CommonCrypto/CommonDigest.h>
 #include <sys/stat.h>
@@ -40,7 +41,7 @@ static BOOL EnsureFolder(NSString *folder) {
     return YES;
 }
 static BOOL HashFile(NSString *path,uint64_t size,BOOL allowExcess,CC_SHA256_CTX *hash,BOOL (^cancel)(void)) {
-    int fd=open(path.fileSystemRepresentation,O_RDONLY|O_NOFOLLOW);
+    int fd=open(path.fileSystemRepresentation,O_RDONLY|O_NOFOLLOW|O_NONBLOCK);
     if(fd<0)return NO;
     struct stat s;
     BOOL ok=!fstat(fd,&s)&&S_ISREG(s.st_mode)&&s.st_size>=0&&
@@ -131,17 +132,54 @@ static BOOL HashFile(NSString *path,uint64_t size,BOOL allowExcess,CC_SHA256_CTX
     }
     return jobs;
 }
-- (BOOL)prepareWithCancellation:(BOOL (^)(void))cancel {
-    if(!EnsureFolder(self.partial.stringByDeletingLastPathComponent))return NO;
-    BOOL usable=self.bytes&&self.bytes<self.total&&self.total<=RBOPDSDownloadLimit&&
-        RBTransferStrongTag(self.etag.UTF8String)&&HashFile(self.partial,self.bytes,YES,&_hash,cancel)&&
-        [Digest(_hash) isEqual:self.digest];
-    if(cancel&&cancel())return NO;
-    if(!usable){self.bytes=0;self.total=0;self.etag=nil;self.digest=nil;self.boundMetadata=nil;CC_SHA256_Init(&_hash);}
+- (BOOL)canResumeVerification {
+    return !self.persistent&&self.kind==RBOPDSEPUB&&self.bytes&&self.bytes==self.total&&
+        self.total<=RBOPDSDownloadLimit&&RBTransferStrongTag(self.etag.UTF8String)&&
+        [self.etag isEqual:self.boundMetadata[@"etag"]]&&[self.digest isEqual:self.boundMetadata[@"sha256"]];
+}
+- (void)invalidateVerification {
+    // Drop the eligibility marker, keeping the private file until a checked
+    // replacement response arrives or the user explicitly cancels.
+    if(self.bytes==self.total)self.digest=nil;
+}
+- (BOOL)hasPrefix {
+    return self.bytes&&self.bytes<self.total&&self.total<=RBOPDSDownloadLimit&&
+        RBTransferStrongTag(self.etag.UTF8String)&&self.digest.length;
+}
+- (BOOL)applyPrefix:(const CC_SHA256_CTX *)hash {
+    if(hash)_hash=*hash;
+    else {self.bytes=0;self.total=0;self.etag=nil;self.digest=nil;self.boundMetadata=nil;CC_SHA256_Init(&_hash);}
     return [self save:nil];
 }
+- (BOOL)prepareWithCancellation:(BOOL (^)(void))cancel {
+    if(!EnsureFolder(self.partial.stringByDeletingLastPathComponent))return NO;
+    if(self.canResumeVerification)return !(cancel&&cancel());
+    CC_SHA256_CTX hash;
+    BOOL usable=[self hasPrefix]&&HashFile(self.partial,self.bytes,YES,&hash,cancel)&&
+        [Digest(hash) isEqual:self.digest];
+    if(cancel&&cancel())return NO;
+    return [self applyPrefix:usable?&hash:NULL];
+}
+- (void)prepareForTransfer:(BOOL (^)(void))cancel completion:(void (^)(BOOL))completion {
+    if(![self hasPrefix]){completion([self prepareWithCancellation:cancel]);return;}
+    if(!EnsureFolder(self.partial.stringByDeletingLastPathComponent)){completion(NO);return;}
+    // A large paused prefix must not stall the other download or catalog.
+    // The old task's cancellation flag also covers a pause/resume race.
+    NSString *path=self.partial,*digest=self.digest;
+    uint64_t bytes=self.bytes;
+    dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT,0),^{@autoreleasepool{
+        CC_SHA256_CTX hash={0};
+        BOOL usable=HashFile(path,bytes,YES,&hash,cancel)&&[Digest(hash) isEqual:digest];
+        [RBTransferQueue() addOperationWithBlock:^{
+            if((cancel&&cancel())||self.bytes!=bytes||![self.partial isEqual:path]||![self.digest isEqual:digest]){
+                completion(NO);return;
+            }
+            completion([self applyPrefix:usable?&hash:NULL]);
+        }];
+    }});
+}
 - (void)applyRange:(NSMutableURLRequest *)request {
-    if(!self.bytes||![request.URL.absoluteString isEqual:self.source.absoluteString])return;
+    if(!self.bytes||self.bytes>=self.total||![request.URL.absoluteString isEqual:self.source.absoluteString])return;
     [request setValue:[NSString stringWithFormat:@"bytes=%llu-",self.bytes] forHTTPHeaderField:@"Range"];
     [request setValue:self.etag forHTTPHeaderField:@"If-Range"];
 }
@@ -197,6 +235,29 @@ static BOOL HashFile(NSString *path,uint64_t size,BOOL allowExcess,CC_SHA256_CTX
     CC_SHA256_CTX actual;
     return HashFile(self.partial,self.bytes,NO,&actual,cancel)&&[Digest(actual) isEqual:Digest(_hash)];
 }
+- (void)verifyForTransfer:(BOOL (^)(void))cancel completion:(void (^)(BOOL))completion {
+    NSString *path=self.partial,*digest=Digest(_hash);
+    uint64_t size=self.bytes;
+    struct stat before;
+    if(!size||size>RBOPDSDownloadLimit||!path.length||lstat(path.fileSystemRepresentation,&before)||
+       !S_ISREG(before.st_mode)||before.st_nlink!=1||(uint64_t)before.st_size!=size){completion(NO);return;}
+    dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_LOW,0),^{@autoreleasepool{
+        CC_SHA256_CTX hash;
+        BOOL ok=HashFile(path,size,NO,&hash,cancel)&&[Digest(hash) isEqual:digest];
+        [RBTransferQueue() addOperationWithBlock:^{
+            // A successful hash of an unlinked file is not proof of the file
+            // now visible at its old path, even if the new copy is the same size.
+            struct stat after;
+            BOOL unchanged=ok&&!(cancel&&cancel())&&self.bytes==size&&[self.partial isEqual:path]&&
+                [Digest(self->_hash) isEqual:digest]&&!lstat(path.fileSystemRepresentation,&after)&&
+                S_ISREG(after.st_mode)&&after.st_nlink==1&&before.st_dev==after.st_dev&&before.st_ino==after.st_ino&&
+                before.st_size==after.st_size&&before.st_mtimespec.tv_sec==after.st_mtimespec.tv_sec&&
+                before.st_mtimespec.tv_nsec==after.st_mtimespec.tv_nsec&&before.st_ctimespec.tv_sec==after.st_ctimespec.tv_sec&&
+                before.st_ctimespec.tv_nsec==after.st_ctimespec.tv_nsec;
+            completion(unchanged);
+        }];
+    }});
+}
 - (BOOL)willPublish:(NSString *)name {self.digest=Digest(_hash);return [self save:name];}
 - (void)discard {
     unlink(self.partial.fileSystemRepresentation);
@@ -205,6 +266,37 @@ static BOOL HashFile(NSString *path,uint64_t size,BOOL allowExcess,CC_SHA256_CTX
 }
 @end
 
+// Exercise both sides of each worker handoff with only a tiny private file.
+// No run-loop pumping or network requests are needed by the fixture.
+static BOOL CheckFileWorker(RBTransferRecord *record,BOOL full,BOOL interrupt,NSData *replacement) {
+    if(!record.bytes||![NSThread isMainThread])return NO;
+    uint64_t before=record.bytes;
+    NSString *path=record.partial;
+    NSCondition *gate=[NSCondition new];
+    __block BOOL done=NO,observedWorker=NO,replaced=NO,passed=NO;
+    [gate lock];
+    [RBTransferQueue() addOperationWithBlock:^{
+        BOOL (^cancel)(void)=^BOOL{
+            if([NSOperationQueue currentQueue]!=RBTransferQueue()){
+                observedWorker=YES;
+                if(replacement&&!replaced)replaced=[replacement writeToFile:path atomically:YES];
+            }
+            return interrupt;
+        };
+        void (^completion)(BOOL)=^(BOOL ok){
+            [gate lock];
+            passed=observedWorker&&(!replacement||replaced)&&ok==(!interrupt&&!replacement)&&
+                record.bytes==before&&[NSOperationQueue currentQueue]==RBTransferQueue();
+            done=YES;[gate signal];[gate unlock];
+        };
+        if(full)[record verifyForTransfer:cancel completion:completion];
+        else [record prepareForTransfer:cancel completion:completion];
+    }];
+    NSDate *deadline=[NSDate dateWithTimeIntervalSinceNow:3];
+    while(!done&&[gate waitUntilDate:deadline]){}
+    BOOL result=done&&passed;
+    [gate unlock];return result;
+}
 NSDictionary *RBTransferRecordValidation(void) {
     NSString *folder=[NSTemporaryDirectory() stringByAppendingPathComponent:[NSUUID UUID].UUIDString];
     NSURL *url=[NSURL URLWithString:@"https://catalog.example/audio.mp3"];
@@ -221,6 +313,8 @@ NSDictionary *RBTransferRecordValidation(void) {
     ok=ok&&[record checkpoint:fd]&&write(fd,"x",1)==1;if(fd>=0)close(fd);
     RBTransferRecord *restored=[RBTransferRecord restoreFolder:folder].firstObject;
     ok=ok&&[restored prepareWithCancellation:nil]&&restored.bytes==4;
+    BOOL interrupted=ok&&CheckFileWorker(restored,NO,YES,nil);
+    BOOL worker=ok&&CheckFileWorker(restored,NO,NO,nil);
     NSMutableURLRequest *request=[NSMutableURLRequest requestWithURL:url];[restored applyRange:request];
     BOOL range=ok&&[[request valueForHTTPHeaderField:@"If-Range"] isEqual:tag]&&
         [[request valueForHTTPHeaderField:@"Range"] isEqual:@"bytes=4-"]&&[restored acceptsPartial:response(206,tag)]&&
@@ -229,6 +323,9 @@ NSDictionary *RBTransferRecordValidation(void) {
     BOOL complete=fd>=0&&write(fd,"efgh",4)==4;if(fd>=0)close(fd);
     [restored append:"efgh" length:4];
     complete=complete&&[restored verifyWithCancellation:nil]&&![restored verifyWithCancellation:^BOOL{return YES;}];
+    BOOL asyncHash=complete&&CheckFileWorker(restored,YES,NO,nil);
+    BOOL cancelledHash=complete&&CheckFileWorker(restored,YES,YES,nil);
+    BOOL replacedHash=complete&&CheckFileWorker(restored,YES,NO,[@"abcdefgh" dataUsingEncoding:NSUTF8StringEncoding]);
     BOOL changed=ok&&[@"badbytes" writeToFile:record.partial atomically:YES encoding:NSUTF8StringEncoding error:nil]&&
         ![restored verifyWithCancellation:nil]&&[record prepareWithCancellation:nil]&&!record.bytes;
     [record discard];
@@ -246,13 +343,25 @@ NSDictionary *RBTransferRecordValidation(void) {
     if(mismatch>=0)close(mismatch);
     fd=saved?[bound openForSegments:meta total:8]:-1;
     BOOL joined=fd>=0&&write(fd,"efgh",4)==4;
-    if(joined)[bound append:"efgh" length:4];
+    if(joined){[bound append:"efgh" length:4];joined=[bound checkpoint:fd];}
     if(fd>=0)close(fd);
     joined=joined&&[bound matchesStreamDigest:meta[@"sha256"]]&&![bound matchesStreamDigest:@"changed"]&&
         [bound verifyWithCancellation:nil];
+    NSMutableURLRequest *whole=[NSMutableURLRequest requestWithURL:bound.source];
+    [bound applyRange:whole];
+    BOOL wholeKept=joined&&bound.canResumeVerification&&[bound prepareWithCancellation:nil]&&bound.bytes==8&&
+        ![whole valueForHTTPHeaderField:@"Range"]&&![whole valueForHTTPHeaderField:@"If-Range"];
+    [bound invalidateVerification];
+    BOOL invalidated=!bound.canResumeVerification&&[bound prepareWithCancellation:nil]&&!bound.bytes;
     [bound discard];[[NSFileManager defaultManager] removeItemAtPath:folder error:nil];
     NSMutableDictionary *results=[RBParallelDownloadValidation() mutableCopy];
     results[@"parallelSessionBoundPrefixResume"]=@(saved&&mismatch<0&&joined&&!bound.boundMetadata);
+    results[@"transferFullFileHashOutsideSerialQueue"]=@(asyncHash);
+    results[@"transferFullFileHashHonorsCancellation"]=@(cancelledHash);
+    results[@"transferFullFileHashRejectsReplacedInode"]=@(replacedHash);
+    results[@"transferCancelledPrefixCanResume"]=@(interrupted&&complete);
+    results[@"transferResumeHashesOutsideSerialQueue"]=@(worker&&complete);
+    results[@"transferCompleteCheckpointNeverRequestsPastEOF"]=@(wholeKept&&invalidated);
     [results addEntriesFromDictionary:@{@"transferRestoreExactRange":@(range),@"transferFullDigestAndCancellation":@(complete),
         @"transferCorruptPrefixRestarts":@(changed),@"transferSignedURLNotStored":@(!RBTransferPublicURL([NSURL URLWithString:@"https://catalog.example/f?key=private"]))}];
     return results;

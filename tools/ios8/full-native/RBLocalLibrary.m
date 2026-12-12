@@ -2,6 +2,9 @@
 #import <sys/stat.h>
 #import "RBArchiveService.h"
 #import "RBBookIdentity.h"
+#import "RBRemotePublication.h"
+#import "RBStorytellerPosition.h"
+#import "RBStorytellerAcquisition.h"
 #import "RBReaderStyle.h"
 #import <math.h>
 @implementation RBLocalLibrary
@@ -51,9 +54,74 @@ static BOOL RBUsesValidationReference;
     }
     return books;
 }
-+ (NSString *)readingKeyForPath:(NSString *)path identity:(NSString *)identity {
+// Metadata for local reading only. A mapping never authorizes a network
+// request or substitutes for the full-file digest used by Storyteller sync.
+// Use the existing remount-stable identity. A path or matching title alone
+// cannot attach a different book to the reader's notes and bookmarks.
+static NSString *RBLocalKey(NSString *path,NSString *identity){
     if(!path.length||!identity.length)return nil;
-    return RBStableBookKey([([path isEqual:[self legacyBookPath]]?@"Moby-Dick|renderer-v1|":@"publication|renderer-v1|") stringByAppendingString:identity]);
+    return RBStableBookKey([([path isEqual:[RBLocalLibrary legacyBookPath]]?@"Moby-Dick|renderer-v1|":@"publication|renderer-v1|") stringByAppendingString:identity]);
+}
+static BOOL RBIsOnlineKey(NSString *key){
+    return [key isKindOfClass:NSString.class]&&key.length==71&&[key hasPrefix:@"online|"]&&
+        [[key substringFromIndex:7] rangeOfCharacterFromSet:
+            [[NSCharacterSet characterSetWithCharactersInString:@"0123456789abcdef"] invertedSet]].location==NSNotFound;
+}
+static NSString *RBReadingLink(NSString *local){
+    return [@"RBVerifiedReadAlong.v1." stringByAppendingString:local];
+}
++ (NSString *)readingKeyForPath:(NSString *)path identity:(NSString *)identity {
+    NSString *local=RBLocalKey(path,identity);
+    if(![local hasPrefix:@"publication|renderer-v1|v2:"])return local;
+    NSString *linked=[NSUserDefaults.standardUserDefaults objectForKey:RBReadingLink(local)];
+    return RBIsOnlineKey(linked)?linked:local;
+}
++ (NSString *)verifiedOnlineKeyForPath:(NSString *)path identity:(NSString *)identity {
+    NSString *local=RBLocalKey(path,identity);
+    if(![local hasPrefix:@"publication|renderer-v1|v2:"])return nil;
+    NSUserDefaults *settings=NSUserDefaults.standardUserDefaults;
+    NSString *key=[settings objectForKey:RBReadingLink(local)];
+    if(!key)key=[settings objectForKey:[@"RBHistoricalReadAlong.v1." stringByAppendingString:local]];
+    return RBIsOnlineKey(key)?key:nil;
+}
++ (BOOL)verifyHistoricalPath:(NSString *)path identity:(NSString *)identity binding:(NSDictionary *)binding
+                 cancelled:(BOOL(^)(void))cancelled {
+    // Older versions kept a receipt by filename only. Verify it once on a
+    // worker while browsing. Never replace an existing user's study key.
+    NSString *docs=NSSearchPathForDirectoriesInDomains(NSDocumentDirectory,NSUserDomainMask,YES).firstObject;
+    if(NSThread.isMainThread||![path.stringByDeletingLastPathComponent isEqual:docs]||
+       ![identity isEqual:RBPublicationFileIdentity(path)])return NO;
+    NSString *local=RBLocalKey(path,identity);
+    if(![local hasPrefix:@"publication|renderer-v1|v2:"])return NO;
+    NSString *key=[RBRemotePublication readingKeyForBinding:binding];
+    if(!RBIsOnlineKey(key))return NO;
+    NSString *known=[self verifiedOnlineKeyForPath:path identity:identity];
+    if(known)return [known isEqual:key];
+    RBStorytellerEdition *proof=[RBStorytellerEdition verifyLocalPath:path metadata:binding cancelled:cancelled];
+    if(!proof||(cancelled&&cancelled())||![identity isEqual:RBPublicationFileIdentity(path)]||
+       ![proof matchesLocalFileAndMetadata:RBSTLoadAcquiredBinding(RBSTBindingDirectory(),path.lastPathComponent)])return NO;
+    @synchronized(self){
+        known=[self verifiedOnlineKeyForPath:path identity:identity];
+        if(known)return [known isEqual:key];
+        [NSUserDefaults.standardUserDefaults setObject:key forKey:[@"RBHistoricalReadAlong.v1." stringByAppendingString:local]];
+        return [[self verifiedOnlineKeyForPath:path identity:identity] isEqual:key];
+    }
+}
++ (BOOL)linkPublishedFile:(NSString *)path identity:(NSString *)identity toReadingKey:(NSString *)key {
+    NSString *docs=NSSearchPathForDirectoriesInDomains(NSDocumentDirectory,NSUserDomainMask,YES).firstObject;
+    if(![path.stringByDeletingLastPathComponent isEqual:docs]||!RBIsOnlineKey(key)||
+       ![identity isEqual:RBPublicationFileIdentity(path)])return NO;
+    NSString *local=RBLocalKey(path,identity);
+    if(![local hasPrefix:@"publication|renderer-v1|v2:"])return NO;
+    NSString *field=RBReadingLink(local);
+    NSUserDefaults *settings=NSUserDefaults.standardUserDefaults;
+    @synchronized(self){
+        id prior=[settings objectForKey:field];
+        if(prior)return [prior isEqual:key];
+        if([settings objectForKey:[@"RBHistoricalReadAlong.v1." stringByAppendingString:local]])return NO;
+        [settings setObject:key forKey:field];
+        return [[settings objectForKey:field] isEqual:key];
+    }
 }
 + (BOOL)containsPath:(NSString *)path {
     if(!path.length)return NO;

@@ -21,18 +21,18 @@ At first launch, tap **Next** to see four tips, **Back** to review one or **Skip
 
 ## Read online or save for later
 
-- **Storyteller.** Tap **Library → Storyteller**. Minstrel uses your last server address when available. If prompted, enter the HTTPS address and follow the sign-in instructions.
+- **Storyteller.** Tap **Library → Storyteller**. Use **Search Storyteller** above the books to look up a title. Minstrel uses your last server address when available. If prompted, enter the HTTPS address and follow the sign-in instructions.
 - **Public catalog.** Open **Library → Sources → Online catalogs → Open catalog**, paste the HTTPS address of an OPDS feed and tap **Open**. Choose **Save** to keep the catalog address. Use **Search** when available.
-- **Read now.** Tap a supported EPUB title to start reading. Minstrel fetches the current chapter and prepares nearby text and narration as you go. While you browse Storyteller on Wi-Fi, Minstrel can prepare details and text for up to two visible read-along books at a time.
-- **Keep a copy.** Tap **Download** beside the title and continue browsing. Inside an online book, use **More → Download for offline reading**. Tap **Downloads** to check progress. Wait for **Saved** before going offline. The iPad may clear temporary reading data. Some servers and EPUB layouts require a complete download.
+- **Read now.** Tap a supported EPUB title to start reading. Text appears while illustrations load. Minstrel prepares nearby text and narration as you turn pages or scroll. While you browse Storyteller on Wi-Fi, Minstrel can prepare details and text for up to two visible read-along books at a time.
+- **Keep a copy.** Tap **Download** beside the title and continue browsing. Inside an online book, use **More → Download for offline reading**. Tap **Downloads** to check progress. When the current Storyteller read-along shows **Saved on this iPad** in **More**, you can disconnect and keep reading on the same page. For newly saved Storyteller read-alongs, your place, notes, bookmarks and appearance settings stay with that exact edition when you reopen it from Library. The iPad may clear temporary reading data. Some servers and EPUB layouts require a complete download.
 
 ## Download books and stream audio
 
 Open **Library → Sources → Downloads & streams**. Choose **Download a file**, paste a direct link and select EPUB, MP3 or M4B. Files can be up to 2 GiB. You can leave the queue and keep reading. Completed books appear in the Library and audio files in Audiobooks.
 
-Two books can download at once. For one large Storyteller read-along, Minstrel can fetch up to three parts at once and retry temporary connection failures. Leave Minstrel open while it verifies the finished file.
+Two books can download at once. For a large Storyteller read-along, Minstrel compares one, two and three connections while saving the book and adapts to your Wi-Fi. Leave Minstrel open while it verifies the finished file.
 
-Switching apps pauses downloads. They resume when you return to the same session. If you paused a download yourself or reopened the app after it quit, tap the job and choose **Resume**. Choose **Retry** after a failure or **Cancel download** to discard an unfinished copy. If the server cannot confirm the same file, the download starts over. Signed-in downloads and links with query parameters last only for this app session.
+Switching apps pauses downloads. They resume when you return to the same session. If the last byte already arrived, Minstrel can verify a completed Storyteller read-along without downloading it again. If you paused a download yourself or reopened the app after it quit, tap the job and choose **Resume**. Choose **Retry** after a failure or **Cancel download** to discard an unfinished copy. If the server cannot confirm the same file, the download starts over. Signed-in downloads and links with query parameters last only for this app session.
 
 Choose **Stream audio** to listen to a public MP3 or M4B link over the network. In a catalog, select an audio file and choose **Stream** or **Download**. Tap **Play** when ready. Seeking requires a server that supports byte ranges. If the connection drops, reconnect and tap **Retry**, then **Play**. Download for offline listening.
 
@@ -68,7 +68,7 @@ To record completion, go to the last page of the final main section, or scroll a
 
 ## Find a passage and keep it
 
-1. Choose **More → Search this book**. Enter a phrase, choose **This chapter** or **Whole book**, then tap **Search** on the keyboard. Tap an excerpt to see the match. Tap **More results** to replace the first 100 matches with the next batch. A chapter file over 512 KiB may be unavailable to search.
+1. Choose **More → Search this book**. Enter a phrase, choose **This chapter** or **Whole book**, then tap **Search** on the keyboard. Tap an excerpt to see the match. Tap **More results** to replace the first 100 matches with the next batch. A chapter file over 512 KiB may be unavailable to search. When reading online, search fetches missing text in small batches. It skips unavailable chapters and tells you about gaps in the results.
 2. To mark this place, choose **More → Bookmarks → Add Bookmark**. Later, tap its excerpt under **Bookmarks**, then choose **Jump to Bookmark**.
 3. To keep the exact words, touch and hold a word, drag the selection handles, then choose **Highlight**. You can also start with **More → Select text**. A search match fades when you move on. A saved highlight stays.
 4. Choose **More → Notes & highlights**. Tap **Edit note** next to the quotation, write your note and tap **Save**. Tap the quotation itself to read it in context. To remove only the note, erase its text and save. Swiping left and choosing **Delete highlight** removes both.

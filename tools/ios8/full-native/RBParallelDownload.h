@@ -20,6 +20,9 @@
 @interface RBParallelDownload : NSObject
 - (instancetype)initWithDetails:(NSDictionary *)details offset:(uint64_t)offset
                        metadata:(NSDictionary *)metadata sink:(id<RBParallelSink>)sink;
+// Inspect on the transfer queue or after completion. Rates are aggregate
+// decimal Mbps. Small fixed-width transfers have sampled=NO and zero rates.
+@property(nonatomic,readonly) NSDictionary *laneSummary;
 - (void)start;
 - (void)cancel;
 @end

@@ -1,4 +1,5 @@
 #import "RBTransferManager.h"
+#import "RBArchiveService.h"
 #import "RBTransferTask.h"
 #import "RBParallelDownload.h"
 #import "RBTransferRecord.h"
@@ -8,6 +9,7 @@
 #import "RBReaderStyle.h"
 
 NSString *const RBTransferQueueChangedNotification=@"RBTransferQueueChanged";
+NSString *const RBTransferSavedNotification=@"RBTransferSaved";
 static NSString *const ProgressChanged=@"RBTransferProgressChanged";
 static const NSUInteger MaxActiveDownloads=2;
 typedef enum {Queued,Downloading,Retrying,Verifying,Pausing,Paused,Failed,Finished,Cancelling} RBTransferState;
@@ -32,15 +34,17 @@ static NSString *TimeLeft(double seconds) {
 @property(nonatomic) uint64_t ticket,sampleBytes;
 @property(nonatomic) double sampleTime,speed;
 @property(nonatomic) BOOL resumeOnReturn,savingManifest;
-@property(nonatomic,copy) NSString *message,*savedPath;
+@property(nonatomic,copy) NSString *message,*savedPath,*savedIdentity;
 @property(nonatomic,copy) void (^imported)(NSString *);
 @end
 @implementation RBTransferJob
 - (BOOL)progress:(uint64_t)bytes total:(int64_t)total at:(double)now {
-    if(total==-2||total==-3){
+    if(total==RBTransferVerifying||total==RBTransferRetrying||total==RBTransferCheckingPrefix){
         self.sampleTime=0;self.speed=0;
-        self.state=total==-2?Verifying:Retrying;
-        self.message=[NSString stringWithFormat:@"%@ · %@",total==-2?@"Verifying download…":@"Retrying connection…",RBTransferSize(bytes)];
+        self.state=total==RBTransferRetrying?Retrying:Verifying;
+        NSString *phase=total==RBTransferCheckingPrefix?@"Checking saved progress…":
+            total==RBTransferVerifying?@"Verifying download…":@"Retrying connection…";
+        self.message=bytes?[NSString stringWithFormat:@"%@ · %@",phase,RBTransferSize(bytes)]:phase;
         return YES;
     }
     // Count only new bytes. A resume, retry or changed file starts a new sample.
@@ -65,7 +69,7 @@ static NSString *TimeLeft(double seconds) {
 @end
 
 // Jobs, their tickets and their callbacks belong to the main thread. The two
-// network tasks still share the serial transfer queue for all file operations.
+// network tasks share the serial transfer queue for writes and state changes.
 @interface RBTransferManager ()
 @property(nonatomic,strong) NSMutableArray *jobs;
 @property(nonatomic) BOOL restoring,restored,background,ownsIdleTimer,requestedCheckpoint;
@@ -84,7 +88,8 @@ static NSString *TimeLeft(double seconds) {
 - (NSString *)savedPathForURL:(NSURL *)url session:(RBStorytellerSession *)session {
     for(RBTransferJob *job in [self.jobs reverseObjectEnumerator]){
         if(job.state==Finished&&job.session==session&&job.savedPath.length&&
-           [job.record.source.absoluteString isEqual:url.absoluteString])return job.savedPath;
+           [job.record.source.absoluteString isEqual:url.absoluteString]&&
+           [job.savedIdentity isEqual:RBPublicationFileIdentity(job.savedPath)])return job.savedPath;
     }
     return nil;
 }
@@ -99,7 +104,7 @@ static NSString *TimeLeft(double seconds) {
             case Cancelling:case Pausing:return @"Stopping";
             case Paused:status=@"Paused";break;
             case Failed:status=@"Retry";break;
-            case Finished:if(!status)status=@"Saved";break;
+            case Finished:if(!status&&[job.savedIdentity isEqual:RBPublicationFileIdentity(job.savedPath)])status=@"Saved";break;
         }
     }
     return status;
@@ -252,28 +257,33 @@ static NSString *TimeLeft(double seconds) {
     job.task=nil;
     BOOL storageError=[error.domain isEqual:NSCocoaErrorDomain];
     // Out-of-order bytes counted in the live meter do not survive a pause.
+    BOOL complete=!storageError&&job.record.canResumeVerification;
     uint64_t saved=!storageError&&job.record.bytes<job.record.total&&
         (job.record.etag.length||job.record.boundMetadata)?job.record.bytes:0;
     if(result[@"path"]){
         // Publication can win the race with a late pause or cancellation.
         BOOL clearing=job.state==Cancelling;
-        job.savedPath=result[@"path"];job.state=Finished;
+        job.savedPath=result[@"path"];job.savedIdentity=result[@"fileIdentity"];job.state=Finished;
         NSString *location=job.record.kind==RBOPDSEPUB?@"Library":@"Audiobooks";
         NSString *binding=[result[@"editionVerified"] boolValue]?([result[@"bindingSaved"] boolValue]?@" · Sync available":@" · Sync unavailable"):@"";
         job.message=[NSString stringWithFormat:@"Saved in %@ · %@%@",location,[result[@"path"] lastPathComponent],binding];
         if(clearing)[self.jobs removeObjectIdenticalTo:job];
         if(job.imported)job.imported(result[@"path"]);job.imported=nil;
+        if(job.record.kind==RBOPDSEPUB&&self==[RBTransferManager sharedManager])
+            [[NSNotificationCenter defaultCenter] postNotificationName:RBTransferSavedNotification object:self];
     }else if(job.state==Cancelling)[self remove:job];
     else if(job.state==Pausing&&!storageError){
         if(job.resumeOnReturn){
             job.resumeOnReturn=NO;job.state=Queued;job.message=@"Queued";
         }else{
             job.state=Paused;
-            job.message=saved?[NSString stringWithFormat:@"Paused · %@ saved · Tap to resume",RBTransferSize(saved)]:@"Paused · Tap to restart";
+            job.message=complete?@"Paused · File downloaded · Tap to resume verification":
+                saved?[NSString stringWithFormat:@"Paused · %@ saved · Tap to resume",RBTransferSize(saved)]:@"Paused · Tap to restart";
         }
     }else{
         job.resumeOnReturn=NO;job.state=Failed;
-        NSString *prefix=saved?[NSString stringWithFormat:@"%@ saved · ",RBTransferSize(saved)]:@"";
+        NSString *prefix=complete?@"File kept for verification · ":
+            saved?[NSString stringWithFormat:@"%@ saved · ",RBTransferSize(saved)]:@"";
         job.message=[NSString stringWithFormat:@"%@%@ · Tap to retry",prefix,error.localizedDescription?:@"Transfer failed"];
     }
     [self advance];
@@ -338,22 +348,29 @@ NSDictionary *RBTransferQueueValidation(void) {
     [manager add:a];[manager add:b];[manager add:c];[manager add:d];
     BOOL capped=a.task&&b.task&&a.task.allowsParallelRanges&&!b.task.allowsParallelRanges&&!c.task&&!d.task;
     BOOL unique=![manager add:FixtureJob(c.record.source.absoluteString,session)];
-    if(b.task.progress)b.task.progress(500,-3);
-    BOOL phases=b.state==Retrying;
-    if(b.task.progress)b.task.progress(500,-2);
+    if(b.task.progress)b.task.progress(500,RBTransferCheckingPrefix);
+    BOOL phases=b.state==Verifying&&[b.message hasPrefix:@"Checking saved progress"];
+    if(b.task.progress)b.task.progress(500,RBTransferRetrying);
+    phases=phases&&b.state==Retrying;
+    if(b.task.progress)b.task.progress(500,RBTransferVerifying);
     phases=phases&&[[manager statusForURL:b.record.source session:session] isEqual:@"Verifying"];
     [manager pause:a];BOOL drains=a.task&&!c.task;
     if(a.task.completion)a.task.completion(nil,nil);
     drains=drains&&a.state==Paused&&c.task.allowsParallelRanges;
     [manager resume:a];
-    NSMutableString *published=[@"b.epub" mutableCopy];
-    if(b.task.completion)b.task.completion(@{@"path":published},nil);
+    NSString *file=[NSTemporaryDirectory() stringByAppendingPathComponent:NSUUID.UUID.UUIDString];
+    BOOL created=[[@"a" dataUsingEncoding:NSUTF8StringEncoding] writeToFile:file options:NSDataWritingWithoutOverwriting error:nil];
+    NSMutableString *published=[file mutableCopy];
+    if(b.task.completion)b.task.completion(@{@"path":published,@"fileIdentity":RBPublicationFileIdentity(file)?:@""},nil);
     [published appendString:@".changed"];
-    BOOL saved=[[manager savedPathForURL:b.record.source session:session] isEqual:@"b.epub"]&&
+    BOOL saved=created&&[[manager savedPathForURL:b.record.source session:session] isEqual:file]&&
         ![manager savedPathForURL:b.record.source session:nil]&&
         ![manager savedPathForURL:b.record.source session:[RBQueueTestSession new]]&&
         ![manager savedPathForURL:c.record.source session:session];
     BOOL fair=d.task&&!a.task&&[[manager statusForURL:b.record.source session:session] isEqual:@"Saved"];
+    BOOL replaced=created&&[[@"b" dataUsingEncoding:NSUTF8StringEncoding] writeToFile:file atomically:YES]&&
+        ![manager savedPathForURL:b.record.source session:session]&&![manager statusForURL:b.record.source session:session];
+    if(created)[NSFileManager.defaultManager removeItemAtPath:file error:nil];
     RBOPDSTransfer *old=c.task;
     [manager suspend:nil];
     if(old.completion)old.completion(nil,nil);
@@ -379,7 +396,7 @@ NSDictionary *RBTransferQueueValidation(void) {
     BOOL rate=meter.speed==1024&&[meter.message rangeOfString:@"2 s left"].location!=NSNotFound;
     [meter progress:256 total:4096 at:3];
     return @{@"transferTwoJobsOneRangeWindow":@(capped),@"transferNoDuplicateURL":@(unique),
-        @"transferSavedPathSessionAndCopy":@(saved),@"transferQueuePhases":@(phases),@"transferPauseBeforeReuse":@(drains),
+        @"transferReplacedFileIsNotSaved":@(replaced),@"transferSavedPathSessionAndCopy":@(saved),@"transferQueuePhases":@(phases),@"transferPauseBeforeReuse":@(drains),
         @"transferResumeFIFO":@(fair),@"transferForegroundResume":@(lifecycle),
         @"transferIgnoresOldCallbacks":@(stale),@"transferCancelAtPublication":@(cancelling),
         @"transferRechecksAuthorization":@(denied.state==Failed&&!denied.task),

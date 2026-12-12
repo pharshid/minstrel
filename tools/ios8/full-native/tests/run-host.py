@@ -86,7 +86,7 @@ def verify():
                     "-s", native.parents[1] / "opds"], check=True)
 
     for script in ("test-epub-profile.py", "test-localization.py", "verify-store-recovery.py", "test-reliability-fixtures.py", "test-user-guide.py",
-                   "test-minstrel-usb.py", "test-minstrel-suites.py",
+                   "test-minstrel-usb.py", "test-minstrel-suites.py", "test-online-fixture.py",
                    "test-minstrel-launch.py", "test-minstrel-client.py",
                    "test-minstrel-observations.py", "background/test-companion.py"):
         print("Running", script, flush=True)

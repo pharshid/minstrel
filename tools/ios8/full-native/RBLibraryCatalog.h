@@ -18,6 +18,11 @@
 - (BOOL)recordReadingPosition:(NSDictionary *)position path:(NSString *)path identity:(NSString *)identity
                       options:(NSDictionary *)options nonlinear:(NSSet *)nonlinear complete:(BOOL)complete
                         error:(NSError **)error;
+// Reading a remote edition can produce a finish mark before it has a local
+// file. The signed edition's opaque key survives a later offline acquisition.
+- (BOOL)recordOnlineReadingPosition:(NSDictionary *)position readingKey:(NSString *)key
+                     options:(NSDictionary *)options nonlinear:(NSSet *)nonlinear complete:(BOOL)complete
+                       error:(NSError **)error;
 - (BOOL)recordListeningSummary:(NSDictionary *)summary path:(NSString *)path identity:(NSString *)identity error:(NSError **)error;
 @end
 

@@ -3,8 +3,8 @@ NSString *RBTransferHeader(NSHTTPURLResponse *response,NSString *name);
 NSString *RBTransferIdentity(NSString *text);
 BOOL RBTransferPublicURL(NSURL *url);
 
-// All mutable state and disk access are confined to RBTransferQueue.
-// The manager dispatches immutable snapshots to the main thread.
+// RBTransferQueue owns mutations. Resume hashing reads immutable inputs on
+// a worker and applies results only while its original task still owns them.
 @interface RBTransferRecord : NSObject
 @property(nonatomic,readonly,copy) NSURL *source;
 @property(nonatomic,readonly,copy) NSString *title,*partial;
@@ -15,6 +15,11 @@ BOOL RBTransferPublicURL(NSURL *url);
 + (NSArray *)restoreRecords;
 - (instancetype)initWithURL:(NSURL *)url kind:(RBOPDSKind)kind title:(NSString *)title sessionOnly:(BOOL)sessionOnly;
 - (BOOL)prepareWithCancellation:(BOOL (^)(void))cancel;
+- (void)prepareForTransfer:(BOOL (^)(void))cancel completion:(void (^)(BOOL))completion;
+// Only a fully checkpointed, matching Storyteller stream can retry the
+// verification phase. It must still be checked against the server and disk.
+@property(nonatomic,readonly) BOOL canResumeVerification;
+- (void)invalidateVerification;
 - (void)applyRange:(NSMutableURLRequest *)request;
 - (BOOL)acceptsPartial:(NSHTTPURLResponse *)response;
 - (int)openForResponse:(NSHTTPURLResponse *)response;
@@ -26,6 +31,9 @@ BOOL RBTransferPublicURL(NSURL *url);
 - (void)append:(const void *)bytes length:(NSUInteger)length;
 - (BOOL)checkpoint:(int)fd;
 - (BOOL)verifyWithCancellation:(BOOL (^)(void))cancel;
+// Hash a closed ordinary download on a worker. Completion returns to the
+// transfer queue after checking that its name still refers to the same file.
+- (void)verifyForTransfer:(BOOL (^)(void))cancel completion:(void (^)(BOOL))completion;
 - (BOOL)willPublish:(NSString *)name;
 - (void)discard;
 @end

@@ -62,6 +62,7 @@ NSURL *RBOPDSExpandSearch(NSString *pattern,NSURL *base,NSString *terms) {
     if(!base||!String(pattern).length||!terms.length||terms.length>256)return nil;
     NSString *value=[pattern stringByReplacingOccurrencesOfString:@"{?searchTerms}" withString:@"?searchTerms={searchTerms}"];
     value=[value stringByReplacingOccurrencesOfString:@"{?q}" withString:@"?q={q}"];
+    value=[value stringByReplacingOccurrencesOfString:@"{?query}" withString:@"?query={query}"];
     NSRange query=[value rangeOfString:@"?"];
     if(query.location==NSNotFound||[value rangeOfString:@"#"].location!=NSNotFound)return nil;
     NSData *utf8=[terms dataUsingEncoding:NSUTF8StringEncoding];const unsigned char *bytes=utf8.bytes;
@@ -72,9 +73,10 @@ NSURL *RBOPDSExpandSearch(NSString *pattern,NSURL *base,NSString *terms) {
             [encoded appendFormat:@"%c",c];
         else [encoded appendFormat:@"%%%02X",c];
     }
-    for(NSString *token in @[@"{searchTerms}",@"{searchTerms?}",@"{q}"]){
+    for(NSString *token in @[@"{searchTerms}",@"{searchTerms?}",@"{q}",@"{query}"]){
         NSRange slot=[value rangeOfString:token];
         if(slot.location==NSNotFound||slot.location<=query.location||[value characterAtIndex:slot.location-1]!='=')continue;
+        if(NSMaxRange(slot)!=value.length&&[value characterAtIndex:NSMaxRange(slot)]!='&')continue;
         NSString *expanded=[value stringByReplacingCharactersInRange:slot withString:encoded];
         if([expanded rangeOfCharacterFromSet:[NSCharacterSet characterSetWithCharactersInString:@"{}"]].location!=NSNotFound)return nil;
         NSURL *url=RBOPDSURL(expanded,base);

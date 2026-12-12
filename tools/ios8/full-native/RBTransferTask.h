@@ -1,6 +1,8 @@
 #import "RBTransferManager.h"
 @class RBTransferRecord;
 NSOperationQueue *RBTransferQueue(void);
+// Negative progress totals are phases, distinct from an unknown size (-1).
+enum {RBTransferVerifying=-2,RBTransferRetrying=-3,RBTransferCheckingPrefix=-4};
 // The same delegate handles catalog reads, signed acquisitions and queue jobs.
 @interface RBOPDSTransfer : NSObject
 @property(nonatomic,strong) NSURL *URL;

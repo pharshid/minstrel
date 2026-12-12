@@ -33,7 +33,62 @@ static void simulate(uint64_t total,uint64_t resume) {
     }
     assert(scheduled==total&&committed==total&&!count);
 }
+// Repeat a whole window at a controlled aggregate rate. Monotonic time
+// advances only for this simulated interval, even when resuming a file.
+static unsigned sample(RBParallelTuner *t,uint64_t total,double rate) {
+    assert(t->window&&t->start+t->window<=total);
+    assert(!RBParallelTuneDue(t,t->start+t->window-1));
+    assert(RBParallelTuneDue(t,t->start+t->window));
+    return RBParallelTuneSample(t,total,t->start+t->window,t->time+t->window*8e-6/rate);
+}
+
+static void testTuning(void) {
+    // Measured iPad runs and links on which each extra stream pays off.
+    assert(RBParallelTarget(39.5,38,30.4)==1);
+    assert(RBParallelTarget(39.4,39.2,37.4)==1);
+    assert(RBParallelTarget(25,26,26)==1);
+    assert(RBParallelTarget(25,25.9,26.8)==2);
+    assert(RBParallelTarget(20,25,26)==2);
+    assert(RBParallelTarget(20,25,26.1)==3);
+    assert(RBParallelTarget(20,18,30)==3);
+
+    const uint64_t window=3ULL*RBParallelSpan,total=1235991820ULL;
+    RBParallelTuner t;
+    for(unsigned width=1;width<=RBParallelWidth;width++){
+        assert(RBParallelTuneBegin(&t,total,total-4*window+1,RBParallelSpan,0,width)==width);
+        assert(!RBParallelTuneDue(&t,total)&&!t.rounds&&!t.sampling);
+    }
+    uint64_t resume=total-4*window;
+    assert(RBParallelTuneBegin(&t,total,resume,RBParallelSpan,10,3)==1);
+    assert(!RBParallelTuneDue(&t,0));
+    assert(RBParallelTuneSample(&t,total,resume+window-1,12)==1);
+    assert(RBParallelTuneSample(&t,total,resume+window,10)==1);
+    assert(RBParallelTuneSample(&t,total,total+1,12)==1);
+    assert(t.start==resume&&t.time==10);
+    assert(sample(&t,total,39.5)==2&&sample(&t,total,38)==3&&sample(&t,total,30.4)==1);
+    assert(t.rounds==1&&!t.window&&!t.sampling);
+    assert(t.mbps[0]>39.49&&t.mbps[0]<39.51&&t.mbps[1]>37.99&&t.mbps[1]<38.01);
+    assert(t.mbps[2]>30.39&&t.mbps[2]<30.41&&t.start==total-window);
+
+    assert(RBParallelTuneBegin(&t,total,0,RBParallelSpan,0,3)==1);
+    assert(sample(&t,total,12)==2&&sample(&t,total,18)==3&&sample(&t,total,24)==3);
+    assert(t.rounds==1&&!t.sampling);
+    // One bad window and a recovery must not trigger extra trials.
+    assert(sample(&t,total,12)==3&&sample(&t,total,23)==3);
+    assert(!t.slowWindows);
+    // A sustained drop drains the old width before measuring one lane.
+    assert(sample(&t,total,12)==3&&sample(&t,total,12)==1);
+    assert(t.sampling&&t.settling&&sample(&t,total,100)==1);
+    assert(sample(&t,total,11)==2&&sample(&t,total,15)==3&&sample(&t,total,15)==2);
+    assert(t.rounds==2&&!t.sampling&&t.settling);
+    assert(sample(&t,total,1)==2&&!t.slowWindows);
+    assert(sample(&t,total,7)==2&&sample(&t,total,7)==1&&sample(&t,total,100)==1);
+    assert(sample(&t,total,8)==2&&sample(&t,total,7)==3&&sample(&t,total,7)==1);
+    assert(t.rounds==3&&!t.sampling&&!t.window&&!RBParallelTuneDue(&t,total));
+}
+
 int main(void) {
+    testTuning();
     assert(RBParallelBest(40,39)==2&&RBParallelBest(40,41)==2&&RBParallelBest(32,40)==3);
     simulate(1,0);simulate(1235991820ULL,0);simulate(1235991820ULL,1998848);
     simulate(2147483648ULL,0);simulate(2147483648ULL,2147483647ULL);
@@ -53,6 +108,6 @@ int main(void) {
     assert(!RBParallelRetry(&part));
     assert(RBParallelRetryStatus(503)&&RBParallelRetryStatus(408)&&RBParallelRetryStatus(429));
     assert(!RBParallelRetryStatus(401)&&!RBParallelRetryStatus(416)&&!RBParallelRetryStatus(404));
-    puts("Bounded parallel range scheduling passed.");
+    puts("Bounded parallel range scheduling and adaptive 1/2/3-lane trials passed.");
     return 0;
 }

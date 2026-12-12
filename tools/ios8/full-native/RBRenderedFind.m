@@ -1,5 +1,6 @@
 #import "RBRenderedFind.h"
 #import "RBTextAudit.h"
+#import "RBRemotePublication.h"
 #import "RBLocalization.h"
 #import "RBReaderStyle.h"
 #import <CommonCrypto/CommonDigest.h>
@@ -66,6 +67,114 @@ NSArray *RBFindMatches(NSString *text,NSString *query,NSUInteger limit,NSOperati
     NSUInteger cursor=0;
     return RBFindMatchesFrom(text,query,limit,token,&cursor);
 }
+// Check local files on the reader worker. Only cache misses enter the serial
+// range queue, so a stopped network search cannot stall a new cached search.
+typedef struct {
+    enum RBFindDisposition plan;
+    uint32_t charge;
+    BOOL needsFetch,loadFailed;
+} RBFindInput;
+
+static RBFindInput RBFindPrepare(RBTextAudit *publication, NSString *member,
+                                 uint32_t used, BOOL cachedOnly, NSOperation *token) {
+    RBFindInput input={RBFindSkip,0,NO,NO};
+    if(token.cancelled)return input;
+    RBRemotePublication *online=publication.online;
+    NSString *folder=publication.cache;
+    if(online){
+        uint64_t size=0,record=0;
+        if(![online chapter:member expandedBytes:&size recordBytes:&record])return input;
+        input.plan=RBFindRemotePlan(size,record,used);
+        if(input.plan!=RBFindScan)return input;
+        input.charge=(uint32_t)MAX(size,record);
+        // Keep searching CRC-verified text and any newly saved offline copy
+        // after a failed transfer. Avoid a timeout for each missing section.
+        if(![online hasCachedChapter:member inFolder:folder]){
+            if(cachedOnly&&!online.offlinePath)input.plan=RBFindSkip;
+            else input.needsFetch=YES;
+        }
+    }else{
+        NSDictionary *attrs=[[NSFileManager defaultManager] attributesOfItemAtPath:[folder stringByAppendingPathComponent:member] error:nil];
+        if([attrs[NSFileType] isEqual:NSFileTypeRegular]){
+            input.plan=RBFindPlan(attrs.fileSize,used,0,0);
+            if(input.plan==RBFindScan)input.charge=(uint32_t)attrs.fileSize;
+        }
+    }
+    return input;
+}
+
+static RBFindInput RBFindFetch(RBTextAudit *publication, NSString *member,
+                               RBFindInput input, NSOperation *token) {
+    if(!input.needsFetch)return input;
+    input.needsFetch=NO;
+    if(token.cancelled){input.plan=RBFindSkip;return input;}
+    RBRemotePublication *online=publication.online;
+    if(![online materialize:member inFolder:publication.cache error:nil]){
+        input.loadFailed=YES;
+        input.plan=RBFindSkip;
+    }else if(token.cancelled||![online hasCachedChapter:member inFolder:publication.cache]){
+        input.plan=RBFindSkip;
+    }
+    return input;
+}
+
+// Keep the ordinary renderer's character stream and hit fingerprint. Search
+// can use image placeholders, but must never trigger art or audio downloads.
+static NSString *RBFindText(RBTextAudit *publication, NSString *member, NSDictionary *options) {
+    NSDictionary *prior=publication.renderOptions;
+    @try {
+        if(publication.online){
+            NSMutableDictionary *textOnly=[options mutableCopy]?:[NSMutableDictionary dictionary];
+            textOnly[@"findTextOnly"]=@YES;
+            publication.renderOptions=textOnly;
+        }else publication.renderOptions=options;
+        return [[publication renderChapter:member error:nil][@"text"] string];
+    }@finally{
+        publication.renderOptions=prior;
+    }
+}
+
+#ifdef RB_VALIDATION_MAILBOX
+// Called by the synthetic in-memory range fixture, on its worker.
+NSDictionary *RBRemoteFindValidation(RBRemotePublication *book) {
+    RBTextAudit *publication=[book openForReading:nil];
+    if(publication.chapterPaths.count!=7)return @{@"onlineFindPrepared":@NO};
+    NSString *member=publication.chapterPaths[5];
+    NSOperation *token=[NSOperation new],*cancelled=[NSOperation new];
+    [cancelled cancel];
+    BOOL guarded=RBFindPrepare(publication,member,0,NO,cancelled).plan==RBFindSkip&&
+        RBFindPrepare(publication,member,RBFindTotalSourceLimit,NO,token).plan==RBFindDefer&&
+        RBFindPrepare(publication,@"Text/sound.m4a",0,NO,token).plan==RBFindSkip&&
+        RBFindPrepare(publication,member,0,YES,token).plan==RBFindSkip&&
+        ![book hasCachedChapter:member inFolder:publication.cache];
+    RBFindInput request=RBFindPrepare(publication,member,0,NO,token);
+    guarded=guarded&&request.needsFetch&&RBFindFetch(publication,member,request,cancelled).plan==RBFindSkip;
+    RBFindInput fetched=RBFindFetch(publication,member,request,token);
+    BOOL loaded=fetched.plan==RBFindScan&&fetched.charge>0&&!fetched.loadFailed;
+    publication.renderOptions=@{@"fontSize":@22};
+    NSDictionary *options=publication.renderOptions;
+    __block BOOL measured=NO;
+    publication.didMeasureText=^(NSString *section,NSUInteger length,NSDictionary *settings){measured=YES;};
+    NSString *text=loaded?RBFindText(publication,member,@{@"fontSize":@23}):nil;
+    publication.didMeasureText=nil;
+    NSArray *matches=RBFindMatches(text,@"cHápter 5",RBFindRowLimit,token);
+    BOOL restored=!measured&&[publication.renderOptions isEqual:options];
+    publication.renderOptions=@{@"fontSize":@23};
+    NSDictionary *page=loaded?[publication renderChapter:member error:nil]:nil;
+    NSString *display=[page[@"text"] string];
+    NSString *art=[publication.cache stringByAppendingPathComponent:@"Text/cover5.png"];
+    return @{
+        @"onlineFindRejectsBeforeFetch":@(guarded),
+        @"onlineFindUncachedText":@(loaded&&matches.count==1&&RBVerifyFindHit(text,matches.firstObject)),
+        @"onlineFindHitOpensOnDisplayedPage":@(matches.count==1&&RBVerifyFindHit(display,matches.firstObject)&&
+            [page[@"images"] count]==1),
+        @"onlineFindRestoresOptionsAndSkipsArt":@(restored&&
+            ![[NSFileManager defaultManager] fileExistsAtPath:art]),
+        @"onlineFindCachedAfterInterruption":@(RBFindPrepare(publication,member,0,YES,token).plan==RBFindScan)
+    };
+}
+#endif
+
 @implementation RBRenderedFind {
     RBTextAudit *_publication;
     NSDictionary *_options;
@@ -73,7 +182,8 @@ NSArray *RBFindMatches(NSString *text,NSString *query,NSUInteger limit,NSOperati
     NSUInteger _current,_next,_end,_attempted,_bytes,_omitted,_offset,_found,_start;
     NSString *_query;
     NSMutableIndexSet *_skipped;
-    dispatch_queue_t _worker;
+    dispatch_queue_t _worker,_inputQueue;
+    BOOL _cachedOnly,_hadLoadFailure;
     void (^_select)(NSDictionary *);
     UISearchBar *_bar;
     UILabel *_empty;
@@ -84,6 +194,7 @@ NSArray *RBFindMatches(NSString *text,NSString *query,NSUInteger limit,NSOperati
     current:(NSUInteger)current worker:(dispatch_queue_t)worker select:(void (^)(NSDictionary *))select {
     if((self=[super initWithStyle:UITableViewStylePlain])){
         _publication=publication;_options=[options copy];_paths=[publication.chapterPaths copy];
+        _inputQueue=dispatch_queue_create("minstrel.find.input",DISPATCH_QUEUE_SERIAL);
         _current=current;_worker=worker;_select=[select copy];_rows=[NSMutableArray array];
     }
     return self;
@@ -110,12 +221,12 @@ NSArray *RBFindMatches(NSString *text,NSString *query,NSUInteger limit,NSOperati
     _empty.font=[UIFont preferredFontForTextStyle:UIFontTextStyleBody];[self.tableView reloadData];
 }
 - (void)viewDidAppear:(BOOL)animated {[super viewDidAppear:animated];if(!_bar.text.length)[_bar becomeFirstResponder];}
-- (void)emptyMessage:(NSString *)message {_empty.text=message;self.tableView.backgroundView=_rows.count?nil:_empty;}
+- (void)emptyMessage:(NSString *)message {_empty.text=message;self.tableView.backgroundView=(_rows.count||_skipped.count||_omitted)?nil:_empty;}
 - (void)invalidate {[self reset];[self dismissViewControllerAnimated:NO completion:nil];}
 - (void)done {[_token cancel];[self dismissViewControllerAnimated:YES completion:nil];}
 - (void)viewDidDisappear:(BOOL)animated {[super viewDidDisappear:animated];[_token cancel];}
 - (void)reset {
-    [_token cancel];_token=nil;_query=nil;_skipped=nil;_omitted=0;[_rows removeAllObjects];[self.tableView reloadData];
+    [_token cancel];_token=nil;_query=nil;_skipped=nil;_omitted=0;_hadLoadFailure=NO;[_rows removeAllObjects];[self.tableView reloadData];
     self.navigationItem.prompt=nil;self.navigationItem.rightBarButtonItem=nil;
     [self emptyMessage:_bar.text.length?@"Tap Search to find this text.":@"Find a word or phrase\nSearch this chapter or the whole book."];
 }
@@ -155,7 +266,7 @@ NSArray *RBFindMatches(NSString *text,NSString *query,NSUInteger limit,NSOperati
 }
 - (void)resume {
     if(!_query)return;
-    [_token cancel];_token=[NSOperation new];_attempted=_bytes=0;
+    [_token cancel];_token=[NSOperation new];_attempted=_bytes=0;_cachedOnly=NO;
     // Keep at most one page of hits, retaining the exact next UTF-16 offset.
     [_rows removeAllObjects];[self.tableView reloadData];
     [self.tableView setContentOffset:CGPointZero animated:NO];
@@ -169,47 +280,63 @@ NSArray *RBFindMatches(NSString *text,NSString *query,NSUInteger limit,NSOperati
     NSUInteger index=_next,remaining=RBFindRowLimit-_rows.count,used=_bytes,start=_offset;
     self.navigationItem.prompt=[NSString stringWithFormat:@"%@ %lu / %lu",RBL(@"Searching section"),(unsigned long)index+1,(unsigned long)_paths.count];
     NSString *path=_paths[index];NSOperation *token=_token;
-    dispatch_async(_worker,^{@autoreleasepool{
+    RBTextAudit *publication=_publication;
+    NSDictionary *options=_options;
+    BOOL cachedOnly=_cachedOnly;
+    dispatch_queue_t work=_worker;
+    __weak RBRenderedFind *owner=self;
+    dispatch_queue_t requests=_inputQueue;
+    void (^scan)(RBFindInput)=^(RBFindInput input){@autoreleasepool{
         if(token.cancelled)return;
-        NSDictionary *attrs=[[NSFileManager defaultManager] attributesOfItemAtPath:[self->_publication.cache stringByAppendingPathComponent:path] error:nil];
-        uint64_t size=attrs.fileSize;
-        enum RBFindDisposition plan=attrs?RBFindPlan(size,(uint32_t)used,0,0):RBFindSkip;
         NSArray *matches=nil;
         NSUInteger cursor=start,length=0;
-        if(plan==RBFindScan){
-            NSDictionary *prior=self->_publication.renderOptions;
-            self->_publication.renderOptions=self->_options;
-            NSString *text=[[self->_publication renderChapter:path error:nil][@"text"] string];
-            self->_publication.renderOptions=prior;
+        if(input.plan==RBFindScan){
+            NSString *text=RBFindText(publication,path,options);
             length=text.length;
             if(text&&length>=start)matches=RBFindMatchesFrom(text,query,remaining,token,&cursor);
         }
         // Only commit the cursor on the main queue with this batch's hits.
         // Cancellation leaves the in-flight chapter intact for Resume.
         dispatch_async(dispatch_get_main_queue(),^{
-            if(token.cancelled||token!=self->_token)return;
-            if(plan==RBFindDefer){[self finishBatch:NO];return;}
-            self->_attempted++;
-            if(plan==RBFindScan)self->_bytes+=(NSUInteger)size;
-            if(!matches)[self->_skipped addIndex:index];
-            if(matches&&cursor<length)self->_offset=cursor;
-            else{self->_next++;self->_offset=0;}
+            RBRenderedFind *sheet=owner;
+            if(!sheet||token.cancelled||token!=sheet->_token)return;
+            if(input.plan==RBFindDefer){[sheet finishBatch:NO];return;}
+            sheet->_attempted++;
+            sheet->_bytes+=input.charge;
+            if(input.loadFailed)sheet->_cachedOnly=sheet->_hadLoadFailure=YES;
+            if(!matches)[sheet->_skipped addIndex:index];
+            if(matches&&cursor<length)sheet->_offset=cursor;
+            else{sheet->_next++;sheet->_offset=0;}
             for(NSDictionary *match in matches){
                 NSMutableDictionary *row=[match mutableCopy];row[@"index"]=@(index);
-                [self->_rows addObject:row];self->_found++;
+                [sheet->_rows addObject:row];sheet->_found++;
             }
             if(matches.count||!matches){
-                [self emptyMessage:RBL(@"Searching…")];[self.tableView reloadData];
+                [sheet emptyMessage:RBL(@"Searching…")];[sheet.tableView reloadData];
             }
-            [self scanNext:query];
+            [sheet scanNext:query];
         });
+    }};
+    dispatch_async(work,^{@autoreleasepool{
+        if(token.cancelled)return;
+        RBFindInput input=RBFindPrepare(publication,path,(uint32_t)used,cachedOnly,token);
+        if(!input.needsFetch){scan(input);return;}
+        dispatch_async(requests,^{@autoreleasepool{
+            RBFindInput fetched=RBFindFetch(publication,path,input,token);
+            if(!token.cancelled)dispatch_async(work,^{scan(fetched);});
+        }});
     }});
 }
 - (NSInteger)numberOfSectionsInTableView:(UITableView *)table {return _skipped.count||_omitted?2:1;}
 - (NSString *)tableView:(UITableView *)table titleForHeaderInSection:(NSInteger)section {
+    if(section&&_hadLoadFailure)return RBL(@"Unavailable · text could not load, unsupported or over 512 KiB");
     if(section)return RBL(@"Unavailable · unsupported format, missing or over 512 KiB");
     if(!_rows.count)return nil;
     return [NSString stringWithFormat:@"%@ %lu–%lu",RBL(@"Matches"),(unsigned long)(_found-_rows.count+1),(unsigned long)_found];
+}
+- (NSString *)tableView:(UITableView *)table titleForFooterInSection:(NSInteger)section {
+    if(section&&_hadLoadFailure)return RBL(@"Some text could not load. Check the connection and search again to retry.");
+    return nil;
 }
 - (NSInteger)tableView:(UITableView *)table numberOfRowsInSection:(NSInteger)section {return section?_skipped.count+(_omitted?1:0):_rows.count;}
 - (UITableViewCell *)tableView:(UITableView *)table cellForRowAtIndexPath:(NSIndexPath *)position {

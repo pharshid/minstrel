@@ -5,6 +5,8 @@
 #import "RBArchiveService.h"
 #import "RBArchiveService.limits.h"
 #import "RBStorytellerLogin.h"
+#import "RBStorytellerAcquisition.h"
+#include <fcntl.h>
 #import <CommonCrypto/CommonDigest.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -22,6 +24,21 @@ static NSString *Digest(NSString *string){
     NSMutableString *hex=[NSMutableString string];
     for(unsigned i=0;i<sizeof(hash);i++)[hex appendFormat:@"%02x",hash[i]];
     return hex;
+}
+// Match the spelling used by saved acquisition receipts. Preserve the old
+// source digest for canonical URLs, including its non-default port if present.
+static NSString *CanonicalUUID(NSString *value){
+    if(![value isKindOfClass:NSString.class]||value.length!=36)return nil;
+    NSString *uuid=[[[NSUUID alloc] initWithUUIDString:value] UUIDString];
+    return uuid&&[uuid caseInsensitiveCompare:value]==NSOrderedSame?uuid.lowercaseString:nil;
+}
+static NSString *SignedSource(NSString *address,NSString *userID,NSString *bookUUID){
+    NSURL *origin=RBStorytellerOrigin(address);
+    NSString *user=CanonicalUUID(userID),*book=CanonicalUUID(bookUUID);
+    if(!origin||!user||!book)return nil;
+    NSString *path=[NSString stringWithFormat:@"/api/v2/books/%@/files?format=readaloud",book];
+    NSURL *url=[NSURL URLWithString:path relativeToURL:origin].absoluteURL;
+    return url?Digest([NSString stringWithFormat:@"%@\n%@",user,url.absoluteString]):nil;
 }
 static BOOL Room(NSString *root,uint64_t size){
     NSDictionary *free=[[NSFileManager defaultManager] attributesOfFileSystemForPath:root error:nil];
@@ -51,7 +68,37 @@ static BOOL CheckMember(NSString *path,const RBZIPEntry *entry){
     }
     BOOL ok=!ferror(f)&&total==entry->size&&crc==entry->crc;fclose(f);return ok;
 }
+// The queue publishes by linking a SHA-256 verified file into Documents.
+// Remember only an opaque path+edition digest and its post-publication stat.
+// Never trust a historical receipt on its own or retain a session in this list.
+static NSMutableArray *RecentOffline;
+static NSString *Stamp(const struct stat *s){
+    if(!S_ISREG(s->st_mode)||s->st_size<=0)return nil;
+    return [NSString stringWithFormat:@"%llu:%llu:%lld:%lld:%ld:%lld:%ld",
+        (unsigned long long)s->st_dev,(unsigned long long)s->st_ino,(long long)s->st_size,
+        (long long)s->st_mtimespec.tv_sec,s->st_mtimespec.tv_nsec,
+        (long long)s->st_ctimespec.tv_sec,s->st_ctimespec.tv_nsec];
+}
+static NSString *FileStamp(NSString *path,uint64_t size){
+    struct stat s;
+    if(!path.length||lstat(path.fileSystemRepresentation,&s)!=0||(uint64_t)s.st_size!=size)return nil;
+    return Stamp(&s);
+}
+static BOOL StillPinned(NSDictionary *pin,int fd,uint64_t size){
+    struct stat s;
+    NSString *stamp=pin[@"stamp"];
+    return fstat(fd,&s)==0&&[stamp isEqual:Stamp(&s)]&&[stamp isEqual:FileStamp(pin[@"path"],size)];
+}
+static NSDictionary *Binding(NSString *path){
+    NSString *docs=NSSearchPathForDirectoriesInDomains(NSDocumentDirectory,NSUserDomainMask,YES).firstObject;
+    if(![path.stringByDeletingLastPathComponent isEqual:docs])return nil;
+    return RBSTLoadAcquiredBinding(RBSTBindingDirectory(),path.lastPathComponent);
+}
+static NSString *Receipt(NSString *path,NSString *edition){
+    return Digest([NSString stringWithFormat:@"%@\n%@",edition,path]);
+}
 @interface RBRemotePublication (){
+    NSDictionary *_offline; // immutable, accessed under gate
     RBZIPIndex *_index;
     dispatch_queue_t _warm;
 }
@@ -61,7 +108,8 @@ static BOOL CheckMember(NSString *path,const RBZIPEntry *entry){
 @property(nonatomic,copy) NSDictionary *ordinals;
 @property(nonatomic,strong) NSCondition *gate;
 @property(nonatomic,strong) NSMutableSet *running;
-@property(nonatomic,copy) NSSet *initial;
+@property(nonatomic,copy) NSIndexSet *structureEntries;
+@property(nonatomic) BOOL reusedStructure;
 @property(atomic) BOOL cancelled,previewOnly;
 @property(nonatomic) BOOL preparing,ready,compactText;
 @property(nonatomic,strong) RBTextAudit *preparedIndex;
@@ -70,19 +118,80 @@ static BOOL CheckMember(NSString *path,const RBZIPEntry *entry){
 @end
 
 @implementation RBRemotePublication
++ (NSString *)catalogKeyForURL:(NSURL *)url session:(RBStorytellerSession *)session {
+    if(!session.isValid)return nil;
+    NSString *book=RBSTReadaloudBookUUID(session.origin,url);
+    return book?SignedSource(session.origin.absoluteString,session.userID,book):nil;
+}
++ (NSString *)catalogKeyForBinding:(NSDictionary *)binding {
+    if(![binding isKindOfClass:NSDictionary.class]||![binding[@"format"] isEqual:@"readaloud"])return nil;
+    return SignedSource(binding[@"origin"],binding[@"userID"],binding[@"bookUUID"]);
+}
 - (instancetype)initWithURL:(NSURL *)url session:(RBStorytellerSession *)session {
     if((self=[super init])){
         _fileURL=url;_account=session;
         _client=[[RBRangeClient alloc] initWithURL:url session:session];
-        _source=Digest([NSString stringWithFormat:@"%@\n%@",session.userID?:@"",url.absoluteString]);
+        _source=[RBRemotePublication catalogKeyForURL:url session:session]?:
+            Digest([NSString stringWithFormat:@"%@\n%@",session.userID?:@"",url.absoluteString]);
         _gate=[NSCondition new];_running=[NSMutableSet set];
         _warm=dispatch_queue_create("minstrel.online.neighbors",DISPATCH_QUEUE_SERIAL);
     }
     return self;
 }
++ (void)registerVerifiedOfflinePath:(NSString *)path metadata:(NSDictionary *)metadata {
+    if([NSThread isMainThread]||!path.length||![metadata isEqual:Binding(path)])return;
+    NSString *key=[self readingKeyForBinding:metadata];
+    NSArray *fields=[metadata[@"fingerprint"] componentsSeparatedByString:@":"];
+    if(!key||fields.count!=3)return;
+    NSString *stamp=FileStamp(path,[fields[1] longLongValue]);
+    if(!stamp)return;
+    NSString *receipt=Receipt(path,key);
+    @synchronized([RBRemotePublication class]){
+        if(!RecentOffline)RecentOffline=[NSMutableArray array];
+        for(NSUInteger i=0;i<RecentOffline.count;i++)if([RecentOffline[i][0] isEqual:receipt]){
+            [RecentOffline removeObjectAtIndex:i];break;
+        }
+        if(RecentOffline.count>=64)[RecentOffline removeObjectAtIndex:0];
+        [RecentOffline addObject:@[receipt,stamp]];
+    }
+}
+- (BOOL)adoptVerifiedOfflinePath:(NSString *)path {
+    if([NSThread isMainThread]||!path.length||self.cancelled||!self.account.isValid)return NO;
+    [self.gate lock];BOOL ready=self.ready&&!self.previewOnly;[self.gate unlock];
+    if(!ready)return NO;
+    NSDictionary *binding=Binding(path);
+    NSString *source=[RBRemotePublication catalogKeyForURL:self.fileURL session:self.account];
+    if(![source isEqual:self.source]||![self.readingKey isEqual:[RBRemotePublication readingKeyForBinding:binding]])return NO;
+    NSString *receipt=Receipt(path,self.readingKey),*stamp=nil;
+    @synchronized([RBRemotePublication class]){
+        for(NSArray *pair in RecentOffline)if([pair[0] isEqual:receipt]){stamp=pair[1];break;}
+    }
+    BOOL matches=[stamp isEqual:FileStamp(path,self.client.size)];
+    [self.gate lock];
+    BOOL adopted=matches&&!self.cancelled&&self.account.isValid;
+    if(!matches&&[_offline[@"path"] isEqual:path]&&[_offline[@"stamp"] isEqual:stamp])_offline=nil;
+    if(adopted)_offline=@{@"path":[path copy],@"stamp":stamp};
+    [self.gate unlock];return adopted;
+}
+- (NSString *)offlinePath {
+    [self.gate lock];NSString *path=_offline[@"path"];[self.gate unlock];
+    return path&&self.account.isValid&&!self.cancelled?path:nil;
+}
+- (BOOL)chapter:(NSString *)member expandedBytes:(uint64_t *)size recordBytes:(uint64_t *)record {
+    if(self.cancelled||!_index||!member||![@[@"html",@"xhtml"] containsObject:member.pathExtension.lowercaseString])return NO;
+    NSNumber *ordinal=self.ordinals[member];if(!ordinal)return NO;
+    const RBZIPEntry *entry=&_index->entries[ordinal.unsignedIntegerValue];
+    if(size)*size=entry->size;
+    if(record)*record=entry->length;
+    return YES;
+}
+- (BOOL)hasCachedChapter:(NSString *)member inFolder:(NSString *)folder {
+    if(!folder.length||![self chapter:member expandedBytes:NULL recordBytes:NULL])return NO;
+    return CheckMember([folder stringByAppendingPathComponent:member],&_index->entries[[self.ordinals[member] unsignedIntegerValue]]);
+}
 - (void)dealloc { RBZIPFree(_index); }
 - (void)cancel {
-    self.cancelled=YES;[self.client cancel];[self.gate lock];[self.gate broadcast];[self.gate unlock];
+    self.cancelled=YES;[self.client cancel];[self.gate lock];_offline=nil;[self.gate broadcast];[self.gate unlock];
 }
 - (BOOL)claim:(NSString *)member {
     [self.gate lock];
@@ -118,6 +227,9 @@ static BOOL CheckMember(NSString *path,const RBZIPEntry *entry){
         return Issue(error,@"Free up storage or choose Download for this edition.");
     int fd=fileno(raw);
     for(NSUInteger i=0;i<jobs.count;i+=Window){
+        // A verified publication arrived while this job was running. Retire
+        // the partial scratch stream and serve the full selection locally.
+        if(self.cancelled||[self offlineSnapshot])return NO;
         __block NSError *problem=nil;__block BOOL failed=NO;
         dispatch_apply(MIN((NSUInteger)Window,jobs.count-i),dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT,0),^(size_t k){
             @autoreleasepool {
@@ -135,22 +247,65 @@ static BOOL CheckMember(NSString *path,const RBZIPEntry *entry){
     }
     return fseek(raw,0,SEEK_SET)==0;
 }
+- (BOOL)writeSelection:(NSIndexSet *)selection from:(FILE *)raw original:(BOOL)original to:(NSString *)part {
+    FILE *out=fopen(part.fileSystemRepresentation,"wb");
+    RBZIPWriter *writer=out?RBZIPBegin(_index,out):NULL;
+    BOOL ok=writer!=NULL;
+    for(NSUInteger i=selection.firstIndex;ok&&i!=NSNotFound;i=[selection indexGreaterThanIndex:i]){
+        // Local offsets are strictly below the 2 GiB book limit. The network
+        // scratch stream instead contains the selected records consecutively.
+        if(original&&fseek(raw,(long)_index->entries[i].offset,SEEK_SET)!=0){ok=NO;break;}
+        ok=!self.cancelled&&RBZIPAppendFile(writer,i,raw);
+    }
+    ok=ok&&RBZIPFinish(writer);RBZIPWriterFree(writer);
+    if(out&&fclose(out)!=0)ok=NO;
+    return ok;
+}
+- (NSDictionary *)offlineSnapshot {
+    [self.gate lock];NSDictionary *snapshot=_offline;[self.gate unlock];return snapshot;
+}
+- (BOOL)writeSelection:(NSIndexSet *)selection pin:(NSDictionary *)pin to:(NSString *)part {
+    // No second range file or network requests. Validate the opened inode
+    // and current directory entry both before and after the ZIP reader.
+    uint64_t size=self.client.size;
+    int fd=open([pin[@"path"] fileSystemRepresentation],O_RDONLY|O_NOFOLLOW|O_NONBLOCK);
+    BOOL valid=fd>=0&&self.account.isValid&&StillPinned(pin,fd,size);
+    FILE *source=valid?fdopen(fd,"rb"):NULL;
+    BOOL ok=source&&[self writeSelection:selection from:source original:YES to:part];
+    valid=source&&self.account.isValid&&StillPinned(pin,fd,size);
+    if(source){if(fclose(source)!=0)ok=NO;}
+    else if(fd>=0)close(fd);
+    if(!valid){
+        [self.gate lock];if(_offline==pin)_offline=nil;[self.gate unlock];
+    }
+    return ok&&valid;
+}
 - (BOOL)build:(NSIndexSet *)selection to:(NSString *)path error:(NSError **)error {
     if(self.cancelled||!selection.count)return NO;
     NSString *part=[self.root stringByAppendingPathComponent:[NSUUID UUID].UUIDString];
-    NSString *scratch=[part stringByAppendingString:@".ranges"];
-    FILE *raw=fopen(scratch.fileSystemRepresentation,"w+b");
-    if(!raw)return Issue(error,@"Cannot create a temporary reading cache.");
-    unlink(scratch.fileSystemRepresentation);
-    BOOL ok=[self fetch:selection into:raw error:error];
-    FILE *out=ok?fopen(part.fileSystemRepresentation,"wb"):NULL;
-    RBZIPWriter *writer=out?RBZIPBegin(_index,out):NULL;
-    ok=ok&&writer;
-    for(NSUInteger i=selection.firstIndex;ok&&i!=NSNotFound;i=[selection indexGreaterThanIndex:i])
-        ok=!self.cancelled&&RBZIPAppendFile(writer,i,raw);
-    ok=ok&&RBZIPFinish(writer);RBZIPWriterFree(writer);
-    if(out&&fclose(out)!=0)ok=NO;
-    fclose(raw);
+    NSDictionary *pin=[self offlineSnapshot];
+    BOOL ok=NO;
+    if(pin){
+        uint64_t total=0;
+        for(NSUInteger i=selection.firstIndex;i!=NSNotFound;i=[selection indexGreaterThanIndex:i])total+=_index->entries[i].length;
+        if(total>72*MiB||!Room(self.root,total+4*MiB))return Issue(error,@"Free up storage to open this section.");
+        ok=[self writeSelection:selection pin:pin to:part];
+    }
+    if(!ok&&!self.cancelled&&(!pin||[self offlineSnapshot]!=pin)){
+        if(pin)unlink(part.fileSystemRepresentation);
+        NSString *scratch=[part stringByAppendingString:@".ranges"];
+        FILE *raw=fopen(scratch.fileSystemRepresentation,"w+b");
+        if(!raw)return Issue(error,@"Cannot create a temporary reading cache.");
+        unlink(scratch.fileSystemRepresentation);
+        NSError *problem=nil;
+        ok=[self fetch:selection into:raw error:&problem]&&[self writeSelection:selection from:raw original:NO to:part];
+        fclose(raw);
+        // The download can complete while the last network request fails.
+        NSDictionary *late=[self offlineSnapshot];
+        if(!ok&&!self.cancelled&&late&&late!=pin)
+            ok=[self writeSelection:selection pin:late to:part];
+        if(!ok&&problem&&error)*error=problem;
+    }
     if(!ok||self.cancelled||rename(part.fileSystemRepresentation,path.fileSystemRepresentation)!=0){
         unlink(part.fileSystemRepresentation);
         return Issue(error,@"This edition could not be opened online. Try Download for offline reading.");
@@ -181,12 +336,13 @@ static NSHashTable *Active;
     }
 }
 + (NSString *)readingKeyForBinding:(NSDictionary *)binding {
-    if(![binding[@"format"] isEqual:@"readaloud"]||![binding[@"sha256"] length])return nil;
-    NSURL *url=[NSURL URLWithString:[NSString stringWithFormat:@"/api/v2/books/%@/files?format=readaloud",binding[@"bookUUID"]] relativeToURL:[NSURL URLWithString:binding[@"origin"]]].absoluteURL;
+    NSString *source=[self catalogKeyForBinding:binding];
+    if(!source||![binding[@"sha256"] isKindOfClass:NSString.class]||[binding[@"sha256"] length]!=64||
+       ![binding[@"etag"] isKindOfClass:NSString.class]||![binding[@"etag"] length]||
+       ![binding[@"fingerprint"] isKindOfClass:NSString.class])return nil;
     NSArray *fields=[binding[@"fingerprint"] componentsSeparatedByString:@":"];
-    if(!url||fields.count!=3)return nil;
-    NSString *source=Digest([NSString stringWithFormat:@"%@\n%@",binding[@"userID"],url.absoluteString]);
-    return [@"online|" stringByAppendingString:Digest([NSString stringWithFormat:@"online-v1\n%@\n%@\n%@\n%@",source,fields[1],binding[@"etag"],binding[@"sha256"]])];
+    if(fields.count!=3||![fields[0] isEqual:@"f"]||![fields[1] length])return nil;
+    return [@"online|" stringByAppendingString:Digest([NSString stringWithFormat:@"online-v1\n%@\n%@\n%@\n%@",source,fields[1],binding[@"etag"],[binding[@"sha256"] lowercaseString]])];
 }
 - (void)beginPreview {
     [self.gate lock];
@@ -233,7 +389,19 @@ static NSHashTable *Active;
         book.online=self;return book;
     }
     book=[RBTextAudit new];book.online=self;
-    return [book prepareBookAtPath:self.structurePath error:error]&&!self.cancelled?book:nil;
+    NSError *issue=nil;
+    if([book prepareBookAtPath:self.structurePath error:&issue])return self.cancelled?nil:book;
+    // A cached central directory can look intact even after a member was
+    // truncated or failed CRC. Repair only a reused archive, at most once.
+    if(self.reusedStructure&&!self.cancelled&&[issue.domain isEqual:@"Minstrel.Archive"]){
+        self.reusedStructure=NO;issue=nil;
+        if([self build:self.structureEntries to:self.structurePath error:&issue]){
+            book=[RBTextAudit new];book.online=self;
+            if([book prepareBookAtPath:self.structurePath error:&issue])return self.cancelled?nil:book;
+        }
+    }
+    if(error)*error=issue;
+    return nil;
 }
 - (BOOL)prepareStructure:(NSError **)error {
     if(_index||self.cancelled||![self.client probe:error])return Issue(error,@"Cannot open this book online. Download it to read offline.");
@@ -287,41 +455,72 @@ static NSHashTable *Active;
     self.ordinals=byName;self.members=byName.allKeys;
     NSMutableSet *ready=[NSMutableSet set];
     for(NSString *member in byName)if([core containsIndex:[byName[member] unsignedIntegerValue]])[ready addObject:member];
-    self.initial=ready;
+    self.structureEntries=core;self.reusedStructure=NO;
     self.structurePath=[self.root stringByAppendingPathComponent:@"structure.epub"];
     if(Regular(self.structurePath)){
         NSArray *contents=[[RBArchiveService new] entriesForArchive:self.structurePath error:nil];
-        if(contents&&[[NSSet setWithArray:contents] isEqual:ready])return YES;
+        if(contents&&[[NSSet setWithArray:contents] isEqual:ready]){
+            self.reusedStructure=YES;return YES;
+        }
     }
     return [self build:core to:self.structurePath error:error];
 }
 - (NSString *)archiveForItem:(NSUInteger)i {
     return [self.root stringByAppendingPathComponent:[NSString stringWithFormat:@"member-%lu.zip",(unsigned long)i]];
 }
-- (NSString *)audioArchive:(NSString *)member error:(NSError **)error {
+- (void)trimAudioKeeping:(NSString *)path {
+    NSFileManager *fm=[NSFileManager defaultManager];
+    [fm setAttributes:@{NSFileModificationDate:[NSDate date]} ofItemAtPath:path error:nil];
+    NSMutableArray *stored=[NSMutableArray array];
+    for(NSString *name in [fm contentsOfDirectoryAtPath:self.root error:nil]){
+        if(![name hasPrefix:@"member-"]||![name hasSuffix:@".zip"])continue;
+        NSString *other=[self.root stringByAppendingPathComponent:name];
+        if([other isEqual:path])continue;
+        NSDictionary *attr=[fm attributesOfItemAtPath:other error:nil];
+        if(attr[NSFileModificationDate])[stored addObject:@[attr[NSFileModificationDate],other]];
+    }
+    [stored sortUsingComparator:^NSComparisonResult(NSArray *a,NSArray *b){return [b[0] compare:a[0]];}];
+    for(NSUInteger j=2;j<stored.count;j++)[fm removeItemAtPath:stored[j][1] error:nil];
+}
+- (NSString *)audioArchive:(NSString *)member extractingTo:(NSString *)folder maximumBytes:(NSUInteger)limit error:(NSError **)error {
     NSNumber *ordinal=member?self.ordinals[member]:nil;
     if(self.previewOnly||!ordinal||![@[@"m4a",@"mp3"] containsObject:member.pathExtension.lowercaseString])return nil;
     NSUInteger i=ordinal.unsignedIntegerValue;
-    if(_index->entries[i].size>64*MiB||![self claim:member])return nil;
+    const RBZIPEntry *entry=&_index->entries[i];
+    if(!limit||entry->size>limit||entry->size>64*MiB){
+        Issue(error,@"This narration exceeds the audio resource limit.");return nil;
+    }
+    if(![self claim:member])return nil;
     NSString *path=[self archiveForItem:i];
     @try {
-        if(!Regular(path)&&![self build:[NSIndexSet indexSetWithIndex:i] to:path error:error])return nil;
-        NSFileManager *fm=[NSFileManager defaultManager];
-        [fm setAttributes:@{NSFileModificationDate:[NSDate date]} ofItemAtPath:path error:nil];
-        NSMutableArray *stored=[NSMutableArray array];
-        @synchronized(self){
-            for(NSString *name in [fm contentsOfDirectoryAtPath:self.root error:nil]){
-                if(![name hasPrefix:@"member-"]||![name hasSuffix:@".zip"])continue;
-                NSString *other=[self.root stringByAppendingPathComponent:name];
-                if([other isEqual:path])continue;
-                NSDictionary *attr=[fm attributesOfItemAtPath:other error:nil];
-                if(attr[NSFileModificationDate])[stored addObject:@[attr[NSFileModificationDate],other]];
+        BOOL cached=Regular(path);
+        for(unsigned pass=0;pass<2&&!self.cancelled;pass++){
+            if((!cached||pass)&&![self build:[NSIndexSet indexSetWithIndex:i] to:path error:error])return nil;
+            NSError *issue=nil;
+            // Do not let a neighboring warm-up evict the archive while the
+            // decoder is extracting it. Network waits stay outside this lock.
+            @synchronized(self){
+                NSArray *items=folder?[[RBArchiveService new] extractArchive:path intoFolder:folder mode:@"selected"
+                    options:@{@"entries":@[member],@"maximumMemberBytes":@(limit)} error:&issue]:nil;
+                if(!folder||[items containsObject:member]){
+                    [self trimAudioKeeping:path];return path;
+                }
             }
-            [stored sortUsingComparator:^NSComparisonResult(NSArray *a,NSArray *b){return [b[0] compare:a[0]];}];
-            for(NSUInteger j=2;j<stored.count;j++)[fm removeItemAtPath:stored[j][1] error:nil];
+            // Only retry a stale cached file, never a freshly downloaded one.
+            if(!cached||pass||![issue.domain isEqual:@"Minstrel.Archive"]||
+               !Room(self.root,(uint64_t)entry->size+2ULL*entry->length+4*MiB)){
+                if(error)*error=issue;return nil;
+            }
         }
-        return path;
+        return nil;
     }@finally{[self releaseClaim:member];}
+}
+- (NSString *)audioArchive:(NSString *)member error:(NSError **)error {
+    return [self audioArchive:member extractingTo:nil maximumBytes:64*MiB error:error];
+}
+- (NSArray *)extractAudio:(NSString *)member inFolder:(NSString *)folder maximumBytes:(NSUInteger)limit error:(NSError **)error {
+    if(!folder.length)return nil;
+    return [self audioArchive:member extractingTo:folder maximumBytes:limit error:error]?@[member]:nil;
 }
 - (BOOL)materialize:(NSString *)member inFolder:(NSString *)folder error:(NSError **)error {
     NSNumber *ordinal=member?self.ordinals[member]:nil;
@@ -332,12 +531,19 @@ static NSHashTable *Active;
     if(entry->size>16*MiB||entry->length>20*MiB||![self claim:member])return Issue(error,@"The resource is too large to read online.");
     @try {
         NSString *file=[folder stringByAppendingPathComponent:member];
-        if([self.initial containsObject:member]&&Regular(file))return YES;
         if(CheckMember(file,entry))return YES;
+        NSDictionary *options=@{@"entries":@[member],@"maximumMemberBytes":@(16*MiB)};
+        // A purged or damaged compact chapter can be repaired from the small
+        // structure archive even when Wi-Fi has already disappeared.
+        if([self.structureEntries containsIndex:i]&&Regular(self.structurePath)){
+            NSArray *local=[[RBArchiveService new] extractArchive:self.structurePath intoFolder:folder mode:@"selected"
+                options:options error:nil];
+            if([local containsObject:member]&&CheckMember(file,entry))return YES;
+        }
         NSString *path=[self.root stringByAppendingPathComponent:[NSUUID UUID].UUIDString];
         if(![self build:[NSIndexSet indexSetWithIndex:i] to:path error:error])return NO;
         NSArray *items=self.cancelled?nil:[[RBArchiveService new] extractArchive:path intoFolder:folder mode:@"selected"
-            options:@{@"entries":@[member],@"maximumMemberBytes":@(16*MiB)} error:error];
+            options:options error:error];
         unlink(path.fileSystemRepresentation);
         return [items containsObject:member];
     }@finally{[self releaseClaim:member];}
@@ -352,7 +558,7 @@ static NSHashTable *Active;
                 self.warmArtwork(chapter);
         }
         for(NSString *sound in sounds){
-            if(self.cancelled||generation!=self.generation)return;
+            if(self.cancelled||generation!=self.generation||self.offlinePath)return;
             [self audioArchive:sound error:nil];
         }
     }});

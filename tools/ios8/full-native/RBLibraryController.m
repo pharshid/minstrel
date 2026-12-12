@@ -2,6 +2,7 @@
 #import "RBBookDetails.h"
 #import "RBArchiveService.h"
 #import "RBLibraryCatalog.h"
+#import "RBTransferManager.h"
 #import "RBPackageInspection.h"
 #import "RBReaderStyle.h"
 #import <math.h>
@@ -199,9 +200,16 @@ static CGFloat RBLibraryHeightForBook(NSDictionary *book,CGFloat rowWidth) {
     self.refreshControl=[UIRefreshControl new];[self.refreshControl addTarget:self action:@selector(refreshCatalog) forControlEvents:UIControlEventValueChanged];
     [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(typeSizeChanged:) name:UIContentSizeCategoryDidChangeNotification object:nil];
     [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(typeSizeChanged:) name:UIAccessibilityBoldTextStatusDidChangeNotification object:nil];
+    [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(editionSaved:) name:RBTransferSavedNotification object:[RBTransferManager sharedManager]];
     [self updateSortControl];[self refreshCatalog];
 }
 - (void)dealloc {[[NSNotificationCenter defaultCenter] removeObserver:self];}
+- (void)editionSaved:(NSNotification *)note {
+    // When another panel is on top, viewWillAppear will scan on return.
+    // Avoid reloading the library for progress, pauses or queue changes.
+    if(self.appeared&&self.navigationController.topViewController==self&&
+       !self.isBeingDismissed&&!self.navigationController.isBeingDismissed)[self refreshCatalog];
+}
 - (void)openStoryteller {if(self.storytellerRequested)self.storytellerRequested();}
 - (void)typeSizeChanged:(NSNotification *)note {
     self.tableView.rowHeight=RBLibraryRowHeight();self.status.font=[UIFont preferredFontForTextStyle:UIFontTextStyleFootnote];
