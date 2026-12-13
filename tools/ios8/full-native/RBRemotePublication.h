@@ -39,6 +39,9 @@
 // Keep the cached archive leased while checking the member CRC. Repair a bad
 // cached archive once, under the same byte budget as the original request.
 - (NSArray *)extractAudio:(NSString *)member inFolder:(NSString *)folder maximumBytes:(NSUInteger)limit error:(NSError **)error;
+// Invalidate queued neighbor/audio warmup after memory pressure. An active
+// bounded resource may finish; no subsequent warmup item will be started.
+- (void)cancelWarmup;
 // Coalesced, generation-aware background warmup.
 - (void)warmChapters:(NSArray *)paths audio:(NSArray *)sounds inFolder:(NSString *)folder lease:(id)lease;
 @end

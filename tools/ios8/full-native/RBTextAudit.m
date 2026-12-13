@@ -1,5 +1,6 @@
 #import "RBTextAudit.h"
 #import "RBRemotePublication.h"
+#include "RBOnlineCachePolicy.h"
 #import "RBCSSOverlay.h"
 #import "RBReadingUI.h"
 #include "RBPackageInspection.h"
@@ -274,6 +275,9 @@ static NSAttributedString *RBReaderTypography(NSAttributedString *source,NSDicti
 @property(nonatomic,readwrite) NSDictionary *cuesByChapter;
 @property(nonatomic,strong) RBArchiveService *archive;
 @property(nonatomic,readwrite) NSString *activeAudio;
+@property(nonatomic) NSInteger lastWarmChapterIndex;
+@property(nonatomic) NSInteger warmDirection;
+@property(nonatomic) BOOL hasWarmChapterIndex;
 @end
 // A custom stylesheet can make even rows and captions inline, and the HTML
 // builder strips some trailing whitespace. Restore only missing cell breaks,
@@ -772,14 +776,20 @@ static NSString *RBPublicationCacheRoot(void) {
 }
 - (void)warmAroundChapter:(NSInteger)index {
     if(!self.online||index<0||index>=(NSInteger)self.chapterPaths.count)return;
+    if(self.hasWarmChapterIndex&&index!=self.lastWarmChapterIndex)
+        self.warmDirection=index>self.lastWarmChapterIndex?1:-1;
+    else if(!self.hasWarmChapterIndex)self.warmDirection=1;
+    self.lastWarmChapterIndex=index;self.hasWarmChapterIndex=YES;
+    size_t ordered[3];
+    size_t count=RBOnlineCacheNeighborOrder((size_t)index,(size_t)self.chapterPaths.count,
+                                             (int)self.warmDirection,ordered);
     NSMutableArray *neighbors=[NSMutableArray array],*audio=[NSMutableArray array];
-    // Warm the next page first, then the previous one. During rapid navigation
-    // obsolete requests stop before starting the next resource.
-    for(NSNumber *delta in @[@0,@1,@(-1),@2]){
-        NSInteger n=index+delta.integerValue;
-        if(n<0||n>=(NSInteger)self.chapterPaths.count)continue;
-        NSString *chapter=self.chapterPaths[n];
-        if(n!=index)[neighbors addObject:chapter];
+    NSString *currentTrack=[self.cuesByChapter[self.chapterPaths[index]] firstObject][@"audio"];
+    if(currentTrack)[audio addObject:currentTrack];
+    // Prioritize the last navigation direction; repeated renders retain it.
+    for(size_t i=0;i<count;i++){
+        NSString *chapter=self.chapterPaths[ordered[i]];
+        [neighbors addObject:chapter];
         NSString *track=[self.cuesByChapter[chapter] firstObject][@"audio"];
         if(track&&audio.count<3&&![audio containsObject:track])[audio addObject:track];
     }

@@ -713,6 +713,7 @@ static double RBListeningUptime(void){return [NSProcessInfo processInfo].systemU
     [self.pagedWindow invalidate];self.pagedWindow=nil;
 }
 - (void)didReceiveMemoryWarning {
+    [self.publication.online cancelWarmup];
     [self discardPagedWindow];
     [self.progressIndexer cancel];
     [super didReceiveMemoryWarning];[self commitContinuousBoundaryIfNeeded];[self discardContinuousWindow];

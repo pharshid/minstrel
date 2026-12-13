@@ -52,6 +52,7 @@ def verify():
         ("test-classic-base64", [], [], []),
         ("test-reading-progress", [], [], []),
         ("test-cache-generation", ["RBCacheGeneration.c"], [], []),
+        ("test-online-cache-policy", ["RBOnlineCachePolicy.c"], [], []),
         ("bookmark-sql", [], sqlite, []),
         ("test-study-sql", [], sqlite, []),
         ("test-find-limits", [], [], []),

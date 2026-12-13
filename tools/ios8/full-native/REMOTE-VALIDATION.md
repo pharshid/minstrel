@@ -22,6 +22,8 @@ checks=(python3 -B tests/minstrel.py --udid "$UDID" --output "$OUT/runs")
 
 Use a current Python 3 interpreter and a host with USB multiplexing support. On Windows, if Apple’s system pairing fails for a connected iOS 6.1.3 device, the tools ask pymobiledevice3 to validate the existing Windows user pairing for that same USB identifier. The test tools do not create or replace pairings. Run one command at a time. Only the main CLI can omit `--udid` when exactly one USB device is connected.
 
+For Wi-Fi checks through the Windows Mobile Hotspot gateway, connect the paired iPad directly to that hotspot. The gateway asks the Windows tethering API for the current client matching the paired iPad's recorded Wi-Fi identity on each new connection. A repeater or downstream access point is not an equivalent client identity. If the lookup returns no paired address, inspect the current tethering client list and reconnect the iPad directly. Do not pin a remembered IP, disable the paired-client check or change the trusted HTTPS gateway.
+
 ## Install the isolated build
 
 Follow the [native build instructions](SOURCE-PACKAGE.md) for the ARMv7 toolchain, Apple SDK, signer and pinned dependencies. Use a device configured to accept these development packages. Use separate build directories because both reader and test builds replace the staging directory and produce `MinstrelText.ipa`.

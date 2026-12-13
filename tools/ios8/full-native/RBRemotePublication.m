@@ -548,8 +548,12 @@ static NSHashTable *Active;
         return [items containsObject:member];
     }@finally{[self releaseClaim:member];}
 }
+- (void)cancelWarmup {
+    @synchronized(self){self.generation++;}
+}
 - (void)warmChapters:(NSArray *)paths audio:(NSArray *)sounds inFolder:(NSString *)folder lease:(id)lease {
-    NSUInteger generation=self.generation+1;self.generation=generation;
+    NSUInteger generation;
+    @synchronized(self){generation=++self.generation;}
     dispatch_async(_warm,^{@autoreleasepool{
         id keepAlive __attribute__((objc_precise_lifetime))=lease;(void)keepAlive;
         for(NSString *chapter in paths){

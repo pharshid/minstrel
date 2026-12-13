@@ -2,7 +2,7 @@
 
 **Target** • iPad mini 1, ARMv7, iOS 6.1.3. The [classic build](build.py) uses a 6.1 deployment target, UIKit, Core Text and DTCoreText. The separate iOS 8 build remains a compatibility target. Reading local books works offline without an account.
 
-This checklist tracks the [27 original requests](../../../README.md#limitationsmissing-featurestodo-list) against the native source on dev. The [0.37 milestone](MILESTONE-0.37.md) introduced the classic reader and R1. [0.37.1](MILESTONE-0.37.1.md) added developer launch and a foreground File Sharing mailbox for the separate Minstrel Checks app. See [remote validation](REMOTE-VALIDATION.md) for both mechanisms.
+This checklist tracks the [27 original requests](../../../README.md#limitationsmissing-featurestodo-list) against the native source on dev. The [0.37 milestone](MILESTONE-0.37.md) introduced the classic reader and R1. [0.37.1](MILESTONE-0.37.1.md) added developer launch and a foreground File Sharing mailbox for the separate Minstrel Checks app. See [remote validation](REMOTE-VALIDATION.md) for both mechanisms. The incremental 0.40 implementation and current acceptance state are tracked separately in [MILESTONE-0.40.md](MILESTONE-0.40.md); this 0.39.1 checklist remains the original roadmap baseline.
 
 **How to read the checklist** • `[x]` means implemented within the stated limits. `[-]` identifies a partial implementation with remaining work. `[ ]` marks pending work. Canceled items are outside the iOS scope. No implementation marker implies a device, live-service or release result. Each **Pass when** paragraph remains an acceptance criterion for the candidate.
 

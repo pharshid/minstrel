@@ -1,4 +1,6 @@
-# Minstrel Text 0.39.1 source package
+# Minstrel Text 0.40 development source package
+
+This development source is based on the installed 0.39.1 build 41 baseline. It is not a release archive; export only from the final committed 0.40 tree.
 
 Build 41 targets the iPad mini on iOS 6.1.3. The installable reader and isolated tests have different bundle identifiers. Keep the validation bundle separate from the personal library.
 
@@ -17,6 +19,8 @@ Include the following paths, using an explicit file allowlist:
 | Path | Included files |
 | --- | --- |
 | `tools/ios8/full-native/` | All `.c`, `.h`, `.m`, `.py`, `.md` and `.opf` files, including this guide, application and validation sources, fixture generators, host tests, and both experiment source directories. |
+| `tools/ios8/full-native/RBOnlineCachePolicy.c`, `RBOnlineCachePolicy.h` | Portable direction-aware neighboring chapter ordering used by online cache preparation. |
+| `tools/ios8/full-native/tests/test-online-cache-policy.c` | Boundary and direction regression tests for the cache-ordering policy. |
 | `tools/ios8/full-native/tests/minstrel-suites.json` | Test names, flags, time limits and report paths shared by the host and the isolated validation app. |
 | `tools/ios8/full-native/fonts/libron/` | Pinned upstream Libron v0.33 four standard TTF faces, OFL.txt and provenance README. These are app resources, not private media or generated build artifacts. |
 | `tools/ios8/native/` | `RBArchiveService.h`, `RBArchiveService.m`, `RBArchiveService.limits.h`. |
@@ -25,7 +29,7 @@ Include the following paths, using an explicit file allowlist:
 | `graphics/icon/ios/` | The six original Minstrel PNGs listed below, without image conversion. |
 | Repository root | `README.md` and `LICENSE`. The builder packages the license as `Minstrel-LICENSE.txt`. |
 
-Exclude `__pycache__`, bytecode, object files, executables, IPA packages, build directories, raw device reports, device backups, account/session data and private publication/audio files. Do not include `tests/evidence/` recursively. The release archive may additionally include an explicit selection of sanitized acceptance summaries for the exported version from that directory; record those exact files in the export manifest. Keep each historical summary with the release it tested. Collect fresh evidence for 0.39.1. Historical evidence links in the documentation may refer to files omitted from the source archive.
+Exclude `__pycache__`, bytecode, object files, executables, IPA packages, build directories, raw device reports, device backups, account/session data and private publication/audio files. Do not include `tests/evidence/` recursively. The release archive may additionally include an explicit selection of sanitized acceptance summaries for the exported version from that directory; record those exact files in the export manifest. Keep each historical summary with the release it tested. Collect fresh evidence for the exported 0.40 commit; do not carry historical device results forward as acceptance. Historical evidence links in the documentation may refer to files omitted from the source archive.
 
 Do not bundle proprietary Apple SDKs or downloaded toolchains. The old Cordova UI, the other native bridge files, `Objective-Zip/`, the vendored `ZLib/` tree and `tools/ios8/build.py` are not dependencies of this native reader. The native builder compiles MiniZip's `ioapi.c` and `unzip.c`, uses its headers, and links the SDK's zlib. Optional MiniZip AES and bzip2 modes are not enabled.
 
@@ -114,7 +118,7 @@ CFLAGS='-O2 -Wall -Wextra -Werror' \
   python3 tools/ios8/full-native/tests/run-host.py
 ```
 
-This runs 23 native C suites, 111 offline Python tests and a synthetic SQLite recovery check. It needs no iOS SDK, signer, device or external DT source checkout.
+This runs 24 native C suites, 111 offline Python tests and a synthetic SQLite recovery check. It needs no iOS SDK, signer, device or external DT source checkout.
 
 For host checks, a build and two-path reproducibility verification together:
 

@@ -131,6 +131,24 @@ static BOOL Warm(RBRemotePublication *book,NSString *folder) {
     return completed;
 }
 
+static BOOL WarmCancelled(RBRemotePublication *book,RBFixtureRanges *client,NSString *folder) {
+    NSCondition *gate=[NSCondition new];
+    __block BOOL done=NO;
+    RBFixtureLease *lease=[RBFixtureLease new];
+    lease.released=^{[gate lock];done=YES;[gate signal];[gate unlock];};
+    client.duringRead=^{[book cancelWarmup];};
+    [book warmChapters:@[ChapterName(0),ChapterName(2)] audio:@[Sound] inFolder:folder lease:lease];
+    lease=nil;
+    NSDate *deadline=[NSDate dateWithTimeIntervalSinceNow:2];
+    [gate lock];while(!done&&[gate waitUntilDate:deadline]){}
+    BOOL completed=done;[gate unlock];
+    client.duringRead=nil;
+    NSString *first=[folder stringByAppendingPathComponent:ChapterName(0)];
+    NSString *second=[folder stringByAppendingPathComponent:ChapterName(2)];
+    return completed&&[[NSData dataWithContentsOfFile:first] isEqual:Chapter(0)]&&
+        ![NSFileManager.defaultManager fileExistsAtPath:second]&&!client.soundBytes;
+}
+
 // The only credential here is the test double's boolean validity flag. A
 // random book ID and filename isolate every run in the validation sandbox.
 @interface RBOnlineTestAccount : RBStorytellerSession
@@ -313,6 +331,17 @@ static NSDictionary *Exercise(void) {
         BOOL warmed=Warm(book,folder);
         checks[@"onlineAdjacentBackgroundReads"]=@(warmed&&correct(0)&&correct(1)&&correct(2)&&
             !correct(3)&&client.requests==6&&client.soundBytes==audio.length);
+        NSURL *cancelURL=[NSURL URLWithString:[NSString stringWithFormat:@"https://fixture.invalid/%@.epub",[NSUUID UUID].UUIDString]];
+        RBFixtureRanges *cancelClient=[[RBFixtureRanges alloc] initWithURL:cancelURL session:nil];
+        cancelClient.bytes=client.bytes;cancelClient.audio=audio;cancelClient.fixtureHash=client.fixtureHash;
+        RBFixturePublication *cancelBook=[[RBFixturePublication alloc] initWithURL:cancelURL session:nil];
+        [cancelBook setValue:cancelClient forKey:@"client"];
+        NSString *cancelFolder=[folder stringByAppendingPathComponent:@"cancelled-warmup"];
+        BOOL cancelPrepared=[fm createDirectoryAtPath:cancelFolder withIntermediateDirectories:YES attributes:nil error:nil]&&
+            [cancelBook prepare:nil];
+        BOOL cancelled=cancelPrepared&&WarmCancelled(cancelBook,cancelClient,cancelFolder);
+        checks[@"onlineMemoryPressureCancelsQueuedWarmup"]=@(cancelled);
+        [cancelBook cancel];
         if(!warmed)return checks;
         NSUInteger sent=client.sent;
         NSString *soundPath=[book audioArchive:Sound error:nil];
