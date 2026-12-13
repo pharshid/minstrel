@@ -83,7 +83,7 @@
 - [x] Add cache-policy and warmup-cancellation regression tests; rerun the complete Linux host runner with warnings as errors.
 - [x] Build ordinary reader and isolated Checks bundle for iOS 6.1 / ARMv7 (201 and 203 native source files respectively).
 - [x] Verify pinned dependencies, deterministic two-path IPA/object builds and reader/Checks bundle separation. Both reproducibility runs and the delivery verifier passed.
-- [ ] Refresh the source-package archive and its SHA-256 manifest.
+- [x] Export the deterministic source-package archive from the final committed tree; record its commit and SHA-256 in the external source manifest.
 - [x] Run native Windows MinGW C suites (14 passed, including the new cache policy) and 100 Windows Python tests. Eleven additional Python test cases could not initialize because the Windows MinGW environment lacks libxml2 development headers; the complete 111-test Linux runner passed.
 - [x] Run isolated iPad Checks suites: reliability, reader, catalog-synthetic, appearance, SMIL and plain EPUB all passed.
 - [x] Run offline synthetic Storyteller position and synchronization fixtures. No server position write was attempted.
@@ -92,7 +92,7 @@
 - [x] Install the candidate only into isolated Checks and verify physical-device launch. First- and final-page screenshots were captured and visually reviewed; final-page ink checks were sufficient.
 - [ ] Measure cold title open, prepared title open, adjacent navigation, memory and verified transfer throughput. The direct-hotspot identity issue currently blocks online device measurements.
 - [x] Update user guide, transfer guide, verification, source-package instructions, remote validation and implementation-plan cross-reference.
-- [ ] Export the source package and SHA-256 manifest only from the final committed tree.
+- [x] Export the source package and SHA-256 manifest only from the final committed tree.
 - [ ] Produce release manifest and SHA-256 sums; retain the prior release and verified rollback artifacts.
 - [ ] Upgrade ordinary Minstrel Text in place only after all required pre-upgrade checks pass.
 - [ ] Re-verify ordinary app identity, personal library and user data after upgrade.
