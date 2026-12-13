@@ -1,0 +1,155 @@
+{
+  "artifacts": {
+    "native_candidate_source_commit": "722184ea45f98b22a402c38a49ceb9e0d97e5a7f",
+    "native_sources_unchanged_since_candidate": true,
+    "prior_caption_preview_acceptance": "0.40-caption-retry.json",
+    "reader": {
+      "build": "41",
+      "bundle": "local.dev.minstreltext",
+      "bytes": 2422892,
+      "sha256": "29853234659dcf890e509934eab5b4a6d827c20180de2fb1c27d1ba2ddea5e0f",
+      "version": "0.39.1"
+    },
+    "rollback": {
+      "bytes": 2418524,
+      "sha256": "c538ebdcc27ff9d7faee8f3921b6e10edba08b71d5389a59934cef3adc1a1a27"
+    }
+  },
+  "backup": {
+    "atomic_snapshot": false,
+    "bytes": 1236155731,
+    "files": 6,
+    "keychain_included": false,
+    "os_preference_links_recorded": 2,
+    "pre_post_inventory_and_content_match": true,
+    "present_durable_roots": 4,
+    "status": "complete",
+    "whole_device_backup": false
+  },
+  "device": {
+    "model": "iPad2,6",
+    "os": "6.1.3",
+    "paired_usb": true
+  },
+  "full_040_release_accepted": false,
+  "host_tests": {
+    "all_passed": true,
+    "linux_native_c_suites": 24,
+    "linux_python_tests": 220,
+    "windows_all_passed": true,
+    "windows_backup_tests": 25,
+    "windows_preservation_tests": 38,
+    "windows_python_version": "3.12.10",
+    "windows_restore_tests": 27,
+    "windows_update_tests": 19
+  },
+  "installation": {
+    "all_durable_file_bytes_and_inventories_equal_before_launch": true,
+    "attempts": 1,
+    "automatic_retry_performed": false,
+    "exact_candidate_bytes_sent": true,
+    "initial_metadata_gate": "stopped before launch for recreated OS-reference birthtimes",
+    "installer_complete": true,
+    "operation": "Upgrade",
+    "original_receipt_preserved": true,
+    "preinstall_data_verified": true,
+    "reference_paths_and_targets_exact": true,
+    "review_record_bound_to_original_receipt_and_snapshot": true,
+    "reviewed_os_preference_reference_birthtimes": 2,
+    "uninstall_performed": false
+  },
+  "kind": "ordinary-reader-development-update",
+  "limits": [
+    "A host restore rehearsal was completed; no data was restored to the iPad.",
+    "Before launch, all app-data bytes matched the original verified snapshot.",
+    "After normal launch, the strict comparator retained differences; the path relocation was verified and the anchor recalculation was explained by unchanged source logic, without independent native measurement of its exact rendered range.",
+    "The captured ordinary screen is the full-text reader; caption rendering was covered by the exact-candidate native component tests.",
+    "Separate full 0.40 acceptance and the previously recorded Checks Keychain limitation are not closed by this update."
+  ],
+  "normal_launch": {
+    "audio_activation_attempts_at_report": 0,
+    "audio_activation_owned_at_report": false,
+    "audio_activation_successes_at_report": 0,
+    "chapter_cues": 273,
+    "chapter_matches": 273,
+    "chapter_render_seconds": 5.115677416673861,
+    "fresh_startup_report": true,
+    "index_cache_hit": true,
+    "layout_lines": 492,
+    "page_count": 22,
+    "ready_seconds": 11.214720999996644,
+    "rendered_characters": 31957,
+    "saved_display_chapter_matches": true,
+    "structure_cache_hit": true,
+    "validation_flags": false
+  },
+  "postlaunch_review": {
+    "all_other_preferences_typed_exact": true,
+    "automatic_comparison": "different",
+    "bookmarks_annotations_durable_intent_exact": true,
+    "bytes": 1236155729,
+    "files": 6,
+    "last_publication_path": {
+      "new_path_matches_installed_app_container": true,
+      "old_component_from_verified_preference": true,
+      "only_container_uuid_changed": true,
+      "same_file_size_and_sha256": true,
+      "same_relative_publication_path": true,
+      "standard_var_private_var_alias_normalized": true
+    },
+    "listening_cue_resource_fragment_chapter_offset_exact": true,
+    "listening_text_anchor": {
+      "exact_rendered_range_independently_verified": false,
+      "numeric_private_state_omitted": true,
+      "recomputed_from_zero": true,
+      "restore_logic_unchanged_from_prior_release": true,
+      "same_audio_offset": true,
+      "same_source_cue_and_fragment_verified": true,
+      "within_rendered_chapter": true
+    },
+    "manual_place_exact": true,
+    "other_allowed_startup_changes": [
+      "bounded save timestamp",
+      "implicit reopened-position rowid",
+      "fresh startup report",
+      "derived catalog listening_summary, reading_profile and reading_length rows"
+    ],
+    "publication_bytes_exact": true,
+    "review_status": "explained startup changes; exact rendered anchor not independently measured",
+    "source_fragment_contains_reported_word_joiner": true,
+    "stable_snapshot_complete": true,
+    "strict_comparison_retained": true
+  },
+  "privacy": {
+    "private_backups_in_source": false,
+    "private_paths_credentials_device_identifiers_or_publication_content_in_export": false,
+    "private_review_records_retained_on_user_host": true
+  },
+  "restore_rehearsal": {
+    "bytes_verified": 1236155731,
+    "complete_file_verification": true,
+    "files_verified": 6,
+    "native_reading_stores_verified": 1,
+    "os_preference_links_recorded": 2,
+    "preferences_verified": 1,
+    "publication_files_verified": 1,
+    "restored_reopens": 2,
+    "restored_to_device": false,
+    "scope": "host-only",
+    "sqlite_databases_verified": 2,
+    "sqlite_rows_verified": 288,
+    "status": "complete",
+    "transfer_files_verified": 0
+  },
+  "schema": 1,
+  "visual_observation": {
+    "caption_component_device_tests": "Libron, Georgia, Palatino and Helvetica passed on the exact candidate; see prior acceptance",
+    "ordinary_caption_pane_visual_recheck_performed": false,
+    "paused_play_control_visible": true,
+    "same_reported_passage_visible": true,
+    "scope": "ordinary full-text reader, not caption pane",
+    "screenshot_captured": true,
+    "screenshot_kept_private": true,
+    "screenshot_reviewed": true
+  }
+}

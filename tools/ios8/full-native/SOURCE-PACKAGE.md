@@ -23,6 +23,7 @@ Include the following paths, using an explicit file allowlist:
 | `tools/ios8/full-native/tests/test-online-cache-policy.c` | Boundary and direction regression tests for the cache-ordering policy. |
 | `tools/ios8/full-native/tests/minstrel-suites.json` | Test names, flags, time limits and report paths shared by the host and the isolated validation app. |
 | `tools/ios8/full-native/tests/evidence/0.40-caption-retry.json` | Explicitly selected sanitized caption/preview/transfer acceptance for the retry candidate. No raw device reports, private paths, credentials or publication contents. |
+| `tools/ios8/full-native/tests/evidence/0.40-reader-update.json` | Subsequent ordinary-reader backup, host restore rehearsal, in-place update and preservation evidence for that exact candidate. Keep the earlier retry summary as a historical stage. |
 | `tools/ios8/full-native/fonts/libron/` | Pinned upstream Libron v0.33 four standard TTF faces, OFL.txt and provenance README. These are app resources, not private media or generated build artifacts. |
 | `tools/ios8/native/` | `RBArchiveService.h`, `RBArchiveService.m`, `RBArchiveService.limits.h`. |
 | `cordova/src_plugins/readbeyond-plugin-unzipper/src/ios/MiniZip/` | `crypt.h`, `ioapi.c`, `ioapi.h`, `unzip.c`, `unzip.h`, `zip.c`, `zip.h`, with their source notices intact. |
