@@ -86,7 +86,7 @@
 - [x] Add cache-policy and warmup-cancellation regression tests; rerun the complete Linux host runner with warnings as errors.
 - [x] Build ordinary reader and isolated Checks bundle for iOS 6.1 / ARMv7 (201 and 203 native source files respectively).
 - [x] Verify pinned dependencies, deterministic two-path IPA/object builds and reader/Checks bundle separation. Both fresh retry reproducibility runs and the delivery verifier passed.
-- [ ] Refresh the deterministic source-package archive after the caption and first-page fixes; record the exact commit and SHA-256 in the external source manifest. The earlier archive covers commit `71f574954c13`, not these later changes.
+- [x] Refresh the deterministic source-package archive after the caption and first-page fixes. Its external manifest records the exact exported commit, archive SHA-256 and tested candidate digests. The earlier `71f574954c13` archive remains historical.
 - [x] Run native Windows MinGW C suites (14 passed, including the new cache policy) and 100 Windows Python cases (99 passed, one skipped). Eleven additional cases could not initialize because Windows MinGW lacks libxml2 development headers; those cases passed in the complete 111-test Linux run.
 - [x] Run isolated iPad Checks suites: reliability, reader, catalog-synthetic, appearance, SMIL and plain EPUB all passed.
 - [x] Run offline synthetic Storyteller position and synchronization fixtures. No server position write was attempted.
@@ -96,7 +96,7 @@
 - [x] Repeat synthetic physical-device acceptance on the caption retry candidate: native worker first-section render 3.305 seconds cold and 0.117 seconds prepared; transfer rate 35.17 Mbps, one selected lane, 21 requests and zero retries. Independent disk verification took 3.183 seconds afterward. Visible UIKit presentation latency remains unmeasured.
 - [ ] Measure ordinary Moby Dick cold/prepared open, adjacent navigation and memory; a current authenticated session is required.
 - [x] Update user guide, transfer guide, verification, source-package instructions, remote validation and implementation-plan cross-reference.
-- [ ] Export the refreshed source package and SHA-256 manifest only from the final committed tree.
+- [x] Export only from a clean committed tree; verify ZIP CRC, commit marker and every payload SHA-256. The allowlist includes 403 source/resource files and only the selected sanitized retry evidence, plus two archive metadata files.
 - [ ] Produce release manifest and SHA-256 sums; retain the prior release and verified rollback artifacts.
 - [ ] Upgrade ordinary Minstrel Text in place only after all required pre-upgrade checks pass.
 - [ ] Re-verify ordinary app identity, personal library and user data after upgrade.
