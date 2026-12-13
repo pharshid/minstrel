@@ -2,7 +2,7 @@
 
 **Target:** iPad2,6 / iOS 6.1.3 / ARMv7. Native Objective-C, UIKit, Core Text and DTCoreText.
 **Starting point:** 0.39.1 build 41, source revision `96066229f3976a63b9d6a7285ad5d6828d9193b1`.
-**Implementation state:** committed on local `ios8-modernization`; no matching remote branch is published.
+**Implementation state:** development candidates on local `ios8-modernization`; no matching remote branch is published. Candidate results below are not 0.40 release acceptance.
 **Rule:** implementation, host verification, isolated device verification, live service verification and physical observation are separate states. A source change is not a device pass.
 
 ## Preflight
@@ -36,11 +36,12 @@
 
 ### B. Instant remote reading
 
-- [ ] Trace catalog selection through title preparation, structure/index requests, first chapter retrieval, rendering and visible first page.
-- [ ] Capture request counts, transferred bytes, queue delay, parse time, render time and main-thread work for cold and prepared opens.
-- [ ] Prioritize the first visible readable text; defer artwork, non-visible metadata, narration and adjacent chapters.
-- [ ] Coalesce duplicate catalog/open requests and cancel stale work on title, edition, account or screen changes.
-- [ ] Preserve the existing cold/prepared performance baseline and final-page pixel regression checks.
+- [x] Trace catalog selection through title preparation, structure/index requests, first chapter retrieval, rendering and visible first page.
+- [x] Capture request counts, transferred bytes, parse time and cold/prepared first-section rendering on the physical iPad using a synthetic publication.
+- [x] Text coalescing retains the existing limits of 2 MiB compressed XHTML, six contiguous text runs and 24 MiB expanded text. Preview indexing additionally requires at most 12 MiB combined expanded structure and text; eligible previews retain the first section. Books outside these limits use foreground preparation without a guaranteed prepared catalog index.
+- [x] Adjacent chapters and narration remain deferred to direction-aware background preparation; artwork remains nonblocking.
+- [x] Preserve final-page pixel regression checks; opening and final pages were visually reviewed on isolated Checks.
+- [ ] Measure cold title open, prepared title open, memory and main-thread work for ordinary Moby Dick with a current authenticated session.
 
 ### C. Intelligent bounded caching
 
@@ -65,13 +66,15 @@
 ### E. Transfers and recovery
 
 - [ ] Audit range scheduler, connection reuse, ETag/If-Range checks, retry and ordered writes.
-- [ ] Preserve adaptive one-to-three concurrency and current best measured one-lane hotspot result.
-- [ ] Add/extend tests for duplicate range coalescing, cancellation races, stale editions, connection reuse and disk-full recovery.
-- [ ] Measure verified bytes written to the physical iPad, not merely server bytes sent.
-- [ ] Keep completed-file verification separate from transfer progress.
+- [x] Preserve adaptive one-to-three concurrency; the physical synthetic trial sampled all three lanes and selected two within the tuner policy.
+- [x] Exercise range scheduling, ordered writes and HTTP/1.1 connection reuse against the temporary synthetic endpoint (21 client requests, zero retries).
+- [ ] Extend failure-injection tests for stale editions, disk-full recovery and interrupted range resume.
+- [x] Measure verified bytes written to the physical iPad, not merely server bytes sent: 84,094,247 bytes were written, fsynced, re-read and SHA-256 verified.
+- [x] Keep completed-file verification separate from transfer progress; the complete 84,094,247-byte file was fsynced and re-read for SHA-256 after transfer.
 
 ### F. Reader ergonomics
 
+- [x] Diagnose the read-along square as U+2060 WORD JOINER and apply an iOS 6 presentation-only compatibility mapping. Native four-font geometry, logical source/offset preservation, other Unicode and appearance-change selection checks passed in the isolated retry candidate.
 - [ ] Review open/read/download/offline/retry transitions for unnecessary dialogs and duplicate work.
 - [ ] Ensure progress, pause/resume and recovery actions are explicit and edition-aware.
 - [ ] Keep offline download optional and avoid blocking first-page display on full-book transfer.
@@ -82,29 +85,29 @@
 - [x] Complete baseline host runner passed.
 - [x] Add cache-policy and warmup-cancellation regression tests; rerun the complete Linux host runner with warnings as errors.
 - [x] Build ordinary reader and isolated Checks bundle for iOS 6.1 / ARMv7 (201 and 203 native source files respectively).
-- [x] Verify pinned dependencies, deterministic two-path IPA/object builds and reader/Checks bundle separation. Both reproducibility runs and the delivery verifier passed.
-- [x] Export the deterministic source-package archive from the final committed tree; record its commit and SHA-256 in the external source manifest.
-- [x] Run native Windows MinGW C suites (14 passed, including the new cache policy) and 100 Windows Python tests. Eleven additional Python test cases could not initialize because the Windows MinGW environment lacks libxml2 development headers; the complete 111-test Linux runner passed.
+- [x] Verify pinned dependencies, deterministic two-path IPA/object builds and reader/Checks bundle separation. Both fresh retry reproducibility runs and the delivery verifier passed.
+- [ ] Refresh the deterministic source-package archive after the caption and first-page fixes; record the exact commit and SHA-256 in the external source manifest. The earlier archive covers commit `71f574954c13`, not these later changes.
+- [x] Run native Windows MinGW C suites (14 passed, including the new cache policy) and 100 Windows Python cases (99 passed, one skipped). Eleven additional cases could not initialize because Windows MinGW lacks libxml2 development headers; those cases passed in the complete 111-test Linux run.
 - [x] Run isolated iPad Checks suites: reliability, reader, catalog-synthetic, appearance, SMIL and plain EPUB all passed.
 - [x] Run offline synthetic Storyteller position and synchronization fixtures. No server position write was attempted.
 - [ ] Obtain a fresh consistent backup of ordinary reader Documents, preferences, application support and transfer state.
 - [ ] Rehearse restore on a copy and compare database integrity, exact rows, book digest, positions, notes, bookmarks and preferences.
-- [x] Install the candidate only into isolated Checks and verify physical-device launch. First- and final-page screenshots were captured and visually reviewed; final-page ink checks were sufficient.
-- [ ] Measure cold title open, prepared title open, adjacent navigation, memory and verified transfer throughput. The direct-hotspot identity issue currently blocks online device measurements.
+- [x] Install the candidate only into isolated Checks and verify physical-device launch. Earlier candidates supplied first- and final-page screenshots and sufficient final-page ink checks; no new screenshot is claimed for the caption retry.
+- [x] Repeat synthetic physical-device acceptance on the caption retry candidate: native worker first-section render 3.305 seconds cold and 0.117 seconds prepared; transfer rate 35.17 Mbps, one selected lane, 21 requests and zero retries. Independent disk verification took 3.183 seconds afterward. Visible UIKit presentation latency remains unmeasured.
+- [ ] Measure ordinary Moby Dick cold/prepared open, adjacent navigation and memory; a current authenticated session is required.
 - [x] Update user guide, transfer guide, verification, source-package instructions, remote validation and implementation-plan cross-reference.
-- [x] Export the source package and SHA-256 manifest only from the final committed tree.
+- [ ] Export the refreshed source package and SHA-256 manifest only from the final committed tree.
 - [ ] Produce release manifest and SHA-256 sums; retain the prior release and verified rollback artifacts.
 - [ ] Upgrade ordinary Minstrel Text in place only after all required pre-upgrade checks pass.
 - [ ] Re-verify ordinary app identity, personal library and user data after upgrade.
 
 ## Current execution notes
 
-- The complete Linux host runner passed after the 0.40 changes: 24 native C suites, 111 Python tests, OPDS tests and synthetic database restoration, with `-O2 -Wall -Wextra -Werror`.
-- Windows Storyteller supervisor and local services are healthy. The HTTPS gateway listener is active, but the current Mobile Hotspot API client list contains only the repeater, not the paired iPad. The gateway's dynamic paired-address lookup therefore returns `None`; the fresh iPad health probe produced HTTP status 0 and no response bytes. Do not bypass the dynamic client check or pin an address manually. Connect the iPad directly to the Windows hotspot before retrying health, remote-reading and transfer tests.
-- The paired iPad is visible over Windows USB and reports the expected model and iOS version.
-- The final isolated Checks build (SHA-256 `1f60478e6f0034b7627291114c23edc31882420468c7761d8683c3a2034d1884`) was installed after backing up its Documents folder. The existing iOS 6 debugserver launched it successfully. Reliability, reader, catalog-synthetic, appearance, SMIL and plain EPUB suites passed; the final build's reader suite passed again. Thirty-one synthetic fixtures were transferred. No ordinary reader app was installed or upgraded.
-- The Keychain code uses `kSecAttrAccessibleWhenUnlockedThisDeviceOnly`, origin-scoped records, readback, synchronized local mutation and safe session-only fallback. The current device read returned `-25308` (`errSecInteractionNotAllowed`); schema/scope and fallback assertions passed, but actual add/read/update/delete and persistence were not accepted. The shipped executable has no developer entitlements. Do not invent a signing identity or access group.
-- Native Windows verification passed 14 MinGW C suites and 100 Python tests. Eleven additional Python test cases could not initialize because the Windows compiler environment lacks libxml2 development headers; those 11 passed in the full Linux host runner.
-- The final ordinary iOS 6 IPA is 2,419,353 bytes (SHA-256 `ac4baa0c466469241ec3e0a86ddeb90f56e44eb85733ab376dc6871002dbe115`). The final isolated Checks IPA is 2,524,595 bytes (SHA-256 `1f60478e6f0034b7627291114c23edc31882420468c7761d8683c3a2034d1884`). Reader and Checks reproducibility runs compared 201 and 203 objects respectively and passed; the final iOS 6 delivery verifier passed.
-- The final-page screenshot contains both expected text bands (31 and 26 ink rows) and was visually reviewed. The opening-page screenshot was also visually reviewed. Both captured reports remain private under the Checks run directory.
-- No ordinary reader backup/restore rehearsal, ordinary reader installation, live Moby Dick approval, full-book transfer or server position write occurred. The previous live Moby Dick read-only approval is consumed; obtain fresh approval for any future interactive live check.
+- The caption retry candidate is identified by the exact reader/Checks digests in [VERIFICATION.md](VERIFICATION.md) and [sanitized evidence](tests/evidence/0.40-caption-retry.json). Both still advertise 0.39.1/build 41. The full Linux host runner passed 24 C suites and 111 Python tests. Both signed and unsigned IPAs reproduced across two fresh staging paths, with 201 reader and 203 Checks objects identical; delivery verification passed.
+- The exact Checks candidate passed reader and reliability on iPad2,6/iOS 6.1.3. All seven caption word-joiner checks, expanded background preview, compact foreground adoption and queued-warmup cancellation passed. Raw U+2060 added 32 points at 32-point type in Libron, Georgia and Palatino; the iOS 6 presentation mapping had zero advance in all four fonts. Helvetica already handled the original character without added width. These are native layout and source/selection checks, not new screenshot or manual gesture evidence.
+- The fresh synthetic Wi-Fi retry downloaded, fsynced and independently re-read 84,094,247 bytes with the expected SHA-256. It used 21 transfer requests, zero retries and one selected lane after sampling all three options. The transfer rate was 35.17 Mbps; the subsequent disk reread took 3.183 seconds. Native worker first render took 3.305 seconds cold and 0.117 seconds from a prepared preview. Visible UIKit presentation latency and live Moby Dick performance were not measured. The temporary server exited successfully and its listener was confirmed absent. No fault was injected in this run.
+- The paired iPad was directly recognized by Windows Mobile Hotspot after reconnection. Dynamic pairing and normal TLS verification remained enabled. The earlier exact health probe passed HTTP 200/57 bytes without trust changes.
+- Earlier candidates passed catalog-synthetic, appearance, SMIL and plain EPUB and supplied the opening/final-page screenshots. Those results remain historical. The 31 synthetic fixtures were digest-verified and reused unchanged. Earlier Windows verification passed 14 MinGW C suites; 100 Python cases ran, with 99 passed and one skipped. Eleven additional cases lacked Windows libxml2 headers and passed in the full Linux runner.
+- The retry's actual Keychain path still returned -25308 (errSecInteractionNotAllowed), with available=false and storageExercised=true. The origin/schema and session-only fallback checks passed; persistent add/read/update/delete and fresh-process recovery remain unaccepted. No signing identity or access group was fabricated.
+- Ordinary-reader backup remains pending. Review of the historical Windows upgrade helpers confirmed coverage of Documents, Application Support, Preferences and MinstrelTransfers, but their backup is coupled to an old 0.39-to-0.39.1 installation and is not a suitable backup-only command. A fresh quiescent durable-data snapshot, exact restoration of every persistent database, decoded preferences and transfer-state conservation are required separately.
+- No ordinary reader installation, ordinary durable-data backup/restore rehearsal, live Moby Dick network measurement, personal publication transfer or server position write occurred. A current authenticated session is needed for any interactive live-book check. Other unchecked 0.40 workstreams are not accepted by this caption retry.

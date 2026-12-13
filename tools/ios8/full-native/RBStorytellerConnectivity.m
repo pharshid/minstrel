@@ -26,11 +26,13 @@ static NSArray *WiFiIPv4(void){
     }
     freeifaddrs(list);return addresses;
 }
-@interface RBSTConnectivityProbe : NSObject <NSURLSessionDataDelegate,NSURLSessionTaskDelegate>
+// This diagnostic uses NSURLConnection directly. In the iOS 6 reader,
+// NSURLSession spellings elsewhere are mapped to RBClassicSession.
+@interface RBSTConnectivityProbe : NSObject <NSURLConnectionDataDelegate,NSURLConnectionDelegate>
 @property(nonatomic,strong) NSURL *origin;
 @property(nonatomic,strong) NSMutableDictionary *report;
 @property(nonatomic,strong) UILabel *label;
-@property(nonatomic,strong) NSURLSession *session;
+@property(nonatomic,strong) NSURLConnection *connection;
 @property(nonatomic,strong) NSMutableData *data;
 @property(nonatomic,strong) NSData *root;
 @property(nonatomic) NSInteger httpStatus;
@@ -40,19 +42,17 @@ static NSArray *WiFiIPv4(void){
 @implementation RBSTConnectivityProbe
 - (void)start:(BOOL)scoped {
     self.scoped=scoped;self.done=NO;self.trustEvaluated=NO;self.trustSucceeded=NO;self.httpStatus=0;self.data=[NSMutableData data];
-    NSURLSessionConfiguration *config=[NSURLSessionConfiguration ephemeralSessionConfiguration];
-    config.HTTPCookieStorage=nil;config.HTTPShouldSetCookies=NO;config.URLCredentialStorage=nil;config.URLCache=nil;
-    config.timeoutIntervalForResource=15;
-    self.session=[NSURLSession sessionWithConfiguration:config delegate:self delegateQueue:[NSOperationQueue mainQueue]];
     NSURL *url=[NSURL URLWithString:@"/api/health" relativeToURL:self.origin].absoluteURL;
-    NSMutableURLRequest *request=[NSMutableURLRequest requestWithURL:url cachePolicy:NSURLRequestReloadIgnoringLocalCacheData timeoutInterval:10];
+    NSMutableURLRequest *request=[NSMutableURLRequest requestWithURL:url
+        cachePolicy:NSURLRequestReloadIgnoringLocalCacheData timeoutInterval:10];
     request.HTTPShouldHandleCookies=NO;
     if(self.systemHealth){
         request.allowsCellularAccess=NO;
         [request setValue:@"no-store" forHTTPHeaderField:@"Cache-Control"];
         [request setValue:@"identity" forHTTPHeaderField:@"Accept-Encoding"];
     }
-    [[self.session dataTaskWithRequest:request] resume];
+    self.connection=[[NSURLConnection alloc] initWithRequest:request delegate:self startImmediately:YES];
+    if(!self.connection)[self finish:[NSError errorWithDomain:@"Minstrel.Connectivity" code:4 userInfo:nil]];
 }
 - (void)finish:(NSError *)error {
     if(self.done)return;self.done=YES;
@@ -63,7 +63,7 @@ static NSArray *WiFiIPv4(void){
         @"explicitAnchorEvaluated":@(self.trustEvaluated),@"explicitAnchorSucceeded":@(self.trustSucceeded)} mutableCopy];
     if(error&&!self.systemHealth){phase[@"errorDomain"]=error.domain;phase[@"errorCode"]=@(error.code);}
     self.report[self.scoped?@"scopedDevelopmentCA":@"normalSystemTrust"]=phase;
-    NSURLSession *old=self.session;self.session=nil;[old invalidateAndCancel];
+    NSURLConnection *old=self.connection;self.connection=nil;[old cancel];
     if(!self.systemHealth&&!self.scoped&&self.root.length){[self start:YES];return;}
     self.report[@"finishedAt"]=[NSDate date];
     BOOL passed=[self.report[@"normalSystemTrust"][@"healthy"] boolValue]||
@@ -77,15 +77,20 @@ static NSArray *WiFiIPv4(void){
 #endif
     self.label.text=[self.report[@"normalSystemTrust"][@"healthy"] boolValue]?@"Storyteller HTTPS reachable with normal system trust.":[self.report[@"scopedDevelopmentCA"][@"healthy"] boolValue]?@"HTTPS reachable; development CA verified only for this test.":@"Storyteller connectivity check did not pass.";
 }
-- (void)URLSession:(NSURLSession *)session task:(NSURLSessionTask *)task willPerformHTTPRedirection:(NSHTTPURLResponse *)response newRequest:(NSURLRequest *)request completionHandler:(void(^)(NSURLRequest *))completionHandler {
-    completionHandler(nil);
-    if(session==self.session)[self finish:[NSError errorWithDomain:@"Minstrel.Connectivity" code:1 userInfo:nil]];
-}
-- (void)challenge:(NSURLAuthenticationChallenge *)challenge session:(NSURLSession *)session completion:(void(^)(NSURLSessionAuthChallengeDisposition,NSURLCredential *))completion {
-    if(session!=self.session||self.done||![challenge.protectionSpace.authenticationMethod isEqual:NSURLAuthenticationMethodServerTrust]){
-        completion(NSURLSessionAuthChallengeCancelAuthenticationChallenge,nil);return;
+- (BOOL)connectionShouldUseCredentialStorage:(NSURLConnection *)connection {return NO;}
+- (NSCachedURLResponse *)connection:(NSURLConnection *)connection willCacheResponse:(NSCachedURLResponse *)response {return nil;}
+- (NSURLRequest *)connection:(NSURLConnection *)connection willSendRequest:(NSURLRequest *)request redirectResponse:(NSURLResponse *)redirect {
+    NSURL *expected=[NSURL URLWithString:@"/api/health" relativeToURL:self.origin].absoluteURL;
+    if(redirect||![request.URL.absoluteString isEqual:expected.absoluteString]){
+        [self finish:[NSError errorWithDomain:@"Minstrel.Connectivity" code:1 userInfo:nil]];return nil;
     }
-    if(!self.scoped){completion(NSURLSessionAuthChallengePerformDefaultHandling,nil);return;}
+    return request;
+}
+- (void)connection:(NSURLConnection *)connection willSendRequestForAuthenticationChallenge:(NSURLAuthenticationChallenge *)challenge {
+    if(connection!=self.connection||self.done||![challenge.protectionSpace.authenticationMethod isEqual:NSURLAuthenticationMethodServerTrust]){
+        [challenge.sender cancelAuthenticationChallenge:challenge];return;
+    }
+    if(!self.scoped){[challenge.sender performDefaultHandlingForAuthenticationChallenge:challenge];return;}
     // This path exists only in the isolated diagnostic launch. Evaluate the
     // exact selected host with the explicitly supplied public development CA;
     // never accept arbitrary certificates or change any OS trust setting.
@@ -103,30 +108,29 @@ static NSArray *WiFiIPv4(void){
         (result==kSecTrustResultUnspecified||result==kSecTrustResultProceed);
     if(root)CFRelease(root);if(policy)CFRelease(policy);
     self.trustSucceeded=valid;
-    completion(valid?NSURLSessionAuthChallengeUseCredential:NSURLSessionAuthChallengeCancelAuthenticationChallenge,valid?[NSURLCredential credentialForTrust:trust]:nil);
+    if(valid)[challenge.sender useCredential:[NSURLCredential credentialForTrust:trust] forAuthenticationChallenge:challenge];
+    else [challenge.sender cancelAuthenticationChallenge:challenge];
 }
-- (void)URLSession:(NSURLSession *)session didReceiveChallenge:(NSURLAuthenticationChallenge *)challenge completionHandler:(void(^)(NSURLSessionAuthChallengeDisposition,NSURLCredential *))completionHandler {
-    [self challenge:challenge session:session completion:completionHandler];
-}
-- (void)URLSession:(NSURLSession *)session task:(NSURLSessionTask *)task didReceiveChallenge:(NSURLAuthenticationChallenge *)challenge completionHandler:(void(^)(NSURLSessionAuthChallengeDisposition,NSURLCredential *))completionHandler {
-    [self challenge:challenge session:session completion:completionHandler];
-}
-- (void)URLSession:(NSURLSession *)session dataTask:(NSURLSessionDataTask *)task didReceiveResponse:(NSURLResponse *)response completionHandler:(void(^)(NSURLSessionResponseDisposition))completionHandler {
-    if(session!=self.session||self.done){completionHandler(NSURLSessionResponseCancel);return;}
-    if(![response isKindOfClass:[NSHTTPURLResponse class]]||!RBStorytellerSameOrigin(self.origin,response.URL)||
+- (void)connection:(NSURLConnection *)connection didReceiveResponse:(NSURLResponse *)response {
+    if(connection!=self.connection||self.done)return;
+    NSURL *expected=[NSURL URLWithString:@"/api/health" relativeToURL:self.origin].absoluteURL;
+    if(![response isKindOfClass:NSHTTPURLResponse.class]||!RBStorytellerSameOrigin(self.origin,response.URL)||
        ![response.URL.path isEqual:@"/api/health"]||response.expectedContentLength>4096||
-       (self.systemHealth&&![response.URL.absoluteString isEqual:[self.origin.absoluteString stringByAppendingString:@"/api/health"]])){
-        completionHandler(NSURLSessionResponseCancel);[self finish:[NSError errorWithDomain:@"Minstrel.Connectivity" code:2 userInfo:nil]];return;
+       (self.systemHealth&&![response.URL.absoluteString isEqual:expected.absoluteString])){
+        [self finish:[NSError errorWithDomain:@"Minstrel.Connectivity" code:2 userInfo:nil]];return;
     }
-    self.httpStatus=[(NSHTTPURLResponse *)response statusCode];completionHandler(NSURLSessionResponseAllow);
+    self.httpStatus=[(NSHTTPURLResponse *)response statusCode];
 }
-- (void)URLSession:(NSURLSession *)session dataTask:(NSURLSessionDataTask *)task didReceiveData:(NSData *)data {
-    if(session!=self.session||self.done)return;
+- (void)connection:(NSURLConnection *)connection didReceiveData:(NSData *)data {
+    if(connection!=self.connection||self.done)return;
     if(data.length>4096-self.data.length){[self finish:[NSError errorWithDomain:@"Minstrel.Connectivity" code:3 userInfo:nil]];return;}
     [self.data appendData:data];
 }
-- (void)URLSession:(NSURLSession *)session task:(NSURLSessionTask *)task didCompleteWithError:(NSError *)error {
-    if(session==self.session)[self finish:error];
+- (void)connectionDidFinishLoading:(NSURLConnection *)connection {
+    if(connection==self.connection)[self finish:nil];
+}
+- (void)connection:(NSURLConnection *)connection didFailWithError:(NSError *)error {
+    if(connection==self.connection)[self finish:error];
 }
 @end
 BOOL RBRunStorytellerConnectivityIfRequested(UIViewController *controller,NSArray *arguments){

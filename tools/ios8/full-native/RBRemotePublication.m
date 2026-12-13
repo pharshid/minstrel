@@ -111,7 +111,7 @@ static NSString *Receipt(NSString *path,NSString *edition){
 @property(nonatomic,copy) NSIndexSet *structureEntries;
 @property(nonatomic) BOOL reusedStructure;
 @property(atomic) BOOL cancelled,previewOnly;
-@property(nonatomic) BOOL preparing,ready,compactText;
+@property(nonatomic) BOOL preparing,ready,previewIndexEligible;
 @property(nonatomic,strong) RBTextAudit *preparedIndex;
 @property(nonatomic) double primedAt;
 @property(atomic) NSUInteger generation;
@@ -351,14 +351,19 @@ static NSHashTable *Active;
     [self.gate unlock];
     dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_LOW,0),^{@autoreleasepool{
         BOOL ok=[self prepareStructure:nil];
-        // Speculation is restricted to compact text. Keep the publication
-        // cache in this edition's own directory, outside the local reader's
-        // generation slots. A preview never starts an audio download.
-        if(ok&&self.previewOnly&&self.compactText&&!self.cancelled){
+        // Speculation is restricted to compact publication indexes. Keep the
+        // cache in this edition's own directory, outside local reader slots.
+        // Prepare only the first chapter; adjacent text and audio follow reading.
+        // Opening a preview while it is in flight adopts this preparation;
+        // only cancellation (not previewOnly becoming false) should stop it.
+        if(ok&&self.previewIndexEligible&&!self.cancelled){
             RBTextAudit *index=[RBTextAudit new];index.online=self;
             if([index prepareBookAtPath:self.structurePath error:nil]&&!self.cancelled){
-                index.online=nil;
-                self.preparedIndex=index;
+                // Keep catalog preparation focused on the first visible page.
+                // The next chapters and narration are warmed after rendering.
+                NSString *first=index.chapterPaths.firstObject;
+                if(first.length)[self materialize:first inFolder:index.cache error:nil];
+                if(!self.cancelled){index.online=nil;self.preparedIndex=index;}
             }
         }
         [self.gate lock];
@@ -424,6 +429,7 @@ static NSHashTable *Active;
     if(!central||!(_index=RBZIPParse(&directory,central.bytes,central.length)))
         return Issue(error,@"This EPUB needs a full download.");
     NSMutableDictionary *byName=[NSMutableDictionary dictionary];
+    self.previewIndexEligible=NO;
     NSMutableIndexSet *core=[NSMutableIndexSet indexSet],*text=[NSMutableIndexSet indexSet];
     uint64_t textBytes=0,expanded=0,coreBytes=0;
     for(NSUInteger i=0;i<_index->count;i++){
@@ -441,8 +447,8 @@ static NSHashTable *Active;
     }
     if(!byName[@"META-INF/container.xml"]||byName[@"META-INF/encryption.xml"]||
        expanded>64*MiB||coreBytes>16*MiB)return Issue(error,@"This edition cannot be opened online. Check the offline format.");
-    // A small contiguous text run costs less than hundreds of individual
-    // requests. Large or interleaved books fetch just the visible neighborhood.
+    // Small text records separated only by core metadata can share ranges.
+    // Large text spines or gaps containing media remain on demand.
     if(textBytes<=2*MiB){
         __block NSUInteger runs=0;__block uint64_t textSize=0;
         __block NSUInteger previous=NSNotFound;
@@ -450,7 +456,13 @@ static NSHashTable *Active;
             if(previous==NSNotFound||(i!=previous+1&&![core containsIndexesInRange:NSMakeRange(previous+1,i-previous-1)]))runs++;
             previous=i;textSize+=_index->entries[i].size;
         }];
-        if(runs<=6&&textSize<=24*MiB){[core addIndexes:text];self.compactText=expanded+textSize<=12*MiB;}
+        if(runs<=6&&textSize<=24*MiB){
+            // Bound compressed transfer bytes separately from expanded text.
+            // Coalescing interleaved text keeps small ZIP records in few ranges;
+            // the stricter combined expansion cap below bounds preview indexing.
+            [core addIndexes:text];
+            self.previewIndexEligible=expanded+textSize<=12*MiB;
+        }
     }
     self.ordinals=byName;self.members=byName.allKeys;
     NSMutableSet *ready=[NSMutableSet set];

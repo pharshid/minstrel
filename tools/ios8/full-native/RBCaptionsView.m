@@ -100,6 +100,13 @@ static NSTextAlignment RBCaptionAlignment(NSString *text) {
     self.chapterLabel.font=[UIFont preferredFontForTextStyle:UIFontTextStyleSubheadline];
     self.chapterLabel.textColor=RBReaderSecondary(self.readingOptions);
     NSString *displayText=self.displayingMessage?self.message:self.captionText;
+#ifdef RB_IOS6
+    // Pre-TextKit captions can draw WORD JOINER as a missing-glyph box.
+    // Use its legacy zero-width no-break equivalent only for presentation.
+    // Keep the verified source and all UTF-16 offsets; Persian and emoji
+    // joiners, soft hyphens and other format characters are left intact.
+    if(!self.displayingMessage)displayText=[displayText stringByReplacingOccurrencesOfString:@"\u2060" withString:@"\uFEFF"];
+#endif
     UIFont *font=self.displayingMessage?[UIFont preferredFontForTextStyle:UIFontTextStyleBody]:[self captionFont];
     NSRange selected=self.textView.selectedRange;
     CGPoint offset=self.textView.contentOffset;

@@ -35,10 +35,26 @@ static NSString *const Package=@"Text/book.opf";
 static NSString *ChapterName(NSUInteger i) {
     return [NSString stringWithFormat:@"Text/%lu.xhtml",(unsigned long)i];
 }
-static NSData *Fixture(NSRange *audio,NSUInteger *bootstrap) {
+static NSData *DeflatedFixtureData(NSData *body) {
+    NSMutableData *data=[NSMutableData dataWithLength:compressBound((uLong)body.length)];
+    z_stream stream={0};
+    stream.next_in=(Bytef *)body.bytes;stream.avail_in=(uInt)body.length;
+    stream.next_out=data.mutableBytes;stream.avail_out=(uInt)data.length;
+    if(deflateInit2(&stream,Z_DEFAULT_COMPRESSION,Z_DEFLATED,-MAX_WBITS,8,Z_DEFAULT_STRATEGY)!=Z_OK)return nil;
+    int status=deflate(&stream,Z_FINISH);
+    NSUInteger count=(NSUInteger)stream.total_out;
+    deflateEnd(&stream);
+    if(status!=Z_STREAM_END)return nil;
+    data.length=count;return data;
+}
+static NSData *Fixture(NSRange *audio,NSUInteger *bootstrap,BOOL compact,BOOL expanded) {
     NSMutableData *archive=[NSMutableData data],*directory=[NSMutableData data];
     __block uint16_t entries=0;
+    __block BOOL valid=YES;
     void (^append)(NSString *,NSData *)=^(NSString *name,NSData *body){
+        BOOL compressed=expanded&&[name.pathExtension isEqual:@"xhtml"];
+        NSData *stored=compressed?DeflatedFixtureData(body):body;
+        if(!stored){valid=NO;return;}
         NSData *path=UTF8(name);
         uint32_t offset=(uint32_t)archive.length;
         uint32_t crc=(uint32_t)crc32(0,body.bytes,(uInt)body.length);
@@ -46,18 +62,19 @@ static NSData *Fixture(NSRange *audio,NSUInteger *bootstrap) {
             BOOL central=out==directory;
             U32(out,central?0x02014b50:0x04034b50);
             if(central)U16(out,20);
-            U16(out,20);U16(out,0);U16(out,0);U16(out,0);U16(out,33);
-            U32(out,crc);U32(out,(uint32_t)body.length);U32(out,(uint32_t)body.length);
+            U16(out,20);U16(out,0);U16(out,compressed?8:0);U16(out,0);U16(out,33);
+            U32(out,crc);U32(out,(uint32_t)stored.length);U32(out,(uint32_t)body.length);
             U16(out,(uint16_t)path.length);U16(out,0);
             if(central){U16(out,0);U16(out,0);U16(out,0);U32(out,0);U32(out,offset);}
             [out appendData:path];
         }
-        [archive appendData:body];entries++;
+        [archive appendData:stored];entries++;
     };
     append(@"mimetype",UTF8(@"application/epub+zip"));
     append(@"META-INF/container.xml",UTF8(@"<container xmlns='urn:oasis:names:tc:opendocument:xmlns:container' version='1.0'><rootfiles><rootfile full-path='Text/book.opf' media-type='application/oebps-package+xml'/></rootfiles></container>"));
     NSMutableString *manifest=[NSMutableString string],*spine=[NSMutableString string];
-    for(unsigned i=0;i<7;i++){
+    unsigned chapters=expanded?12:7;
+    for(unsigned i=0;i<chapters;i++){
         [manifest appendFormat:@"<item id='c%u' href='%u.xhtml' media-type='application/xhtml+xml'/>",i,i];
         [spine appendFormat:@"<itemref idref='c%u'/>",i];
     }
@@ -67,15 +84,22 @@ static NSData *Fixture(NSRange *audio,NSUInteger *bootstrap) {
     // Synthetic media payload for transport and CRC checks only.
     append(Sound,[NSMutableData dataWithLength:192*1024]);
     *audio=NSMakeRange(*bootstrap,archive.length-*bootstrap);
-    for(unsigned i=0;i<7;i++){
-        append(ChapterName(i),Chapter(i));
-        append([NSString stringWithFormat:@"Text/cover%u.png",i],[NSMutableData dataWithLength:i==6?66*1024:8]);
+    NSString *padding=expanded?[@"" stringByPaddingToLength:208*1024 withString:@"Fixture paragraph. " startingAtIndex:0]:nil;
+    for(unsigned i=0;i<chapters;i++){
+        NSData *body=expanded&&i?UTF8([NSString stringWithFormat:@"<html xmlns='http://www.w3.org/1999/xhtml'><head><title>Test</title></head><body><p>Chapter %u. %@</p></body></html>",i,padding]):Chapter(i);
+        append(ChapterName(i),body);
+        // More than eight interleaved core records make a non-coalesced
+        // unattended preview exceed its request budget.
+        if(expanded)append([NSString stringWithFormat:@"Text/preview%u.css",i],UTF8(@"p { line-height: 1.4; }"));
+        if(!compact)append([NSString stringWithFormat:@"Text/cover%u.png",i],[NSMutableData dataWithLength:i+1==chapters?66*1024:8]);
     }
+    if(compact)for(unsigned i=0;i<chapters;i++)
+        append([NSString stringWithFormat:@"Text/cover%u.png",i],[NSMutableData dataWithLength:i+1==chapters?66*1024:8]);
     uint32_t start=(uint32_t)archive.length;
     [archive appendData:directory];
     U32(archive,0x06054b50);U16(archive,0);U16(archive,0);U16(archive,entries);U16(archive,entries);
     U32(archive,(uint32_t)directory.length);U32(archive,start);U16(archive,0);
-    return archive;
+    return valid?archive:nil;
 }
 
 @interface RBFixtureRanges : RBRangeClient
@@ -129,6 +153,121 @@ static BOOL Warm(RBRemotePublication *book,NSString *folder) {
     [gate lock];while(!done&&[gate waitUntilDate:deadline]){}
     BOOL completed=done;[gate unlock];
     return completed;
+}
+
+static NSDictionary *CompactPreviewFirstPage(NSString *baseFolder) {
+    NSMutableDictionary *report=[NSMutableDictionary dictionary];
+    NSRange audio;NSUInteger bootstrap;
+    NSData *fixture=Fixture(&audio,&bootstrap,YES,NO);
+    NSURL *url=[NSURL URLWithString:[NSString stringWithFormat:@"https://fixture.invalid/%@.epub",[NSUUID UUID].UUIDString]];
+    RBFixtureRanges *client=[[RBFixtureRanges alloc] initWithURL:url session:nil];
+    client.bytes=fixture;client.audio=audio;
+    unsigned char hash[CC_SHA256_DIGEST_LENGTH];CC_SHA256(fixture.bytes,(CC_LONG)fixture.length,hash);
+    NSMutableString *digest=[NSMutableString string];
+    for(unsigned i=0;i<sizeof(hash);i++)[digest appendFormat:@"%02x",hash[i]];
+    client.fixtureHash=digest;
+    RBFixturePublication *book=[[RBFixturePublication alloc] initWithURL:url session:nil];
+    [book setValue:client forKey:@"client"];
+    NSString *folder=[baseFolder stringByAppendingPathComponent:@"compact-first-page"];
+    NSFileManager *fm=[NSFileManager defaultManager];
+    @try {
+        BOOL created=[fm createDirectoryAtPath:folder withIntermediateDirectories:YES attributes:nil error:nil];
+        [book beginPreview];
+        BOOL ready=created&&[book prepare:nil];
+        RBTextAudit *reader=ready?[book openForReading:nil]:nil;
+        NSArray *core=reader?[[RBArchiveService new] entriesForArchive:book.structurePath error:nil]:nil;
+        BOOL compactTextIncluded=[core containsObject:ChapterName(0)]&&[core containsObject:ChapterName(1)];
+        BOOL indexReady=reader.chapterPaths.count==7;
+        BOOL firstCached=reader&&[book hasCachedChapter:ChapterName(0) inFolder:reader.cache];
+        BOOL nextCached=reader&&[book hasCachedChapter:ChapterName(1) inFolder:reader.cache];
+        uint64_t compactRecords=0;
+        for(NSString *member in core){uint64_t record=0;[book chapter:member expandedBytes:NULL recordBytes:&record];compactRecords+=record;}
+        NSUInteger requests=client.requests;
+        uint64_t expected=(uint64_t)MIN((uint64_t)client.size,65557ULL)+bootstrap+compactRecords;
+        NSDictionary *page=reader?[reader renderChapter:ChapterName(0) error:nil]:nil;
+        NSString *text=page[@"selectableText"]?:page[@"text"];
+        report[@"compactPreviewIncludesCompactTextInCoalescedRange"]=@(compactTextIncluded);
+        report[@"compactPreviewPreparesIndex"]=@(indexReady);
+        report[@"compactPreviewCachesFirstChapter"]=@(firstCached);
+        report[@"compactPreviewCachesAdjacentTextForCompactEdition"]=@(nextCached);
+        report[@"compactPreviewUsesThreeBoundedRequests"]=@(requests==3);
+        report[@"compactPreviewTransfersOnlyStructureAndCompactText"]=@(client.sent==expected);
+        report[@"compactPreviewDoesNotFetchNarration"]=@(!client.soundBytes);
+        report[@"compactPreviewRendersFirstPageFromCache"]=@(page&&[text containsString:@"Chapter 0."]&&client.requests==requests);
+        BOOL ok=YES;for(NSNumber *value in report.allValues)ok=ok&&value.boolValue;
+        report[@"ok"]=@(ok);
+    }@finally {
+        [book cancel];
+        NSString *root=[book valueForKey:@"root"];
+        if(root.lastPathComponent.length==64&&[root.stringByDeletingLastPathComponent.lastPathComponent isEqual:@"MinstrelOnline-v1"])
+            [fm removeItemAtPath:root error:nil];
+        [fm removeItemAtPath:folder error:nil];
+    }
+    return report;
+}
+
+static NSDictionary *ExpandedCompactPreview(void) {
+    NSRange audio;NSUInteger bootstrap;
+    NSData *fixture=Fixture(&audio,&bootstrap,YES,YES);
+    if(!fixture)return @{@"expandedPreviewFixtureCreated":@NO,@"ok":@NO};
+    NSMutableDictionary *report=[NSMutableDictionary dictionary];
+    NSURL *url=[NSURL URLWithString:[NSString stringWithFormat:@"https://fixture.invalid/%@.epub",[NSUUID UUID].UUIDString]];
+    RBFixtureRanges *client=[[RBFixtureRanges alloc] initWithURL:url session:nil];
+    client.bytes=fixture;client.audio=audio;
+    RBFixturePublication *book=[[RBFixturePublication alloc] initWithURL:url session:nil];
+    [book setValue:client forKey:@"client"];
+    NSCondition *gate=[book valueForKey:@"gate"];
+    @try {
+        [book beginPreview];
+        // Do not call prepare: until the speculative work has finished.
+        // Foreground adoption clears previewOnly and would hide the budget
+        // regression caused by splitting this compact transfer into 13 jobs.
+        NSDate *deadline=[NSDate dateWithTimeIntervalSinceNow:15];
+        [gate lock];
+        while([[book valueForKey:@"preparing"] boolValue]&&[gate waitUntilDate:deadline]){}
+        BOOL completed=![[book valueForKey:@"preparing"] boolValue];
+        BOOL previewOnly=[[book valueForKey:@"previewOnly"] boolValue];
+        RBTextAudit *index=completed?[book valueForKey:@"preparedIndex"]:nil;
+        [gate unlock];
+        uint64_t expanded=0,records=0;
+        if(completed)for(NSUInteger i=0;i<12;i++){
+            uint64_t size=0,record=0;
+            [book chapter:ChapterName(i) expandedBytes:&size recordBytes:&record];
+            expanded+=size;records+=record;
+        }
+        NSArray *core=index?[[RBArchiveService new] entriesForArchive:book.structurePath error:nil]:nil;
+        NSUInteger styles=0;
+        for(NSString *member in core)if([member.lastPathComponent hasPrefix:@"preview"]&&[member.pathExtension isEqual:@"css"])styles++;
+        BOOL firstCached=index&&[book hasCachedChapter:ChapterName(0) inFolder:index.cache];
+        NSUInteger requests=client.requests;
+        uint64_t sent=client.sent;
+        // A failed preview must remain a failed test; never rescue it with
+        // a foreground open before inspecting the background result.
+        RBTextAudit *reader=index?[book openForReading:nil]:nil;
+        NSDictionary *page=reader?[reader renderChapter:ChapterName(0) error:nil]:nil;
+        NSString *text=page[@"selectableText"]?:page[@"text"];
+        report[@"expandedPreviewCompletedWithoutForegroundAdoption"]=@(completed&&previewOnly);
+        report[@"expandedPreviewCoversOverTwoMiBExpandedText"]=@(expanded>2*1024*1024ULL&&expanded<12*1024*1024ULL&&records<2*1024*1024ULL);
+        report[@"expandedPreviewCoalescesTwelveInterleavedCoreRecords"]=@(styles==12&&[core containsObject:ChapterName(11)]);
+        report[@"expandedPreviewPreparesIndexInBackground"]=@(index.chapterPaths.count==12&&reader==index);
+        report[@"expandedPreviewCachesFirstChapter"]=@(firstCached);
+        report[@"expandedPreviewUsesThreeBoundedRequests"]=@(requests==3&&sent<=65557ULL+2*1024*1024ULL);
+        report[@"expandedPreviewDoesNotFetchNarration"]=@(!client.soundBytes);
+        report[@"expandedPreviewRendersFirstPageFromCache"]=@(page&&[text containsString:@"Chapter 0."]&&client.requests==requests&&client.sent==sent);
+        BOOL ok=YES;for(NSNumber *value in report.allValues)ok=ok&&value.boolValue;
+        report[@"ok"]=@(ok);
+    }@finally {
+        [book cancel];
+        NSDate *deadline=[NSDate dateWithTimeIntervalSinceNow:5];
+        [gate lock];
+        while([[book valueForKey:@"preparing"] boolValue]&&[gate waitUntilDate:deadline]){}
+        BOOL idle=![[book valueForKey:@"preparing"] boolValue];
+        [gate unlock];
+        NSString *root=idle?[book valueForKey:@"root"]:nil;
+        if(idle&&root.lastPathComponent.length==64&&[root.stringByDeletingLastPathComponent.lastPathComponent isEqual:@"MinstrelOnline-v1"])
+            [[NSFileManager defaultManager] removeItemAtPath:root error:nil];
+    }
+    return report;
 }
 
 static BOOL WarmCancelled(RBRemotePublication *book,RBFixtureRanges *client,NSString *folder) {
@@ -304,7 +443,7 @@ static NSDictionary *Exercise(void) {
     NSURL *url=[NSURL URLWithString:[NSString stringWithFormat:@"https://fixture.invalid/%@.epub",[NSUUID UUID].UUIDString]];
     NSRange audio;NSUInteger prefix;
     RBFixtureRanges *client=[[RBFixtureRanges alloc] initWithURL:url session:nil];
-    client.bytes=Fixture(&audio,&prefix);client.audio=audio;
+    client.bytes=Fixture(&audio,&prefix,NO,NO);client.audio=audio;
     RBFixturePublication *book=[[RBFixturePublication alloc] initWithURL:url session:nil];
     [book setValue:client forKey:@"client"];
     NSFileManager *fm=[NSFileManager defaultManager];
@@ -318,6 +457,14 @@ static NSDictionary *Exercise(void) {
         checks[@"onlineBootstrapSkipsNarration"]=@(core.count==4&&[core containsObject:Package]&&
             [book.members containsObject:Sound]&&![core containsObject:Sound]&&
             ![core containsObject:ChapterName(1)]&&client.requests==2&&client.sent==prefix+65557&&!client.soundBytes);
+        NSDictionary *compact=CompactPreviewFirstPage(folder);
+        checks[@"onlineCompactPreviewPrioritizesFirstVisibleChapter"]=compact[@"ok"]?:@NO;
+        for(NSString *key in compact)if(![key isEqual:@"ok"])
+            checks[[NSString stringWithFormat:@"onlineCompactPreview.%@",key]]=compact[key];
+        NSDictionary *expandedPreview=ExpandedCompactPreview();
+        checks[@"onlineExpandedCompactPreviewPreparedInBackground"]=expandedPreview[@"ok"]?:@NO;
+        for(NSString *key in expandedPreview)if(![key isEqual:@"ok"])
+            checks[[NSString stringWithFormat:@"onlineExpandedCompactPreview.%@",key]]=expandedPreview[key];
         NSString *style=[folder stringByAppendingPathComponent:@"Text/style.css"];
         checks[@"onlineCompactRepairAvoidsNetwork"]=@([book materialize:@"Text/style.css" inFolder:folder error:nil]&&
             Damage(style,4)&&[book materialize:@"Text/style.css" inFolder:folder error:nil]&&

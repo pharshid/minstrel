@@ -46,6 +46,76 @@ static NSMutableDictionary *RBCaptionMetrics(UITextView *view,UIFont *font,CGFlo
     return metrics;
 }
 
+#ifdef RB_IOS6
+// Inspect the positions produced by the actual pre-TextKit UITextView.
+// A text round-trip alone cannot detect an invisible control drawn as tofu.
+static NSDictionary *RBCaptionControlGeometry(UITextView *view,NSUInteger boundary,BOOL hasControl) {
+    [view setNeedsLayout];[view layoutIfNeeded];
+    UITextPosition *begin=view.beginningOfDocument;
+    UITextPosition *before=[view positionFromPosition:begin offset:(NSInteger)boundary];
+    UITextPosition *after=[view positionFromPosition:begin offset:(NSInteger)(boundary+(hasControl?1:0))];
+    UITextPosition *end=view.endOfDocument;
+    CGRect start=begin?[view caretRectForPosition:begin]:CGRectNull;
+    CGRect left=before?[view caretRectForPosition:before]:CGRectNull;
+    CGRect right=after?[view caretRectForPosition:after]:CGRectNull;
+    CGRect finish=end?[view caretRectForPosition:end]:CGRectNull;
+    BOOL valid=isfinite(start.origin.x)&&isfinite(start.origin.y)&&start.size.height>0&&
+        isfinite(left.origin.x)&&isfinite(left.origin.y)&&left.size.height>0&&
+        isfinite(right.origin.x)&&isfinite(right.origin.y)&&right.size.height>0&&
+        isfinite(finish.origin.x)&&isfinite(finish.origin.y)&&finish.size.height>0&&
+        fabs(finish.origin.y-start.origin.y)<.25&&finish.origin.x-start.origin.x>50;
+    return @{@"valid":@(valid),@"font":view.font.fontName?:@"",@"before":NSStringFromCGRect(left),
+        @"after":NSStringFromCGRect(right),@"end":NSStringFromCGRect(finish),
+        @"advance":@(valid?right.origin.x-left.origin.x:0),@"lineAdvance":@(valid?right.origin.y-left.origin.y:0),
+        @"endX":@(valid?finish.origin.x:0),@"endY":@(valid?finish.origin.y:0)};
+}
+
+static NSDictionary *RBCaptionValidateWordJoiner(NSMutableDictionary *checks) {
+    NSString *source=@"meantime\u2060—to see what";
+    NSString *display=@"meantime\uFEFF—to see what";
+    NSString *without=@"meantime—to see what";
+    NSMutableArray *fonts=[NSMutableArray new];
+    BOOL allFonts=YES;
+    for(NSString *family in RBReadingFontFamilies()){
+        RBCaptionsView *mapped=[[RBCaptionsView alloc] initWithFrame:CGRectMake(0,0,768,200)];
+        RBCaptionsView *plain=[[RBCaptionsView alloc] initWithFrame:mapped.bounds];
+        RBCaptionsView *raw=[[RBCaptionsView alloc] initWithFrame:mapped.bounds];
+        NSDictionary *options=@{@"fontFamily":family,@"fontSize":@32,@"theme":@"night"};
+        for(RBCaptionsView *probe in @[mapped,plain,raw])[probe applyReadingOptions:options];
+        [mapped showText:source cueIdentifier:@"joiner" chapterTitle:@""];
+        [plain showText:without cueIdentifier:@"plain" chapterTitle:@""];
+        [raw showText:without cueIdentifier:@"raw" chapterTitle:@""];
+        // Bypass the compatibility presentation only in this diagnostic view.
+        raw.textView.text=source;
+        for(RBCaptionsView *probe in @[mapped,plain,raw]){[probe setNeedsLayout];[probe layoutIfNeeded];}
+        NSDictionary *mappedGeometry=RBCaptionControlGeometry(mapped.textView,8,YES);
+        NSDictionary *plainGeometry=RBCaptionControlGeometry(plain.textView,8,NO);
+        NSDictionary *rawGeometry=RBCaptionControlGeometry(raw.textView,8,YES);
+        BOOL valid=[mappedGeometry[@"valid"] boolValue]&&[plainGeometry[@"valid"] boolValue];
+        BOOL invisible=valid&&fabs([mappedGeometry[@"advance"] doubleValue])<.25&&fabs([mappedGeometry[@"lineAdvance"] doubleValue])<.25&&
+            fabs([mappedGeometry[@"endX"] doubleValue]-[plainGeometry[@"endX"] doubleValue])<.25&&
+            fabs([mappedGeometry[@"endY"] doubleValue]-[plainGeometry[@"endY"] doubleValue])<.25;
+        BOOL exact=[mapped.captionText isEqual:source]&&[mapped.textView.text isEqual:display]&&[plain.textView.text isEqual:without]&&[raw.textView.text isEqual:source];
+        checks[[NSString stringWithFormat:@"classicWordJoinerInvisible_%@",family]]=@(invisible&&exact);
+        allFonts=allFonts&&invisible&&exact;
+        [fonts addObject:@{@"family":family,@"mapped":mappedGeometry,@"withoutControl":plainGeometry,@"rawWordJoiner":rawGeometry,@"invisible":@(invisible),@"exactStrings":@(exact)}];
+    }
+    NSString *mixed=@"meantime\u2060—to see what\n\nمتن فارسی می\u200Cماند. 👩🏽\u200D🚀. e\u0301, co\u00ADoperate.\nTail.";
+    NSString *mixedDisplay=@"meantime\uFEFF—to see what\n\nمتن فارسی می\u200Cماند. 👩🏽\u200D🚀. e\u0301, co\u00ADoperate.\nTail.";
+    RBCaptionsView *probe=[[RBCaptionsView alloc] initWithFrame:CGRectMake(0,0,768,400)];
+    [probe showText:mixed cueIdentifier:@"book/chapter/cue" chapterTitle:@"Chapter Three"];
+    [probe layoutIfNeeded];
+    checks[@"classicWordJoinerPreservesSourceAndOffsets"]=@([probe.captionText isEqual:mixed]&&[probe.textView.text isEqual:mixedDisplay]&&probe.captionText.length==probe.textView.text.length&&[probe.cueIdentifier isEqual:@"book/chapter/cue"]);
+    checks[@"classicWordJoinerPreservesOtherUnicode"]=@([probe.textView.text isEqual:mixedDisplay]&&[[probe.textView.text componentsSeparatedByString:@"\n"] count]==4);
+    NSRange selection=[mixed rangeOfString:@"to see what"];
+    probe.textView.selectedRange=selection;
+    [probe applyReadingOptions:@{@"fontFamily":@"Georgia",@"fontSize":@32,@"theme":@"night"}];[probe layoutIfNeeded];
+    BOOL sameCue=![probe showText:mixed cueIdentifier:@"book/chapter/cue" chapterTitle:@"Chapter Three"];
+    checks[@"classicWordJoinerPreservesSelectionOnAppearanceChange"]=@(sameCue&&NSEqualRanges(probe.textView.selectedRange,selection)&&[probe.captionText isEqual:mixed]&&[probe.textView.text isEqual:mixedDisplay]);
+    return @{@"allFontsInvisible":@(allFonts),@"fonts":fonts,@"sourceUnit":@0x2060,@"presentationUnit":@0xFEFF,@"measurement":@"Native UITextView caret advance and full-line geometry; raw WORD JOINER is diagnostic only."};
+}
+#endif
+
 NSDictionary *RBValidateCaptionsView(void) {
     NSCAssert([NSThread isMainThread],@"Caption view validation requires the main thread");
     NSMutableDictionary *checks=[NSMutableDictionary new];
@@ -55,6 +125,9 @@ NSDictionary *RBValidateCaptionsView(void) {
     BOOL shown=[view showText:exact cueIdentifier:@"book-a/chapter-1/cue-1" chapterTitle:@"Chapter One"];
     [view layoutIfNeeded];
     NSMutableDictionary *details=[NSMutableDictionary dictionary];
+#ifdef RB_IOS6
+    details[@"wordJoiner"]=RBCaptionValidateWordJoiner(checks);
+#endif
     details[@"unicode"]=RBCaptionTextDetails(view.textView,exact);
     BOOL nativeExact=[view.textView.text isEqualToString:exact]&&[view.textView.attributedText.string isEqualToString:exact];
     checks[@"exactUnicodeCaption"]=@(shown&&[view.captionText isEqualToString:exact]&&nativeExact);

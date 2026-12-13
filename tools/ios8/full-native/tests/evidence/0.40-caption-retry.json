@@ -1,0 +1,189 @@
+{
+  "artifacts": {
+    "checks": {
+      "bytes": 2544465,
+      "candidate": "minstrel-040-caption-checks-r2/MinstrelText.ipa",
+      "delivery_verifier_passed": true,
+      "reproduced_objects": 203,
+      "sha256": "0a5ab95209349e8889c55f6c160a7b76f36a39592ee7adfa61cd4008456b952f",
+      "two_path_reproduction_passed": true,
+      "unsigned_sha256": "9cf94d145f2474aa153e46655e2d734afa4e8fbf54441b6f9d592b495a88ce86"
+    },
+    "reader": {
+      "bytes": 2422892,
+      "candidate": "minstrel-040-caption-reader-r2/MinstrelText.ipa",
+      "delivery_verifier_passed": true,
+      "reproduced_objects": 201,
+      "sha256": "29853234659dcf890e509934eab5b4a6d827c20180de2fb1c27d1ba2ddea5e0f",
+      "two_path_reproduction_passed": true,
+      "unsigned_sha256": "a8e40e24763120996bb88c5976a0fc335f21e5e519b5ed4dace3c21e45666f1e"
+    }
+  },
+  "caption": {
+    "checks": {
+      "classicWordJoinerInvisible_Georgia": true,
+      "classicWordJoinerInvisible_Helvetica": true,
+      "classicWordJoinerInvisible_Libron": true,
+      "classicWordJoinerInvisible_Palatino": true,
+      "classicWordJoinerPreservesOtherUnicode": true,
+      "classicWordJoinerPreservesSelectionOnAppearanceChange": true,
+      "classicWordJoinerPreservesSourceAndOffsets": true
+    },
+    "native_font_geometry": [
+      {
+        "family": "Libron",
+        "invisible": true,
+        "native_font": "Libron-Regular",
+        "native_geometry_valid": true,
+        "points": 32,
+        "presentation_advance": 0.0,
+        "presentation_end_x": 368.0,
+        "raw_word_joiner_advance": 32.0,
+        "without_control_end_x": 368.0
+      },
+      {
+        "family": "Georgia",
+        "invisible": true,
+        "native_font": "Georgia",
+        "native_geometry_valid": true,
+        "points": 32,
+        "presentation_advance": 0.0,
+        "presentation_end_x": 335.0,
+        "raw_word_joiner_advance": 32.0,
+        "without_control_end_x": 335.0
+      },
+      {
+        "family": "Palatino",
+        "invisible": true,
+        "native_font": "Palatino-Roman",
+        "native_geometry_valid": true,
+        "points": 32,
+        "presentation_advance": 0.0,
+        "presentation_end_x": 340.0,
+        "raw_word_joiner_advance": 32.0,
+        "without_control_end_x": 340.0
+      },
+      {
+        "family": "Helvetica",
+        "invisible": true,
+        "native_font": "Helvetica",
+        "native_geometry_valid": true,
+        "points": 32,
+        "presentation_advance": 0.0,
+        "presentation_end_x": 343.0,
+        "raw_word_joiner_advance": 0.0,
+        "without_control_end_x": 343.0
+      }
+    ],
+    "new_screenshot_captured": false,
+    "presentation_unit": "U+FEFF",
+    "scope": "iOS 6 caption presentation only; logical source and UTF-16 offsets retained. No EPUB, SMIL or font asset edits.",
+    "source_unit": "U+2060"
+  },
+  "date": "2026-12-13",
+  "date_timezone": "Asia/Tehran",
+  "device_suites": {
+    "reader": "passed",
+    "reliability": "passed"
+  },
+  "historical_only": {
+    "additional_prior_device_suites": [
+      "catalog-synthetic",
+      "appearance",
+      "smil",
+      "plain"
+    ],
+    "prior_opening_and_final_page_screenshots": true,
+    "windows_native_c_suites_passed": 14,
+    "windows_python_tests_passed": 99,
+    "windows_python_tests_ran": 100,
+    "windows_python_tests_skipped": 1,
+    "windows_python_tests_unavailable_missing_libxml2_headers": 11
+  },
+  "host": {
+    "linux_native_c_suites_passed": 24,
+    "linux_python_tests_passed": 111,
+    "synthetic_reading_store_restore_passed": true,
+    "warnings_as_errors": true
+  },
+  "keychain": {
+    "available": false,
+    "initialStatus": -25308,
+    "ok": true,
+    "storageExercised": true
+  },
+  "online_preview_checks": {
+    "onlineCompactPreview.compactPreviewCachesAdjacentTextForCompactEdition": true,
+    "onlineCompactPreview.compactPreviewCachesFirstChapter": true,
+    "onlineCompactPreview.compactPreviewDoesNotFetchNarration": true,
+    "onlineCompactPreview.compactPreviewIncludesCompactTextInCoalescedRange": true,
+    "onlineCompactPreview.compactPreviewPreparesIndex": true,
+    "onlineCompactPreview.compactPreviewRendersFirstPageFromCache": true,
+    "onlineCompactPreview.compactPreviewTransfersOnlyStructureAndCompactText": true,
+    "onlineCompactPreview.compactPreviewUsesThreeBoundedRequests": true,
+    "onlineCompactPreviewPrioritizesFirstVisibleChapter": true,
+    "onlineExpandedCompactPreview.expandedPreviewCachesFirstChapter": true,
+    "onlineExpandedCompactPreview.expandedPreviewCoalescesTwelveInterleavedCoreRecords": true,
+    "onlineExpandedCompactPreview.expandedPreviewCompletedWithoutForegroundAdoption": true,
+    "onlineExpandedCompactPreview.expandedPreviewCoversOverTwoMiBExpandedText": true,
+    "onlineExpandedCompactPreview.expandedPreviewDoesNotFetchNarration": true,
+    "onlineExpandedCompactPreview.expandedPreviewPreparesIndexInBackground": true,
+    "onlineExpandedCompactPreview.expandedPreviewRendersFirstPageFromCache": true,
+    "onlineExpandedCompactPreview.expandedPreviewUsesThreeBoundedRequests": true,
+    "onlineExpandedCompactPreviewPreparedInBackground": true,
+    "onlineMemoryPressureCancelsQueuedWarmup": true
+  },
+  "ordinary_reader": {
+    "fresh_durable_data_backup_completed": false,
+    "installed_or_upgraded": false,
+    "live_moby_dick_network_measurement": false,
+    "restore_rehearsal_completed": false,
+    "server_position_write": false
+  },
+  "schema": 1,
+  "status": "development_acceptance_not_release",
+  "synthetic_wifi": {
+    "Mbps1": 38.0769629906027,
+    "Mbps2": 34.33620202271252,
+    "Mbps3": 32.643633625403005,
+    "browseIndexed": true,
+    "bytes": 84094247,
+    "chapters": 145,
+    "diskVerifySeconds": 3.1833857499877922,
+    "finished_at_utc": "2026-12-13T19:35:17Z",
+    "firstAudioSeconds": 3.430311416668701,
+    "firstRenderSeconds": 3.304681708337739,
+    "indexSeconds": 3.1168728333432227,
+    "injected_faults_tested": false,
+    "metadataSeconds": 1.8611697916785488,
+    "ok": true,
+    "primedRenderSeconds": 0.11662570832413621,
+    "requests": 21,
+    "retries": 0,
+    "rounds": 1,
+    "sampled": true,
+    "scope": "Synthetic endpoint. Native worker rendering, not visible UIKit latency. Transfer rate excludes later independent disk reread.",
+    "selected": 1,
+    "server_summary": {
+      "injected_faults": 0,
+      "payload_bytes": 84508874,
+      "peak_simultaneous": 3,
+      "ranges": 32,
+      "resumed_bytes": 0,
+      "reused_requests": 27,
+      "tls_connections": 5,
+      "whole": 0
+    },
+    "started_at_utc": "2026-12-13T19:34:49Z",
+    "structureBytes": 150225,
+    "temporary_server_exited": true,
+    "totalMbps": 35.17258497714625
+  },
+  "target": {
+    "architecture": "armv7",
+    "bundle_build": "41",
+    "bundle_version": "0.39.1",
+    "ios": "6.1.3",
+    "model": "iPad2,6"
+  }
+}

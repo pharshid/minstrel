@@ -93,9 +93,10 @@ static NSString *Digest(CC_SHA256_CTX *context) {
     [preview setValue:NSUUID.UUID.UUIDString forKey:@"source"];
     [preview beginPreview];
     NSCondition *gate=[preview valueForKey:@"gate"];
-    NSDate *deadline=[NSDate dateWithTimeIntervalSinceNow:20];
+    NSDate *deadline=[NSDate dateWithTimeIntervalSinceNow:45];
     [gate lock];while([[preview valueForKey:@"preparing"] boolValue]&&[gate waitUntilDate:deadline]){}
-    BOOL indexed=[preview valueForKey:@"preparedIndex"]!=nil;[gate unlock];
+    BOOL indexed=[preview valueForKey:@"preparedIndex"]!=nil;
+    [gate unlock];
     double tap=[NSProcessInfo processInfo].systemUptime;
     RBTextAudit *ready=[preview openForReading:&issue];
     NSDictionary *page=ready?[ready renderChapter:ready.chapterPaths.firstObject error:&issue]:nil;
