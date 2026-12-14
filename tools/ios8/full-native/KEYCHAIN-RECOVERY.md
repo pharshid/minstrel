@@ -29,7 +29,39 @@ permits another explicit save attempt. Unavailable, malformed or
 different-account records do not permit retry to overwrite them. Temporary
 login remains available. The four retry decision checks passed on device.
 
-## Remaining signing prerequisite
+## Verified alternative for the current jailbroken iPad
+
+The 14 December 2026 experiment reused the exact tested unsigned Checks
+archive. The only modified member was its executable. The existing ldid
+tool and installation path accepted a locally generated, stable app
+identity with two entitlements: its exact application identifier and its
+own single matching Keychain group. No Apple profile, new Cydia package,
+system security change, wildcard, or other application's access group
+was used.
+
+The physical reader suite passed with Keychain available. Missing items
+returned -25300, add/read/update/delete succeeded, all four disposable
+accessibility probes passed, and the original device-only session policy
+and origin isolation remained intact. The new isolated cold seed/restore
+suites verified a synthetic session across distinct process IDs and
+mailbox sessions; the restore deleted the record, confirmed item-not-found
+and removed the non-secret marker. See
+[local Keychain evidence](tests/evidence/0.40-local-keychain.json).
+
+For this specific local deployment, opt in to the stable private identity
+with the builder's `--ios6 --local-keychain` flag. The normal builder
+remains unchanged unless that flag is selected. Reader and Checks have
+distinct exact app groups. Preserve the local namespace across upgrades;
+do not change it or reuse it for another application. The local identifier
+is not an Apple-issued development identity. Use the authorized Apple
+signing path below for other environments.
+
+The physical cold tests are `keychain-seed keychain-restore` in the
+isolated USB runner. Run them together on the same Checks installation.
+They intentionally require working Keychain storage; a session-only
+configuration does not pass persistent authentication.
+
+## Apple signing alternative (not required on the verified device)
 
 Apple documents that the application identifier supplies the default
 Keychain access group. Obtain a genuine, unexpired development provisioning
@@ -117,4 +149,4 @@ References:
 - https://libimobiledevice.org/docs/libimobiledevice/latest/misagent_8h_a3969a3d55aa44f19540b9d6753b2ad2c.html
 
 See tests/evidence/0.40-keychain-diagnosis.json for sanitized acceptance
-and exact artifact digests. Persistent authentication is not yet fixed.
+and exact artifact digests. The original unsigned diagnostic failed; the local iPad solution is recorded above.

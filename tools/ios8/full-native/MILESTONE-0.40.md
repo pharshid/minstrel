@@ -30,10 +30,10 @@
 - [x] Exercise the actual isolated-device Keychain path. The current run returned `errSecInteractionNotAllowed (-25308)` and retained the session-only fallback.
 - [x] Confirm on the foreground, unlocked iPad that default, WhenUnlocked, WhenUnlockedThisDeviceOnly and AfterFirstUnlockThisDeviceOnly synthetic Keychain adds/queries return -25308, while complete-protection file read/write succeeds. Filtered Security service diagnostics matched missing-entitlement errors during the reader suite. The iOS 6 provisioning inventory contains zero profiles. See [KEYCHAIN-RECOVERY.md](KEYCHAIN-RECOVERY.md).
 - [x] Implement read-only secure-storage retry and safe same-account/missing-record decision checks; isolated reader and full host checks pass. This does not resolve persistent Keychain access.
-- [ ] Determine the actual iOS 6.1.3 Keychain access-group requirement with a supported signing identity and matching application identifier.
+- [x] Verify app-only local signing on this already-jailbroken iOS 6.1.3 device. The matching application identifier and exact private Keychain group restored access without system changes.
 - [x] Prepare the isolated Apple signing helper and verify its offline profile authorization and unsigned-package gates.
-- [ ] Execute profile/entitlement-aware Apple signing when a genuine developer-supplied identity and profile are available; the helper has not yet been run on macOS, and iOS 6.1.3 compatibility remains unverified.
-- [ ] Verify add/read/update/delete and readback after a fresh process on the isolated Checks bundle.
+- [ ] Optional Apple-provisioned signing for other environments remains unverified. The current jailbroken device uses the verified app-only local signing option.
+- [x] Verify add/read/update/delete and readback after a fresh process on the isolated Checks bundle. The synthetic session survived distinct process IDs and was removed with confirmed cleanup.
 - [ ] Verify expiry, server-side token rejection, account switch, origin switch, interrupted approval and recovery.
 - [x] Keep session-only login available and clearly explain when persistent sign-in is unavailable. Actual secure-storage acceptance remains a separate gate.
 
@@ -114,3 +114,5 @@
 - The retry's actual Keychain path still returned -25308 (errSecInteractionNotAllowed), with available=false and storageExercised=true. The origin/schema and session-only fallback checks passed; persistent add/read/update/delete and fresh-process recovery remain unaccepted. No signing identity or access group was fabricated.
 - Ordinary-reader backup remains pending. Review of the historical Windows upgrade helpers confirmed coverage of Documents, Application Support, Preferences and MinstrelTransfers, but their backup is coupled to an old 0.39-to-0.39.1 installation and is not a suitable backup-only command. A fresh quiescent durable-data snapshot, exact restoration of every persistent database, decoded preferences and transfer-state conservation are required separately.
 - No ordinary reader installation, ordinary durable-data backup/restore rehearsal, live Moby Dick network measurement, personal publication transfer or server position write occurred. A current authenticated session is needed for any interactive live-book check. Other unchecked 0.40 workstreams are not accepted by this caption retry.
+
+- Local Keychain acceptance on 14 December 2026: isolated reader and cold seed/restore passed with local app-only entitlements. Default, WhenUnlocked, WhenUnlockedThisDeviceOnly and AfterFirstUnlockThisDeviceOnly probes all succeeded. No real account or system security change was involved. Host 24 C / 235 Python and matching delivery checks passed; see [0.40-local-keychain.json](tests/evidence/0.40-local-keychain.json). The ordinary candidate is separate from pending cache work.

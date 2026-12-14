@@ -20,3 +20,7 @@ BOOL RBStorytellerSameOrigin(NSURL *origin, NSURL *url);
 RBStorytellerLoginController *RBStorytellerValidationLogin(NSURL *origin,void (^observe)(NSDictionary *),void (^completion)(RBStorytellerSession *));
 NSDictionary *RBStorytellerLoginNativeValidation(void);
 NSDictionary *RBStorytellerKeychainNativeValidation(void);
+
+#ifdef RB_VALIDATION_MAILBOX
+NSDictionary *RBStorytellerKeychainRestartValidation(BOOL restore);
+#endif

@@ -20,6 +20,26 @@
     "notes": "Requires the reader and timed-plain EPUBs. Check the complete report including search, bookmarks, annotations, captions, secondary controls and local OPDS responses."
   },
   {
+    "name": "keychain-seed",
+    "args": [
+      "--verify-native-keychain-seed"
+    ],
+    "report": "native-keychain-seed.plist",
+    "timeout": 60,
+    "group": "cold",
+    "notes": "Save a synthetic device-only session under a fresh reserved .invalid origin; retain the receipt and require readyForProcessTermination."
+  },
+  {
+    "name": "keychain-restore",
+    "args": [
+      "--verify-native-keychain-restore"
+    ],
+    "report": "native-keychain-restore.plist",
+    "timeout": 60,
+    "group": "cold",
+    "notes": "Run after keychain-seed in a different process. Verify the exact synthetic record, remove it and confirm item-not-found. No network or personal session is used."
+  },
+  {
     "name": "catalog-synthetic",
     "args": [
       "--verify-native-catalog",

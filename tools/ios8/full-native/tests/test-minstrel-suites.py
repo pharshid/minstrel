@@ -159,6 +159,18 @@ class SuiteContract(unittest.TestCase):
                 self.assertEqual(s["report"], f"native-{stem}.plist")
         self.assertEqual([s["name"] for s in self.rows if s["name"] in cold], cold)
 
+    def test_keychain_restart_pair(self):
+        names = [s["name"] for s in self.rows]
+        self.assertLess(names.index("keychain-seed"), names.index("keychain-restore"))
+        for phase in ("seed", "restore"):
+            suite = self.by_name["keychain-" + phase]
+            self.assertEqual(suite["group"], "cold")
+            self.assertEqual(suite["args"], ["--verify-native-keychain-" + phase])
+            self.assertEqual(suite["report"], "native-keychain-" + phase + ".plist")
+            self.assertNotIn("reference", suite)
+        self.assertIn("RBStorytellerKeychainRestartValidation", self.sources["main.m"])
+        self.assertIn('@"fixture-keychain-cold-restart"', self.sources["RBStorytellerLogin.m"])
+
     def test_audiobook_variants(self):
         variants = [("", [], "automatic"), ("-background", ["--audiobook-background"], "background"),
                     ("-seed", ["--audiobook-persistence=seed"], "cold"),

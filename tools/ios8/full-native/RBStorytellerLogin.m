@@ -671,6 +671,70 @@ static NSDictionary *KeychainProtectionProbes(void) {
     return results;
 }
 
+#ifdef RB_VALIDATION_MAILBOX
+// Cold mailbox tests use only a reserved, freshly generated .invalid origin
+// and a fixed synthetic credential. The marker contains no session secret.
+// A failed cleanup retains the marker so the same test record can be reviewed.
+NSDictionary *RBStorytellerKeychainRestartValidation(BOOL restore) {
+    NSMutableDictionary *report=[@{@"ok":@NO,@"restore":@(restore)} mutableCopy];
+    if(![[NSBundle mainBundle].bundleIdentifier isEqual:@"local.dev.minstreltext.validation"])return report;
+    NSString *path=[[NSSearchPathForDirectoriesInDomains(NSDocumentDirectory,NSUserDomainMask,YES) firstObject]
+        stringByAppendingPathComponent:@"minstrel-keychain-restart-marker.plist"];
+    NSFileManager *fm=[NSFileManager defaultManager];
+    NSString *token=@"fixture-keychain-cold-restart";
+    NSDictionary *identity=@{@"id":@"fixture-cold-account",@"username":@"Fixture"};
+    NSNumber *pid=@([NSProcessInfo processInfo].processIdentifier);
+    NSDictionary *marker=nil;
+    if(restore){
+        NSDictionary *attrs=[fm attributesOfItemAtPath:path error:nil];
+        if(![attrs[NSFileType] isEqual:NSFileTypeRegular]||[attrs[NSFileSize] unsignedLongLongValue]>4096)return report;
+        marker=[NSDictionary dictionaryWithContentsOfFile:path];
+    }else{
+        if([fm fileExistsAtPath:path])return report;
+        marker=@{@"nonce":NSUUID.UUID.UUIDString.lowercaseString,@"seedPID":pid};
+    }
+    NSString *nonce=marker[@"nonce"];
+    NSNumber *seedPID=marker[@"seedPID"];
+    if(![nonce isKindOfClass:[NSString class]]||![[[NSUUID alloc] initWithUUIDString:nonce].UUIDString.lowercaseString isEqual:nonce]||
+       ![seedPID isKindOfClass:[NSNumber class]]||seedPID.intValue<=0)return report;
+    NSURL *origin=RBStorytellerOrigin([NSString stringWithFormat:@"https://fixture-cold-%@.invalid",nonce]);
+    if(!origin)return report;
+    NSDictionary *expected=@{@"version":@1,@"origin":origin.absoluteString,@"token":token,
+        @"userID":identity[@"id"],@"username":identity[@"username"]};
+    OSStatus status=errSecSuccess;
+    NSDictionary *existing=ReadRemembered(origin,&status);
+    report[@"readStatus"]=@(status);report[@"pid"]=pid;report[@"seedPID"]=seedPID;
+    if(restore){
+        BOOL distinct=![pid isEqual:seedPID];
+        BOOL equal=status==errSecSuccess&&[existing isEqual:expected];
+        report[@"freshProcess"]=@(distinct);report[@"recordMatches"]=@(equal);
+        if(!distinct||!equal)return report;
+        OSStatus removed=ForgetRemembered(origin,token,identity[@"id"]);
+        OSStatus after=errSecSuccess;NSDictionary *left=ReadRemembered(origin,&after);
+        BOOL cleaned=removed==errSecSuccess&&!left&&after==errSecItemNotFound;
+        report[@"deleteStatus"]=@(removed);report[@"afterStatus"]=@(after);
+        report[@"recordRemoved"]=@(cleaned);
+        BOOL markerRemoved=cleaned&&[fm removeItemAtPath:path error:nil];
+        report[@"markerRemoved"]=@(markerRemoved);
+        report[@"ok"]=@(distinct&&equal&&cleaned&&markerRemoved);
+    }else{
+        if(existing||status!=errSecItemNotFound||![marker writeToFile:path atomically:YES])return report;
+        RBStorytellerSession *session=[[RBStorytellerSession alloc] initWithOrigin:origin token:token identity:identity];
+        OSStatus saved=[session remember];[session invalidate];
+        OSStatus after=errSecSuccess;NSDictionary *loaded=ReadRemembered(origin,&after);
+        BOOL ready=saved==errSecSuccess&&after==errSecSuccess&&[loaded isEqual:expected];
+        report[@"saveStatus"]=@(saved);report[@"afterStatus"]=@(after);
+        report[@"readyForProcessTermination"]=@(ready);report[@"ok"]=@(ready);
+        if(!ready){
+            if([loaded isEqual:expected])ForgetRemembered(origin,token,identity[@"id"]);
+            OSStatus finalStatus=errSecSuccess;
+            if(!ReadRemembered(origin,&finalStatus)&&finalStatus==errSecItemNotFound)[fm removeItemAtPath:path error:nil];
+        }
+    }
+    return report;
+}
+#endif
+
 NSDictionary *RBStorytellerKeychainNativeValidation(void) {
     NSMutableDictionary *report=[NSMutableDictionary dictionary];
     NSMutableDictionary *checks=[NSMutableDictionary dictionary];report[@"checks"]=checks;

@@ -183,3 +183,7 @@ Persistent Keychain access remains unaccepted: the retry returned `errSecInterac
 ## 0.40 Keychain diagnosis — 14 December 2026
 
 See [KEYCHAIN-RECOVERY.md](KEYCHAIN-RECOVERY.md) and [sanitized evidence](tests/evidence/0.40-keychain-diagnosis.json). This separately built candidate from the committed caption-update baseline passed 24 host C suites, 220 Python cases, ARMv7/iOS 6 delivery verification and the isolated reader suite. Four synthetic Keychain accessibility configurations failed with -25308 despite foreground state and successful protected-file readback. The Security service emitted missing-entitlement markers during the reader suite. The device has zero installed provisioning profiles. The retry/recovery change is tested, but real persistent authentication remains blocked; no ordinary reader was installed and the unrelated cache work is excluded.
+
+## 0.40 local-device Keychain acceptance
+
+The existing jailbroken iPad accepts the opt-in app-only local identity. The isolated reader passed with persistent Keychain available, and the cold seed/restore pair verified a synthetic session across distinct processes and confirmed its deletion. The host runner passed 24 C suites and 235 Python cases. Both local IPA bundles passed delivery verification. Exact package digests and limitations: [0.40-local-keychain.json](tests/evidence/0.40-local-keychain.json). This is not Apple-provisioned signing; no real Storyteller session or other application data was accessed.

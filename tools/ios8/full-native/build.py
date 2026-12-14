@@ -21,7 +21,9 @@ targets.add_argument("--ios6",dest="ios6",action="store_true",help="build the de
 targets.add_argument("--ios8",dest="ios6",action="store_false",help="build the optional iOS 8 reader")
 parser.set_defaults(ios6=True)
 parser.add_argument("--validation-bundle",action="store_true",help="package an isolated test app; never replaces the ordinary reader")
+parser.add_argument("--local-keychain",action="store_true",help="opt in to the app-only local Keychain identity for the existing jailbroken iOS 6 test device; not Apple provisioning")
 a=parser.parse_args()
+if a.local_keychain and not a.ios6:parser.error("--local-keychain is limited to the iOS 6 device")
 minimum_os="6.1" if a.ios6 else "8.0"
 target="armv7-apple-ios"+minimum_os
 here=Path(__file__).resolve().parent
@@ -333,7 +335,17 @@ def write_ipa(ipa):
                 archive.writestr(entry, path.read_bytes(), zipfile.ZIP_DEFLATED)
 
 write_ipa(build/"MinstrelText-unsigned.ipa")
-sp.run([str(a.signer),"-S","-Hsha1",str(app/"NativeText")],check=True)
+sign_option="-S"
+if a.local_keychain:
+    from local_keychain_identity import local_keychain_entitlements
+    entitlements=local_keychain_entitlements(info["CFBundleIdentifier"])
+    entitlements_path=build/"MinstrelText-local-entitlements.plist"
+    entitlements_path.write_bytes(plistlib.dumps(entitlements))
+    sign_option="-S"+str(entitlements_path)
+sp.run([str(a.signer),sign_option,"-Hsha1",str(app/"NativeText")],check=True)
+if a.local_keychain:
+    actual=plistlib.loads(sp.check_output([str(a.signer),"-e",str(app/"NativeText")]))
+    if actual!=entitlements:raise SystemExit("Local app entitlements did not verify")
 ipa=build/"MinstrelText.ipa"
 write_ipa(ipa)
 print("IPA:",ipa,ipa.stat().st_size,"bytes")

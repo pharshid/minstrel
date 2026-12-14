@@ -3977,6 +3977,11 @@ UIViewController *RBSTMakeLiveReader(void){
     }
     NSArray *args=[@[@"NativeText"] arrayByAddingObjectsFromArray:suite[@"args"]];
     RBSetValidationArguments(args);
+    if([args containsObject:@"--verify-native-keychain-seed"]||[args containsObject:@"--verify-native-keychain-restore"]){
+        BOOL restore=[args containsObject:@"--verify-native-keychain-restore"];
+        NSDictionary *result=RBStorytellerKeychainRestartValidation(restore);
+        return [result writeToFile:RBReportPath(restore?@"native-keychain-restore.plist":@"native-keychain-seed.plist") atomically:YES];
+    }
     if([name isEqual:@"storyteller-network"]){
         // The interface-only probe is synchronous. Keep server arguments out
         // of the mailbox, even when running the signed test bundle.

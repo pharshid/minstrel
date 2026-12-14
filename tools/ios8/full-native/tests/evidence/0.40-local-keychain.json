@@ -1,0 +1,144 @@
+{
+  "baseCommit": "39e2d7589cb62ed05c2a982c8d33f04b5523e3aa",
+  "date": "2026-12-14",
+  "firstReaderSuitePassed": true,
+  "host": {
+    "deliveryVerification": true,
+    "nativeCSuites": 24,
+    "passed": true,
+    "pythonCases": 235
+  },
+  "keychain": {
+    "applicationState": 0,
+    "available": true,
+    "checks": {
+      "keychainDeviceOnlyRoundTrip": 1,
+      "keychainRecordRequiresExactOriginAndValidSchema": 1,
+      "keychainRetryAllowsMissingRecord": true,
+      "keychainRetryAllowsSameAccount": true,
+      "keychainRetryRejectsDifferentAccount": 1,
+      "keychainRetryRejectsUnavailableRecord": 1,
+      "keychainScopeUsesBundleAndNonsynchronizingOrigin": 1,
+      "keychainSeparateOriginNotReadable": 1,
+      "keychainSignOutDeletesMatchingSavedSession": 1,
+      "keychainStaleSessionCannotEraseReplacement": 1,
+      "keychainTestRecordRemoved": 1,
+      "keychainUpdateReadback": 1,
+      "sessionOnlySignOutNeverRequiresKeychain": 1
+    },
+    "initialStatus": -25300,
+    "protectedDataAvailable": true,
+    "protectionProbes": {
+      "afterFirstUnlockDeviceOnly": {
+        "add": 0,
+        "after": -25300,
+        "before": -25300,
+        "delete": 0,
+        "equal": true,
+        "read": 0
+      },
+      "completeProtectionFile": {
+        "errorCode": 0,
+        "protectionAttribute": "NSFileProtectionComplete",
+        "readEqual": true,
+        "removed": true,
+        "write": true
+      },
+      "default": {
+        "add": 0,
+        "after": -25300,
+        "before": -25300,
+        "delete": 0,
+        "equal": true,
+        "read": 0
+      },
+      "whenUnlocked": {
+        "add": 0,
+        "after": -25300,
+        "before": -25300,
+        "delete": 0,
+        "equal": true,
+        "read": 0
+      },
+      "whenUnlockedDeviceOnly": {
+        "add": 0,
+        "after": -25300,
+        "before": -25300,
+        "delete": 0,
+        "equal": true,
+        "read": 0
+      }
+    },
+    "saveStatus": 0,
+    "storageExercised": true,
+    "storageProbe": {
+      "addStatus": 0,
+      "attributesQueryAfterAdd": 0,
+      "attributesQueryBeforeAdd": -25300,
+      "combinedQueryAfterAdd": 0,
+      "combinedQueryBeforeAdd": -25300,
+      "dataQueryAfterAdd": 0,
+      "dataQueryBeforeAdd": -25300,
+      "deleteStatus": 0,
+      "nonceOnly": true,
+      "roundtrip": true
+    }
+  },
+  "limitations": [
+    "Only isolated Checks has executed the persistent-session tests; no actual Storyteller token or account was written.",
+    "The local namespace is specific to the existing jailbroken device and is not Apple provisioning or proof of compatibility elsewhere.",
+    "Ordinary reader candidate is built, but this evidence does not claim installation or personal account acceptance.",
+    "No pending cache-budget changes are included."
+  ],
+  "localIdentityPolicy": {
+    "appleIssued": false,
+    "extraEntitlements": false,
+    "newCydiaPackages": false,
+    "separateExactGroups": true,
+    "stablePrefix": "D4CB584E87",
+    "systemSecurityChanges": false,
+    "wildcard": false
+  },
+  "packages": {
+    "initialResignedChecks": {
+      "bytes": 2549331,
+      "sha256": "1209abcef79f7d55dcf666ef99f184e848ff6419b51cb870f5a827aaeefc3fe2"
+    },
+    "readerCandidate": {
+      "bytes": 2428340,
+      "sha256": "0a22a984379ff9a51ce99930f8724dcc04f7ba4b13a3c8ae3da1ecb8083a8bc4"
+    },
+    "restartChecks": {
+      "bytes": 2551556,
+      "sha256": "ee6d9a8f47eae620fb86f6a2cb94cc8ac8c16284c61ad6898c0adf61fa48c26d"
+    }
+  },
+  "restart": {
+    "distinctProcessAndMailboxSession": true,
+    "restore": {
+      "afterStatus": -25300,
+      "deleteStatus": 0,
+      "freshProcess": true,
+      "markerRemoved": true,
+      "ok": 1,
+      "readStatus": 0,
+      "recordMatches": true,
+      "recordRemoved": true,
+      "restore": true
+    },
+    "seed": {
+      "afterStatus": 0,
+      "ok": true,
+      "readStatus": -25300,
+      "readyForProcessTermination": true,
+      "restore": false,
+      "saveStatus": 0
+    }
+  },
+  "scope": "already-jailbroken local iPad, app-only identity",
+  "target": {
+    "arch": "ARMv7",
+    "model": "iPad2,6",
+    "os": "6.1.3"
+  }
+}

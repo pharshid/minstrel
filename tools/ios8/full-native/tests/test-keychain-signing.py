@@ -116,6 +116,24 @@ class SigningTests(unittest.TestCase):
 
 
 
+class LocalIdentityTests(unittest.TestCase):
+    def test_disjoint_app_only_groups(self):
+        import sys
+        from pathlib import Path
+        sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
+        from local_keychain_identity import BUNDLES, LOCAL_PREFIX, local_keychain_entitlements
+        groups=[]
+        for bundle in BUNDLES:
+            identifier=LOCAL_PREFIX+"."+bundle
+            expected={"application-identifier":identifier,"keychain-access-groups":[identifier]}
+            self.assertEqual(local_keychain_entitlements(bundle),expected)
+            self.assertEqual(local_keychain_entitlements(bundle),expected)
+            groups.append(identifier)
+        self.assertNotEqual(*groups)
+        with self.assertRaises(ValueError):
+            local_keychain_entitlements("com.apple.example")
+
+
 class UnsignedPackageTests(unittest.TestCase):
     def package(self, *, signed=False, bundle=BUNDLE, extra=None, symlink=False, damaged=False):
         info = {
