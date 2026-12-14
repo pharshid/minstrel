@@ -27,15 +27,15 @@
 - [x] Audit the existing origin-scoped Keychain session implementation, expiry/rejection handling, explicit sign-out and session-only fallback.
 - [x] Confirm no plaintext credential persistence or shared URL credential storage.
 - [x] Identify the signing limitation: shipped reader and Checks binaries have no embedded entitlements; historical device evidence records `errSecMissingEntitlement (-34018)`.
-- [x] Exercise the actual isolated-device Keychain path. The current run returned `errSecInteractionNotAllowed (-25308)` and retained the session-only fallback.
-- [x] Confirm on the foreground, unlocked iPad that default, WhenUnlocked, WhenUnlockedThisDeviceOnly and AfterFirstUnlockThisDeviceOnly synthetic Keychain adds/queries return -25308, while complete-protection file read/write succeeds. Filtered Security service diagnostics matched missing-entitlement errors during the reader suite. The iOS 6 provisioning inventory contains zero profiles. See [KEYCHAIN-RECOVERY.md](KEYCHAIN-RECOVERY.md).
-- [x] Implement read-only secure-storage retry and safe same-account/missing-record decision checks; isolated reader and full host checks pass. This does not resolve persistent Keychain access.
+- [x] Exercise the actual isolated-device Keychain path. The initial unsigned package returned errSecInteractionNotAllowed (-25308); this diagnosis was superseded by the verified app-only local signing identity below.
+- [x] Confirm on the foreground, unlocked iPad that default, WhenUnlocked, WhenUnlockedThisDeviceOnly and AfterFirstUnlockThisDeviceOnly synthetic Keychain adds/queries return -25308, while complete-protection file read/write succeeds. Filtered Security service diagnostics matched missing-entitlement errors during the reader suite. The iOS 6 provisioning inventory contains zero profiles. See [KEYCHAIN-RECOVERY.md](KEYCHAIN-RECOVERY.md). This was the pre-fix state; all four classes subsequently passed with local app-only entitlements.
+- [x] Implement read-only secure-storage retry and safe same-account/missing-record decision checks; isolated reader and full host checks pass. The local signing correction subsequently restored persistent access.
 - [x] Verify app-only local signing on this already-jailbroken iOS 6.1.3 device. The matching application identifier and exact private Keychain group restored access without system changes.
 - [x] Prepare the isolated Apple signing helper and verify its offline profile authorization and unsigned-package gates.
 - [ ] Optional Apple-provisioned signing for other environments remains unverified. The current jailbroken device uses the verified app-only local signing option.
 - [x] Verify add/read/update/delete and readback after a fresh process on the isolated Checks bundle. The synthetic session survived distinct process IDs and was removed with confirmed cleanup.
 - [ ] Verify expiry, server-side token rejection, account switch, origin switch, interrupted approval and recovery.
-- [x] Keep session-only login available and clearly explain when persistent sign-in is unavailable. Actual secure-storage acceptance remains a separate gate.
+- [x] Keep session-only login available and clearly explain when persistent sign-in is unavailable. Persistent storage now passes synthetic add/read/update/delete and fresh-process recovery on this jailbroken device; real-account approval remains pending.
 
 ### B. Instant remote reading
 
@@ -48,13 +48,13 @@
 
 ### C. Intelligent bounded caching
 
-- [ ] Audit current chapter, artwork and narration cache budgets, eviction and lifecycle behavior.
+- [x] Audit and implement current chapter, artwork and narration cache budgets and eviction. Chapter/artwork materialization targets 64 MiB / 64 evictable files per publication; immutable structure files and protected active resources are excluded. Audio archives target two 64 MiB slots, with a 128 MiB free-space reserve for speculative prefetch. Protected active resources can temporarily exceed these targets.
 - [x] Use the last chapter-navigation direction to prioritize adjacent text and narration preparation; forward and backward order have explicit boundary behavior.
 - [x] Add a memory-warning hook that invalidates queued speculative chapter/artwork/audio preparation while allowing an already active bounded fetch to finish.
-- [ ] Bound memory, disk use, concurrent requests and outstanding callbacks under iOS 6 constraints.
-- [ ] Verify cache invalidation for edition, account, origin, render-profile and style changes.
+- [x] Add eviction targets, bounded per-member extraction, per-batch range scheduling and queued-warmup cancellation under iOS 6 constraints. Physical synthetic LRU, active-audio protection, 1/2/3-lane sampling and warmup cancellation checks passed.
+- [-] Audit edition/account/origin cache identity and structure/index reuse. The online reading key includes source identity, origin, account, book and edition validators; multi-style/render-profile invalidation and lifecycle stress remain pending.
 - [x] Add portable C ordering tests and an isolated-device fixture that cancels warmup during a fetch; `onlineMemoryPressureCancelsQueuedWarmup` passed.
-- [ ] Complete broader memory/disk/concurrency budget and physical memory-warning/background/foreground stress checks.
+- [ ] Complete full 64 MiB / 64-file saturation, aggregate cross-queue concurrency, actual OS memory-warning, and extended background/foreground stress checks. Eviction targets permit temporary exceptions for protected/active resources.
 
 ### D. Opt-in synchronization
 
@@ -90,19 +90,24 @@
 - [x] Build ordinary reader and isolated Checks bundle for iOS 6.1 / ARMv7 (201 and 203 native source files respectively).
 - [x] Verify pinned dependencies, deterministic two-path IPA/object builds and reader/Checks bundle separation. Both fresh retry reproducibility runs and the delivery verifier passed.
 - [x] Refresh the deterministic source-package archive after the caption and first-page fixes. Its external manifest records the exact exported commit, archive SHA-256 and tested candidate digests. The earlier `71f574954c13` archive remains historical.
-- [x] Run native Windows MinGW C suites (14 passed, including the new cache policy) and 100 Windows Python cases (99 passed, one skipped). Eleven additional cases could not initialize because Windows MinGW lacks libxml2 development headers; those cases passed in the complete 111-test Linux run.
+- [ ] Refresh the deterministic source-package archive after the local-Keychain and bounded-cache commits.
+- [x] Run native Windows MinGW C suites (14 passed, including the bounded-cache policy) and 222 Windows Python cases (218 passed, four skipped). Eleven libxml2-dependent cases could not initialize because Windows MinGW lacks development headers; those cases passed in the complete Linux host runner. Two offline OPDS cases were not included in the Windows subset.
 - [x] Run isolated iPad Checks suites: reliability, reader, catalog-synthetic, appearance, SMIL and plain EPUB all passed.
 - [x] Run offline synthetic Storyteller position and synchronization fixtures. No server position write was attempted.
-- [ ] Obtain a fresh consistent backup of ordinary reader Documents, preferences, application support and transfer state.
-- [ ] Rehearse restore on a copy and compare database integrity, exact rows, book digest, positions, notes, bookmarks and preferences.
-- [x] Install the candidate only into isolated Checks and verify physical-device launch. Earlier candidates supplied first- and final-page screenshots and sufficient final-page ink checks; no new screenshot is claimed for the caption retry.
+- [x] Obtain fresh consistent ordinary-reader backups before each in-place upgrade, covering Documents, preferences, application support and transfer state (six files, approximately 1.236 GB each).
+- [x] Rehearse restoration on independent host copies: two SQLite databases, 346 rows on the first update, 367 on cache r2 and 372 on cache r3, two reopens each, all six files and publication digest verified.
+- [x] Install cache-budget candidates into isolated Checks and verify physical-device launch. The separate local-Keychain and bounded-cache reader candidates were upgraded in place after their own backup/rehearsal gates. Earlier candidates supplied first- and final-page screenshots and sufficient final-page ink checks; no new screenshot is claimed for the cache-budget candidate.
 - [x] Repeat synthetic physical-device acceptance on the caption retry candidate: native worker first-section render 3.305 seconds cold and 0.117 seconds prepared; transfer rate 35.17 Mbps, one selected lane, 21 requests and zero retries. Independent disk verification took 3.183 seconds afterward. Visible UIKit presentation latency remains unmeasured.
 - [ ] Measure ordinary Moby Dick cold/prepared open, adjacent navigation and memory; a current authenticated session is required.
 - [x] Update user guide, transfer guide, verification, source-package instructions, remote validation and implementation-plan cross-reference.
-- [x] Export only from a clean committed tree; verify ZIP CRC, commit marker and every payload SHA-256. The allowlist includes 403 source/resource files and only the selected sanitized retry evidence, plus two archive metadata files.
+- [x] The previous caption source archive was exported from a clean committed tree and verified.
+- [ ] Export the current cache-budget source from a clean committed tree; verify ZIP CRC, commit marker and every payload SHA-256 with only selected sanitized evidence.
 - [ ] Produce release manifest and SHA-256 sums; retain the prior release and verified rollback artifacts.
-- [ ] Upgrade ordinary Minstrel Text in place only after all required pre-upgrade checks pass.
-- [ ] Re-verify ordinary app identity, personal library and user data after upgrade.
+- [x] Upgrade ordinary Minstrel Text in place with the local-Keychain candidate after the fresh backup and restore rehearsal; the bounded-cache r2 candidate was subsequently upgraded in place after a second backup/rehearsal.
+- [x] Re-verify ordinary app identity, normal startup, publication bytes, reading/listening fields, databases and preferences after both the local-Keychain and bounded-cache r2 updates. The atomic range-summary r3 follow-up has also passed installation and preservation review.
+- [x] Capture a new complete backup and rehearse restore before installing the cache-budget reader candidate (six files, 1,236,155,730 bytes; two databases, 367 rows, two reopens).
+- [x] Install the cache-budget reader candidate in place. Normal startup rendered 31,957 characters / 492 lines with zero audio-session activation; complete postlaunch data was reviewed. The strict comparison flagged only RBLastPublicationPath relocation, independently verified against the identical publication bytes and current app container.
+- [x] Install the follow-up atomic range-summary reader build after a fresh six-file backup (1,236,155,728 bytes), independent two-database restore rehearsal (372 rows, two reopens), normal startup and postlaunch preservation review. Its Checks counterpart passed reader and reliability on the physical iPad.
 
 ## Current execution notes
 
@@ -111,8 +116,12 @@
 - The fresh synthetic Wi-Fi retry downloaded, fsynced and independently re-read 84,094,247 bytes with the expected SHA-256. It used 21 transfer requests, zero retries and one selected lane after sampling all three options. The transfer rate was 35.17 Mbps; the subsequent disk reread took 3.183 seconds. Native worker first render took 3.305 seconds cold and 0.117 seconds from a prepared preview. Visible UIKit presentation latency and live Moby Dick performance were not measured. The temporary server exited successfully and its listener was confirmed absent. No fault was injected in this run.
 - The paired iPad was directly recognized by Windows Mobile Hotspot after reconnection. Dynamic pairing and normal TLS verification remained enabled. The earlier exact health probe passed HTTP 200/57 bytes without trust changes.
 - Earlier candidates passed catalog-synthetic, appearance, SMIL and plain EPUB and supplied the opening/final-page screenshots. Those results remain historical. The 31 synthetic fixtures were digest-verified and reused unchanged. Earlier Windows verification passed 14 MinGW C suites; 100 Python cases ran, with 99 passed and one skipped. Eleven additional cases lacked Windows libxml2 headers and passed in the full Linux runner.
-- The retry's actual Keychain path still returned -25308 (errSecInteractionNotAllowed), with available=false and storageExercised=true. The origin/schema and session-only fallback checks passed; persistent add/read/update/delete and fresh-process recovery remain unaccepted. No signing identity or access group was fabricated.
-- Ordinary-reader backup remains pending. Review of the historical Windows upgrade helpers confirmed coverage of Documents, Application Support, Preferences and MinstrelTransfers, but their backup is coupled to an old 0.39-to-0.39.1 installation and is not a suitable backup-only command. A fresh quiescent durable-data snapshot, exact restoration of every persistent database, decoded preferences and transfer-state conservation are required separately.
-- No ordinary reader installation, ordinary durable-data backup/restore rehearsal, live Moby Dick network measurement, personal publication transfer or server position write occurred. A current authenticated session is needed for any interactive live-book check. Other unchecked 0.40 workstreams are not accepted by this caption retry.
+- The initial unsigned Keychain candidate returned -25308 and the Security service reported missing-entitlement markers. The local app-only identity fixed the issue: all four accessibility probes and actual isolated add/read/update/delete passed; a synthetic session survived distinct process IDs and was removed. The ordinary reader uses its own stable private group. No Apple profile, shared group or system security change was used.
+- The local-Keychain ordinary-reader candidate was installed after a fresh snapshot and host restore rehearsal. A subsequent cache-budget candidate was also upgraded in place after a second fresh six-file backup and independent restore rehearsal (1,236,155,730 bytes, two SQLite databases, 367 rows, two reopens). Its normal startup rendered 31,957 characters / 492 lines with zero audio activation. Postlaunch review confirmed only RBLastPublicationPath relocation to the new app container; publication bytes, reading/listening fields, databases and all other preference values were preserved.
+- Both ordinary reader and isolated Checks cache-budget r3 candidates are installed separately. The ordinary reader passed its fresh backup/restore gate and postlaunch preservation review. No live Moby Dick network measurement, personal publication transfer or server position write occurred. A real Storyteller sign-in and explicit Remember this iPad selection remain the account-level acceptance gate. Other unchecked 0.40 workstreams are not accepted by these candidates.
 
 - Local Keychain acceptance on 14 December 2026: isolated reader and cold seed/restore passed with local app-only entitlements. Default, WhenUnlocked, WhenUnlockedThisDeviceOnly and AfterFirstUnlockThisDeviceOnly probes all succeeded. No real account or system security change was involved. Host 24 C / 235 Python and matching delivery checks passed; see [0.40-local-keychain.json](tests/evidence/0.40-local-keychain.json). The ordinary candidate is separate from pending cache work.
+
+- 14 December 2026 cache-budget candidate: Linux passed 24 native C suites and 235 Python cases with warnings as errors. Windows MinGW passed 14 C suites and 222 Python cases (218 passed, four skipped); 11 libxml2-dependent cases were unavailable due missing Windows development headers. Reader (201 objects) and Checks (203 objects) builds reproduced across two staging paths. Physical Checks r3 reader/reliability suites passed all four cache assertions. The ordinary reader r3 atomic range-summary follow-up is installed, reproducible and preserved; strict comparison found only the independently verified container-path relocation. See tests/evidence/0.40-cache-budget.json.
+
+- Bounded-cache acceptance on 14 December 2026: 64 MiB / 64-file materialized LRU, two 64 MiB audio slots, 128 MiB free-space reserve, active-audio protection, and adaptive 1/2/3 range scheduling passed the isolated iPad Checks reader suite. Full cache saturation and actual OS memory-warning/background stress remain pending. See [cache evidence](tests/evidence/0.40-cache-budget.json).

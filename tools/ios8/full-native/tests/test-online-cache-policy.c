@@ -27,6 +27,16 @@ int main(void) {
     size_t output[3];
     assert(RBOnlineCacheNeighborOrder(0,1,1,NULL)==0);
     assert(RBOnlineCacheNeighborOrder(8,8,1,output)==0);
-    puts("direction-aware bounded online cache policy passed");
+    const uint64_t MiB=1024ULL*1024;
+    assert(RBOnlineCacheAudioPrefetchCount(128*MiB,3)==0);
+    assert(RBOnlineCacheAudioPrefetchCount(128*MiB+64*MiB-1,3)==0);
+    assert(RBOnlineCacheAudioPrefetchCount(128*MiB+64*MiB,3)==1);
+    assert(RBOnlineCacheAudioPrefetchCount(128*MiB+128*MiB,3)==2);
+    assert(RBOnlineCacheAudioPrefetchCount(128*MiB+192*MiB,3)==2);
+    assert(RBOnlineCacheAudioPrefetchCount(128*MiB+512*MiB,1)==1);
+    assert(RBOnlineCacheAudioPrefetchCount(128*MiB+512*MiB,2)==2);
+    assert(RBOnlineCacheAudioPrefetchCount(128*MiB+512*MiB,9)==2);
+    assert(RBOnlineCacheAudioPrefetchCount(128*MiB+512*MiB,0)==0);
+    puts("direction-aware storage/bandwidth-bounded online cache policy passed");
     return 0;
 }

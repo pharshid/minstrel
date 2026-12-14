@@ -19,13 +19,16 @@ Include the following paths, using an explicit file allowlist:
 | Path | Included files |
 | --- | --- |
 | `tools/ios8/full-native/` | All `.c`, `.h`, `.m`, `.py`, `.md` and `.opf` files, including this guide, application and validation sources, fixture generators, host tests, and both experiment source directories. |
-| `tools/ios8/full-native/RBOnlineCachePolicy.c`, `RBOnlineCachePolicy.h` | Portable direction-aware neighboring chapter ordering used by online cache preparation. |
-| `tools/ios8/full-native/tests/test-online-cache-policy.c` | Boundary and direction regression tests for the cache-ordering policy. |
+| `tools/ios8/full-native/RBOnlineCachePolicy.c`, `RBOnlineCachePolicy.h` | Portable direction-aware chapter ordering and free-space / measured-bandwidth-aware narration prefetch policy. |
+| `tools/ios8/full-native/tests/test-online-cache-policy.c` | Boundary, direction, free-space and audio-slot regression tests for online cache policy. |
 | `tools/ios8/full-native/tests/minstrel-suites.json` | Test names, flags, time limits and report paths shared by the host and the isolated validation app. |
 | `tools/ios8/full-native/tests/evidence/0.40-caption-retry.json` | Explicitly selected sanitized caption/preview/transfer acceptance for the retry candidate. No raw device reports, private paths, credentials or publication contents. |
 | `tools/ios8/full-native/tests/evidence/0.40-reader-update.json` | Subsequent ordinary-reader backup, host restore rehearsal, in-place update and preservation evidence for that exact candidate. Keep the earlier retry summary as a historical stage. |
 | `tools/ios8/full-native/tests/evidence/0.40-local-keychain.json` | Sanitized local-device Keychain and cross-process acceptance; no private account, device identifier, signing key or profile. |
 | `tools/ios8/full-native/tests/evidence/0.40-local-keychain-reader-update.json` | Sanitized local Keychain reader upgrade, fresh backup, restore rehearsal and startup review. |
+| `tools/ios8/full-native/tests/evidence/0.40-cache-budget.json` | Sanitized host, deterministic build, and isolated-device bounded-cache verification. |
+| `tools/ios8/full-native/tests/evidence/0.40-cache-reader-update.json` | Sanitized fresh backup, host restore rehearsal, in-place cache-reader upgrade and postlaunch preservation review. |
+| `tools/ios8/full-native/tests/evidence/0.40-cache-r3-reader-update.json` | Sanitized atomic range-summary follow-up deployment and independent preservation review. |
 | `tools/ios8/full-native/fonts/libron/` | Pinned upstream Libron v0.33 four standard TTF faces, OFL.txt and provenance README. These are app resources, not private media or generated build artifacts. |
 | `tools/ios8/native/` | `RBArchiveService.h`, `RBArchiveService.m`, `RBArchiveService.limits.h`. |
 | `cordova/src_plugins/readbeyond-plugin-unzipper/src/ios/MiniZip/` | `crypt.h`, `ioapi.c`, `ioapi.h`, `unzip.c`, `unzip.h`, `zip.c`, `zip.h`, with their source notices intact. |

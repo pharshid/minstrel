@@ -1,0 +1,109 @@
+{
+  "backup": {
+    "fresh": true,
+    "fullContainer": true,
+    "snapshot": {
+      "bytes": 1236155728,
+      "files": 6,
+      "osPreferenceLinks": 2,
+      "presentRoots": 4
+    }
+  },
+  "baseCommit": "fd49bbb8fb99411dfce2a63867ad21ab785306b8",
+  "candidate": {
+    "bytes": 2434870,
+    "rollbackSHA256": "290424804eaec2109cfd596ab3301960bcaac8e24caaad4d9343bb51d4684b02",
+    "sha256": "ca4cc1367b801c99a32cbf2d000a90d18a7ce8e955cb8083ca78121b88e9cb3b"
+  },
+  "date": "2026-12-14",
+  "installation": {
+    "build": "41",
+    "bundle": "local.dev.minstreltext",
+    "bytes_verified": 1236155728,
+    "files_verified": 6,
+    "installer_complete": true,
+    "phase": "postinstall-data-verified",
+    "postinstall_data_verified": true,
+    "preinstall_data_verified": true,
+    "restored_to_device": false,
+    "status": "complete",
+    "uninstalled": false,
+    "version": "0.39.1"
+  },
+  "limitations": [
+    "The strict comparison retains its difference result; independent review verified the saved path relocation to the current app container, the identical publication bytes and all other preference values.",
+    "No live account authorization, live Moby Dick performance measurement or server position write occurred.",
+    "Development candidate still advertises 0.39.1/build 41."
+  ],
+  "normalStartup": {
+    "audioSession": {
+      "activationAttempts": 0,
+      "activationSuccesses": 0,
+      "ownsActivation": false,
+      "reusedActivations": 0
+    },
+    "freshStartup": true,
+    "indexCacheHit": true,
+    "layoutLines": 492,
+    "pageCount": 22,
+    "readySeconds": 13.74691383332538,
+    "renderedCharacters": 31957,
+    "structureCacheHit": true
+  },
+  "postlaunchSnapshot": {
+    "bytes": 1236155728,
+    "files": 6,
+    "osPreferenceLinks": 2,
+    "presentRoots": 4
+  },
+  "restoreRehearsal": {
+    "bytes_verified": 1236155728,
+    "complete_file_verification": true,
+    "files_verified": 6,
+    "os_preference_links_recorded": 2,
+    "preferences_verified": 1,
+    "restored_reopens": 2,
+    "restored_to_device": false,
+    "sqlite_databases_verified": 2,
+    "sqlite_rows_verified": 372,
+    "status": "complete"
+  },
+  "review": {
+    "all_other_preferences_typed_exact": true,
+    "audioActivationAttempts": 0,
+    "current_container_path_verified": true,
+    "normalStartupRendered": true,
+    "only_relocated_preference": "RBLastPublicationPath",
+    "publication_bytes_exact": true,
+    "publication_relative_path_exact": true,
+    "reading_and_listening_fields_preserved": true,
+    "sqlite_databases_compared": 2,
+    "status": "reviewed",
+    "strict_comparison_retained": true,
+    "strict_difference_codes": [
+      "preferences_values_changed"
+    ]
+  },
+  "strictPreservation": {
+    "allowedStartupChanges": [
+      "reopened_position_timestamp",
+      "reopened_position_implicit_rowid",
+      "catalog_derived_table_rows",
+      "catalog_derived_table_rows",
+      "catalog_derived_table_rows"
+    ],
+    "completeFileVerification": true,
+    "sqliteDatabasesCompared": 2,
+    "status": "different",
+    "strictDifferenceCodes": [
+      "preferences_values_changed"
+    ]
+  },
+  "target": {
+    "build": "41",
+    "bundle": "local.dev.minstreltext",
+    "model": "iPad2,6",
+    "os": "6.1.3",
+    "version": "0.39.1"
+  }
+}

@@ -1,0 +1,113 @@
+{
+  "baseCommit": "fd49bbb8fb99411dfce2a63867ad21ab785306b8",
+  "builds": {
+    "checksObjectsReproduced": 203,
+    "checksR2": {
+      "bytes": 2570485,
+      "sha256": "2b5d04edaeeac1aad28c1bb07d06e7f9307fa9a1fd97f361992ade91dd968935"
+    },
+    "checksR2Reproducible": true,
+    "checksR3AtomicFollowup": {
+      "bytes": 2570485,
+      "sha256": "edb4f728f64cdecf2189b647d332ec02d344506c4fe9bcd96e08b45d50723f63"
+    },
+    "checksR3Reproducible": true,
+    "deliveryVerification": true,
+    "readerObjectsReproduced": 201,
+    "readerR2": {
+      "bytes": 2434842,
+      "sha256": "290424804eaec2109cfd596ab3301960bcaac8e24caaad4d9343bb51d4684b02"
+    },
+    "readerR2Reproducible": true,
+    "readerR3AtomicFollowup": {
+      "bytes": 2434870,
+      "sha256": "ca4cc1367b801c99a32cbf2d000a90d18a7ce8e955cb8083ca78121b88e9cb3b"
+    },
+    "readerR3Reproducible": true
+  },
+  "date": "2026-12-14",
+  "host": {
+    "linux": {
+      "nativeCSuites": 24,
+      "passed": true,
+      "pythonCases": 235,
+      "warningsAsErrors": true
+    },
+    "windows": {
+      "libxmlDependentCasesUnavailable": 11,
+      "libxmlUnavailableReason": "MinGW development headers not installed",
+      "nativeMinGWCSuites": 14,
+      "offlineOPDSCasesNotRun": 2,
+      "pythonCases": 222,
+      "pythonPassed": 218,
+      "pythonSkipped": 4
+    }
+  },
+  "implementation": {
+    "audioCache": {
+      "freeSpaceReserveBytes": 134217728,
+      "maximumArchiveBytes": 67108864,
+      "maximumSlots": 2,
+      "prefetchSlotsBoundedBy": [
+        "free storage",
+        "measured range concurrency",
+        "currently active audio resources"
+      ]
+    },
+    "materializedCache": {
+      "eviction": "least-recently-used",
+      "excludes": [
+        "immutable structure entries",
+        "audio archives",
+        "unknown files"
+      ],
+      "maximumBytes": 67108864,
+      "maximumFiles": 64,
+      "protects": [
+        "visible chapter",
+        "currently materializing resources"
+      ]
+    },
+    "navigation": {
+      "directionAwareAdjacentText": true,
+      "memoryWarningCancelsQueuedWarmup": true
+    },
+    "rangeScheduler": {
+      "maximumConcurrentRequests": 3,
+      "rangeSummaryAccessAtomic": true,
+      "samplesActualBytes": true,
+      "smallSelectionsStaySerial": true
+    }
+  },
+  "installedState": {
+    "applicationVersion": "0.39.1",
+    "build": "41",
+    "checks": "cache-budget r3 installed; reader and reliability suites passed",
+    "ordinaryReader": "cache-budget r3 installed after fresh backup, host restore rehearsal and reviewed postlaunch preservation",
+    "readerR3AtomicFollowup": "installed and preservation reviewed"
+  },
+  "limitations": [
+    "The physical cache checks use synthetic publications and deterministic LRU fixtures; a full 64 MiB/64-file fill stress was not performed.",
+    "The memory-pressure test invalidates queued warmup during a controlled fetch; an OS-generated low-memory event and long background/foreground stress were not exercised.",
+    "No authenticated Moby Dick performance measurement or live Storyteller position write was attempted.",
+    "Multi-style/render-profile invalidation and full OS memory-warning lifecycle stress remain pending.",
+    "This is development evidence, not 0.40 release acceptance.",
+    "Cache budgets are eviction targets, not hard upper bounds while protected resources or active requests prevent eviction. Aggregate cross-queue concurrency and full-cache saturation remain unverified."
+  ],
+  "physicalDevice": {
+    "cacheAssertions": {
+      "onlineAdaptiveReadRanges": true,
+      "onlineAudioCachePreservesActiveAndCurrent": true,
+      "onlineMaterializedCacheBudget": true,
+      "onlineMemoryPressureCancelsQueuedWarmup": true
+    },
+    "checksReaderSuite": "passed",
+    "checksReliabilitySuite": "passed",
+    "reportOK": true
+  },
+  "target": {
+    "arch": "ARMv7",
+    "model": "iPad2,6",
+    "os": "6.1.3"
+  }
+}

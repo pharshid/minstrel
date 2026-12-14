@@ -784,14 +784,20 @@ static NSString *RBPublicationCacheRoot(void) {
     size_t count=RBOnlineCacheNeighborOrder((size_t)index,(size_t)self.chapterPaths.count,
                                              (int)self.warmDirection,ordered);
     NSMutableArray *neighbors=[NSMutableArray array],*audio=[NSMutableArray array];
+    NSDictionary *space=[[NSFileManager defaultManager] attributesOfFileSystemForPath:self.cache error:nil];
+    uint64_t freeBytes=[space[NSFileSystemFreeSize] unsignedLongLongValue];
+    unsigned lanes=[self.online.rangeSummary[@"selected"] unsignedIntValue];if(!lanes)lanes=1;
+    size_t audioLimit=RBOnlineCacheAudioPrefetchCount(freeBytes,lanes);
+    NSUInteger activeCount=self.online.activeAudioMembers.count;
+    size_t audioSlots=audioLimit>activeCount?audioLimit-activeCount:0;
     NSString *currentTrack=[self.cuesByChapter[self.chapterPaths[index]] firstObject][@"audio"];
-    if(currentTrack)[audio addObject:currentTrack];
+    if(currentTrack&&audioSlots&&![self.online.activeAudioMembers containsObject:currentTrack])[audio addObject:currentTrack];
     // Prioritize the last navigation direction; repeated renders retain it.
     for(size_t i=0;i<count;i++){
         NSString *chapter=self.chapterPaths[ordered[i]];
         [neighbors addObject:chapter];
         NSString *track=[self.cuesByChapter[chapter] firstObject][@"audio"];
-        if(track&&audio.count<3&&![audio containsObject:track])[audio addObject:track];
+        if(track&&audio.count<audioSlots&&![audio containsObject:track]&&![self.online.activeAudioMembers containsObject:track])[audio addObject:track];
     }
     if(!self.online.warmArtwork){
         __weak RBTextAudit *weakReader=self;
@@ -849,6 +855,7 @@ static NSString *RBPublicationCacheRoot(void) {
     NSArray *cues=self.cuesByChapter[chapter];
     if(!cues){RBFail(error,@"Unknown publication chapter");return nil;}
     if(self.online){
+        if(!measuring&&!findTextOnly)[self.online setVisibleChapter:chapter];
         if((measuring||findTextOnly)&&![[NSFileManager defaultManager] isReadableFileAtPath:path])return nil;
         if(!measuring&&!findTextOnly&&!cachedOnly&&![self.online materialize:chapter inFolder:self.cache error:error])return nil;
     }
@@ -1094,14 +1101,21 @@ static NSString *RBPublicationCacheRoot(void) {
     // The serial worker already verified this slot during prefetch. Its
     // activation need not enumerate the cache or rewrite the receipt.
     if([self.prefetchedMember isEqual:member]&&[self.verifiedAudio containsObject:member]&&self.audioReceipts[member]&&[self.publicationIdentity isEqual:RBIdentity(self.bookPath)]&&[[NSFileManager defaultManager] fileExistsAtPath:cachedPath]){
-        self.audioCacheHit=YES;self.audioPrefetchHit=YES;self.activeAudio=cachedPath;self.prefetchedMember=nil;
+        self.audioCacheHit=YES;self.audioPrefetchHit=YES;self.activeAudio=cachedPath;
+        NSMutableSet *leased=[NSMutableSet setWithSet:resources?:[NSSet set]];[leased addObject:member];
+        self.online.activeAudioMembers=leased;self.prefetchedMember=nil;
         return cachedPath;
     }
     if(![self pruneAudioKeeping:keep error:error])return nil;
     self.audioCacheHit=self.audioReceipts[member]!=nil;
     self.audioPrefetchHit=[self.prefetchedMember isEqual:member]&&[self.verifiedAudio containsObject:member];
     NSString *path=[self ensureAudio:member error:error];
-    if(path){self.activeAudio=path;if([self.prefetchedMember isEqual:member])self.prefetchedMember=nil;}
+    if(path){
+        self.activeAudio=path;
+        NSMutableSet *leased=[NSMutableSet setWithSet:resources?:[NSSet set]];[leased addObject:member];
+        self.online.activeAudioMembers=leased;
+        if([self.prefetchedMember isEqual:member])self.prefetchedMember=nil;
+    }
     else {self.audioCacheHit=NO;self.audioPrefetchHit=NO;}
     return path;
 }

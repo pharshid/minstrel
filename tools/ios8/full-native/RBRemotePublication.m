@@ -6,6 +6,8 @@
 #import "RBArchiveService.limits.h"
 #import "RBStorytellerLogin.h"
 #import "RBStorytellerAcquisition.h"
+#include "RBParallelRanges.h"
+#include "RBOnlineCachePolicy.h"
 #include <fcntl.h>
 #import <CommonCrypto/CommonDigest.h>
 #include <sys/stat.h>
@@ -13,7 +15,7 @@
 #include <errno.h>
 #include <zlib.h>
 
-enum { MiB=1024*1024, Piece=2*MiB, Window=3 };
+enum { MiB=1024*1024, Piece=2*MiB, TuneSpan=MiB };
 static BOOL Issue(NSError **error,NSString *message){
     if(error&&!*error)*error=[NSError errorWithDomain:@"Minstrel.Online" code:1 userInfo:@{NSLocalizedDescriptionKey:message}];
     return NO;
@@ -97,6 +99,14 @@ static NSDictionary *Binding(NSString *path){
 static NSString *Receipt(NSString *path,NSString *edition){
     return Digest([NSString stringWithFormat:@"%@\n%@",edition,path]);
 }
+static BOOL SafeMaterializedMember(NSString *name) {
+    if(![name isKindOfClass:NSString.class]||!name.length||name.length>4096||
+       [name hasPrefix:@"/"]||[name containsString:@"\\"]||[name containsString:@":"])return NO;
+    for(NSString *part in [name componentsSeparatedByString:@"/"])
+        if(!part.length||[part isEqual:@"."]||[part isEqual:@".."])return NO;
+    return YES;
+}
+
 @interface RBRemotePublication (){
     NSDictionary *_offline; // immutable, accessed under gate
     RBZIPIndex *_index;
@@ -113,6 +123,8 @@ static NSString *Receipt(NSString *path,NSString *edition){
 @property(atomic) BOOL cancelled,previewOnly;
 @property(nonatomic) BOOL preparing,ready,previewIndexEligible;
 @property(nonatomic,strong) RBTextAudit *preparedIndex;
+@property(atomic,copy) NSDictionary *rangeSummary;
+@property(nonatomic,copy) NSString *visibleMember;
 @property(nonatomic) double primedAt;
 @property(atomic) NSUInteger generation;
 @end
@@ -191,7 +203,7 @@ static NSString *Receipt(NSString *path,NSString *edition){
 }
 - (void)dealloc { RBZIPFree(_index); }
 - (void)cancel {
-    self.cancelled=YES;[self.client cancel];[self.gate lock];_offline=nil;[self.gate broadcast];[self.gate unlock];
+    self.cancelled=YES;self.activeAudioMembers=nil;[self.client cancel];[self.gate lock];_offline=nil;[self.gate broadcast];[self.gate unlock];
 }
 - (BOOL)claim:(NSString *)member {
     [self.gate lock];
@@ -203,9 +215,50 @@ static NSString *Receipt(NSString *path,NSString *edition){
 - (void)releaseClaim:(NSString *)member {
     [self.gate lock];[self.running removeObject:member];[self.gate broadcast];[self.gate unlock];
 }
+- (void)setVisibleChapter:(NSString *)member {
+    if(!member.length||![self.ordinals[member] isKindOfClass:NSNumber.class]||
+       ![@[@"html",@"xhtml"] containsObject:member.pathExtension.lowercaseString])return;
+    [self.gate lock];self.visibleMember=[member copy];[self.gate unlock];
+}
+- (BOOL)trimMaterializedInFolder:(NSString *)folder keeping:(NSString *)member maximumBytes:(uint64_t)maximumBytes maximumFiles:(NSUInteger)maximumFiles {
+    if(!folder.length||!maximumBytes||!maximumFiles||!self.members.count||!self.ordinals)return NO;
+    NSMutableSet *protected=[NSMutableSet set];
+    [self.gate lock];
+    if(member.length)[protected addObject:member];
+    if(self.visibleMember.length)[protected addObject:self.visibleMember];
+    [protected addObjectsFromArray:self.running.allObjects];
+    [self.gate unlock];
+    NSFileManager *fm=[NSFileManager defaultManager];
+    NSMutableArray *candidates=[NSMutableArray array];uint64_t total=0;NSUInteger count=0;
+    for(NSString *candidate in self.members){
+        NSNumber *ordinal=self.ordinals[candidate];
+        NSString *ext=candidate.pathExtension.lowercaseString;
+        if(!ordinal||[self.structureEntries containsIndex:ordinal.unsignedIntegerValue]||!SafeMaterializedMember(candidate)||
+           ![@[@"html",@"xhtml",@"png",@"jpg",@"jpeg",@"gif",@"svg"] containsObject:ext])continue;
+        NSString *path=[folder stringByAppendingPathComponent:candidate];struct stat st;
+        if(lstat(path.fileSystemRepresentation,&st)!=0||!S_ISREG(st.st_mode)||st.st_size<0)continue;
+        uint64_t size=(uint64_t)st.st_size;total+=size;count++;
+        NSDate *date=[NSDate dateWithTimeIntervalSince1970:(NSTimeInterval)st.st_mtime];
+        [candidates addObject:@{@"member":candidate,@"path":path,@"size":@(size),@"date":date}];
+    }
+    [candidates sortUsingComparator:^NSComparisonResult(NSDictionary *a,NSDictionary *b){
+        NSComparisonResult result=[a[@"date"] compare:b[@"date"]];
+        return result==NSOrderedSame?[a[@"member"] compare:b[@"member"]]:result;
+    }];
+    for(NSDictionary *entry in candidates){
+        if(total<=maximumBytes&&count<=maximumFiles)break;
+        if([protected containsObject:entry[@"member"]])continue;
+        if([fm removeItemAtPath:entry[@"path"] error:nil]){
+            uint64_t size=[entry[@"size"] unsignedLongLongValue];total=total>=size?total-size:0;
+            if(count)count--;
+        }
+    }
+    return total<=maximumBytes&&count<=maximumFiles;
+}
 // Join adjacent ZIP records before splitting them into work units. Skip large
 // gaps (typically narration). Keep each response and in-flight window bounded.
 - (BOOL)fetch:(NSIndexSet *)selection into:(FILE *)raw error:(NSError **)error {
+    self.rangeSummary=nil;
     NSMutableArray *jobs=[NSMutableArray array];
     NSUInteger i=selection.firstIndex;uint64_t output=0;
     while(i!=NSNotFound){
@@ -226,12 +279,20 @@ static NSString *Receipt(NSString *path,NSString *edition){
     if(!jobs.count||output>72*MiB||!Room(self.root,2*output+4*MiB))
         return Issue(error,@"Free up storage or choose Download for this edition.");
     int fd=fileno(raw);
-    for(NSUInteger i=0;i<jobs.count;i+=Window){
-        // A verified publication arrived while this job was running. Retire
+    // Small sections stay serial: the tested hotspot often favors one
+    // connection. Large selections sample useful bytes at 1/2/3 lanes and
+    // retain the measured best width without duplicate probe requests.
+    double started=[NSProcessInfo processInfo].systemUptime;
+    RBParallelTuner tuner={0};
+    unsigned lanes=RBParallelTuneBegin(&tuner,output,0,TuneSpan,started,1);
+    unsigned peak=lanes;uint64_t received=0;
+    for(NSUInteger i=0;i<jobs.count;){
+        // A verified publication arrived while this batch was running. Retire
         // the partial scratch stream and serve the full selection locally.
         if(self.cancelled||[self offlineSnapshot])return NO;
+        NSUInteger count=MIN((NSUInteger)lanes,jobs.count-i);
         __block NSError *problem=nil;__block BOOL failed=NO;
-        dispatch_apply(MIN((NSUInteger)Window,jobs.count-i),dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT,0),^(size_t k){
+        dispatch_apply(count,dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT,0),^(size_t k){
             @autoreleasepool {
                 NSArray *job=jobs[i+k];NSError *requestError=nil;
                 NSData *bytes=self.cancelled?nil:[self.client readFrom:[job[0] unsignedLongLongValue] length:[job[1] unsignedIntegerValue] error:&requestError];
@@ -244,8 +305,17 @@ static NSString *Receipt(NSString *path,NSString *edition){
             if(error&&problem)*error=problem;
             return Issue(error,@"The section could not be cached. Check Wi-Fi and try again.");
         }
+        for(NSUInteger k=0;k<count;k++)received+=[jobs[i+k][1] unsignedLongLongValue];
+        i+=count;
+        if(RBParallelTuneDue(&tuner,received)){
+            lanes=RBParallelTuneSample(&tuner,output,received,[NSProcessInfo processInfo].systemUptime);
+            peak=MAX(peak,lanes);
+        }
     }
-    return fseek(raw,0,SEEK_SET)==0;
+    self.rangeSummary=@{@"selected":@(lanes),@"peak":@(peak),@"sampled":@(tuner.rounds>0),
+        @"rounds":@(tuner.rounds),@"Mbps1":@(tuner.mbps[0]),@"Mbps2":@(tuner.mbps[1]),@"Mbps3":@(tuner.mbps[2]),
+        @"bytes":@(received),@"requests":@(jobs.count)};
+    return received==output&&fseek(raw,0,SEEK_SET)==0;
 }
 - (BOOL)writeSelection:(NSIndexSet *)selection from:(FILE *)raw original:(BOOL)original to:(NSString *)part {
     FILE *out=fopen(part.fileSystemRepresentation,"wb");
@@ -483,16 +553,32 @@ static NSHashTable *Active;
 - (void)trimAudioKeeping:(NSString *)path {
     NSFileManager *fm=[NSFileManager defaultManager];
     [fm setAttributes:@{NSFileModificationDate:[NSDate date]} ofItemAtPath:path error:nil];
+    NSDictionary *space=[fm attributesOfFileSystemForPath:self.root error:nil];
+    uint64_t freeBytes=[space[NSFileSystemFreeSize] unsignedLongLongValue];
+    unsigned lanes=[self.rangeSummary[@"selected"] unsignedIntValue];if(!lanes)lanes=1;
+    size_t slots=RBOnlineCacheAudioPrefetchCount(freeBytes,lanes);
+    NSMutableSet *keep=[NSMutableSet set];
+    for(NSString *member in self.activeAudioMembers){
+        NSNumber *ordinal=self.ordinals[member];
+        if(ordinal){NSString *active=[self archiveForItem:ordinal.unsignedIntegerValue];if(Regular(active))[keep addObject:active];}
+    }
+    [keep addObject:path];
     NSMutableArray *stored=[NSMutableArray array];
     for(NSString *name in [fm contentsOfDirectoryAtPath:self.root error:nil]){
         if(![name hasPrefix:@"member-"]||![name hasSuffix:@".zip"])continue;
         NSString *other=[self.root stringByAppendingPathComponent:name];
-        if([other isEqual:path])continue;
+        if([keep containsObject:other])continue;
         NSDictionary *attr=[fm attributesOfItemAtPath:other error:nil];
-        if(attr[NSFileModificationDate])[stored addObject:@[attr[NSFileModificationDate],other]];
+        if([attr[NSFileType] isEqual:NSFileTypeRegular]&&attr[NSFileModificationDate])
+            [stored addObject:@[attr[NSFileModificationDate],other]];
     }
     [stored sortUsingComparator:^NSComparisonResult(NSArray *a,NSArray *b){return [b[0] compare:a[0]];}];
-    for(NSUInteger j=2;j<stored.count;j++)[fm removeItemAtPath:stored[j][1] error:nil];
+    NSUInteger target=MAX(keep.count,MAX((NSUInteger)1,slots));
+    for(NSArray *entry in stored){
+        if(keep.count>=target)break;
+        [keep addObject:entry[1]];
+    }
+    for(NSArray *entry in stored)if(![keep containsObject:entry[1]])[fm removeItemAtPath:entry[1] error:nil];
 }
 - (NSString *)audioArchive:(NSString *)member extractingTo:(NSString *)folder maximumBytes:(NSUInteger)limit error:(NSError **)error {
     NSNumber *ordinal=member?self.ordinals[member]:nil;
@@ -543,21 +629,33 @@ static NSHashTable *Active;
     if(entry->size>16*MiB||entry->length>20*MiB||![self claim:member])return Issue(error,@"The resource is too large to read online.");
     @try {
         NSString *file=[folder stringByAppendingPathComponent:member];
-        if(CheckMember(file,entry))return YES;
+        [self trimMaterializedInFolder:folder keeping:member maximumBytes:64ULL*MiB maximumFiles:64];
+        if(CheckMember(file,entry)){
+            [[NSFileManager defaultManager] setAttributes:@{NSFileModificationDate:[NSDate date]} ofItemAtPath:file error:nil];
+            [self trimMaterializedInFolder:folder keeping:member maximumBytes:64ULL*MiB maximumFiles:64];
+            return YES;
+        }
         NSDictionary *options=@{@"entries":@[member],@"maximumMemberBytes":@(16*MiB)};
         // A purged or damaged compact chapter can be repaired from the small
         // structure archive even when Wi-Fi has already disappeared.
         if([self.structureEntries containsIndex:i]&&Regular(self.structurePath)){
             NSArray *local=[[RBArchiveService new] extractArchive:self.structurePath intoFolder:folder mode:@"selected"
                 options:options error:nil];
-            if([local containsObject:member]&&CheckMember(file,entry))return YES;
+            if([local containsObject:member]&&CheckMember(file,entry)){
+                [[NSFileManager defaultManager] setAttributes:@{NSFileModificationDate:[NSDate date]} ofItemAtPath:file error:nil];
+                [self trimMaterializedInFolder:folder keeping:member maximumBytes:64ULL*MiB maximumFiles:64];
+                return YES;
+            }
         }
         NSString *path=[self.root stringByAppendingPathComponent:[NSUUID UUID].UUIDString];
         if(![self build:[NSIndexSet indexSetWithIndex:i] to:path error:error])return NO;
         NSArray *items=self.cancelled?nil:[[RBArchiveService new] extractArchive:path intoFolder:folder mode:@"selected"
             options:options error:error];
         unlink(path.fileSystemRepresentation);
-        return [items containsObject:member];
+        if(![items containsObject:member])return NO;
+        [[NSFileManager defaultManager] setAttributes:@{NSFileModificationDate:[NSDate date]} ofItemAtPath:file error:nil];
+        [self trimMaterializedInFolder:folder keeping:member maximumBytes:64ULL*MiB maximumFiles:64];
+        return YES;
     }@finally{[self releaseClaim:member];}
 }
 - (void)cancelWarmup {

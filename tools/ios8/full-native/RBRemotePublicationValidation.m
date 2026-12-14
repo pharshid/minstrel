@@ -1,4 +1,5 @@
 #import "RBRemotePublication.h"
+#include "RBParallelRanges.h"
 
 #ifdef RB_VALIDATION_MAILBOX
 #import "RBRangeClient.h"
@@ -12,7 +13,9 @@
 #import "RBStorytellerPosition.h"
 #import <CommonCrypto/CommonDigest.h>
 #import "RBArchiveService.h"
+#import "RBRemoteZIP.h"
 #import <dispatch/dispatch.h>
+#include <unistd.h>
 #include <zlib.h>
 
 // Small in-memory ZIP32, with a record between each pair of chapters to
@@ -47,7 +50,7 @@ static NSData *DeflatedFixtureData(NSData *body) {
     if(status!=Z_STREAM_END)return nil;
     data.length=count;return data;
 }
-static NSData *Fixture(NSRange *audio,NSUInteger *bootstrap,BOOL compact,BOOL expanded) {
+static NSData *Fixture(NSRange *audio,NSUInteger *bootstrap,BOOL compact,BOOL expanded,BOOL adaptive) {
     NSMutableData *archive=[NSMutableData data],*directory=[NSMutableData data];
     __block uint16_t entries=0;
     __block BOOL valid=YES;
@@ -80,6 +83,7 @@ static NSData *Fixture(NSRange *audio,NSUInteger *bootstrap,BOOL compact,BOOL ex
     }
     append(Package,UTF8([NSString stringWithFormat:@"<package xmlns='http://www.idpf.org/2007/opf' version='3.0'><metadata/><manifest>%@<item id='sound' href='sound.m4a' media-type='audio/mp4'/></manifest><spine>%@</spine></package>",manifest,spine]));
     append(@"Text/style.css",UTF8(@"p { color: black; }"));
+    if(adaptive)append(@"Text/adaptive.css",[NSMutableData dataWithLength:12*1024*1024]);
     *bootstrap=archive.length;
     // Synthetic media payload for transport and CRC checks only.
     append(Sound,[NSMutableData dataWithLength:192*1024]);
@@ -107,7 +111,7 @@ static NSData *Fixture(NSRange *audio,NSUInteger *bootstrap,BOOL compact,BOOL ex
 @property(nonatomic,copy) NSString *fixtureHash;
 @property(nonatomic,copy) void (^duringRead)(void);
 @property(nonatomic) NSRange audio;
-@property(nonatomic) NSUInteger sent,soundBytes,requests;
+@property(nonatomic) NSUInteger sent,soundBytes,requests,activeReads,peakReads,delayUsec;
 @property(nonatomic) BOOL shortRead,stopped;
 @end
 @implementation RBFixtureRanges
@@ -117,18 +121,27 @@ static NSData *Fixture(NSRange *audio,NSUInteger *bootstrap,BOOL compact,BOOL ex
 - (BOOL)probe:(NSError **)error {return !self.stopped;}
 - (void)cancel {@synchronized(self){self.stopped=YES;}}
 - (NSData *)readFrom:(uint64_t)offset length:(NSUInteger)count error:(NSError **)error {
+    __block void (^callback)(void)=nil;NSData *result=nil;
     @synchronized(self){
         if(self.stopped||offset>=self.size||!count||count>self.size-offset)return nil;
         NSRange range=NSMakeRange((NSUInteger)offset,count);
         self.requests++;self.sent+=count;self.soundBytes+=NSIntersectionRange(range,self.audio).length;
-        if(self.duringRead){void (^callback)(void)=self.duringRead;self.duringRead=nil;callback();}
+        self.activeReads++;self.peakReads=MAX(self.peakReads,self.activeReads);
+        callback=self.duringRead;self.duringRead=nil;
         if(self.shortRead)range.length--;
-        return [self.bytes subdataWithRange:range];
+        result=[self.bytes subdataWithRange:range];
     }
+    if(callback)callback();
+    if(self.delayUsec)usleep((useconds_t)self.delayUsec);
+    @synchronized(self){if(self.activeReads)self.activeReads--;}
+    return result;
 }
 @end
 
 // Keep the validation app's other fixtures out of this check's eviction policy.
+@interface RBRemotePublication (CacheBudgetValidation)
+- (void)trimAudioKeeping:(NSString *)path;
+@end
 @interface RBFixturePublication : RBRemotePublication @end
 @implementation RBFixturePublication
 - (void)trim:(NSString *)base {}
@@ -158,7 +171,7 @@ static BOOL Warm(RBRemotePublication *book,NSString *folder) {
 static NSDictionary *CompactPreviewFirstPage(NSString *baseFolder) {
     NSMutableDictionary *report=[NSMutableDictionary dictionary];
     NSRange audio;NSUInteger bootstrap;
-    NSData *fixture=Fixture(&audio,&bootstrap,YES,NO);
+    NSData *fixture=Fixture(&audio,&bootstrap,YES,NO,NO);
     NSURL *url=[NSURL URLWithString:[NSString stringWithFormat:@"https://fixture.invalid/%@.epub",[NSUUID UUID].UUIDString]];
     RBFixtureRanges *client=[[RBFixtureRanges alloc] initWithURL:url session:nil];
     client.bytes=fixture;client.audio=audio;
@@ -191,6 +204,7 @@ static NSDictionary *CompactPreviewFirstPage(NSString *baseFolder) {
         report[@"compactPreviewCachesFirstChapter"]=@(firstCached);
         report[@"compactPreviewCachesAdjacentTextForCompactEdition"]=@(nextCached);
         report[@"compactPreviewUsesThreeBoundedRequests"]=@(requests==3);
+        report[@"compactPreviewUsesSingleRangeLaneForSmallSelection"]=@([book.rangeSummary[@"selected"] isEqual:@1]&&![book.rangeSummary[@"sampled"] boolValue]);
         report[@"compactPreviewTransfersOnlyStructureAndCompactText"]=@(client.sent==expected);
         report[@"compactPreviewDoesNotFetchNarration"]=@(!client.soundBytes);
         report[@"compactPreviewRendersFirstPageFromCache"]=@(page&&[text containsString:@"Chapter 0."]&&client.requests==requests);
@@ -208,7 +222,7 @@ static NSDictionary *CompactPreviewFirstPage(NSString *baseFolder) {
 
 static NSDictionary *ExpandedCompactPreview(void) {
     NSRange audio;NSUInteger bootstrap;
-    NSData *fixture=Fixture(&audio,&bootstrap,YES,YES);
+    NSData *fixture=Fixture(&audio,&bootstrap,YES,YES,NO);
     if(!fixture)return @{@"expandedPreviewFixtureCreated":@NO,@"ok":@NO};
     NSMutableDictionary *report=[NSMutableDictionary dictionary];
     NSURL *url=[NSURL URLWithString:[NSString stringWithFormat:@"https://fixture.invalid/%@.epub",[NSUUID UUID].UUIDString]];
@@ -268,6 +282,148 @@ static NSDictionary *ExpandedCompactPreview(void) {
             [[NSFileManager defaultManager] removeItemAtPath:root error:nil];
     }
     return report;
+}
+
+static NSDictionary *AdaptiveReadRanges(NSString *baseFolder) {
+    NSMutableDictionary *report=[NSMutableDictionary dictionary];
+    NSRange audio;NSUInteger bootstrap;
+    NSData *fixture=Fixture(&audio,&bootstrap,YES,NO,YES);
+    if(!fixture)return @{@"adaptiveReadFixtureCreated":@NO,@"ok":@NO};
+    NSURL *url=[NSURL URLWithString:[NSString stringWithFormat:@"https://fixture.invalid/%@.epub",[NSUUID UUID].UUIDString]];
+    RBFixtureRanges *client=[[RBFixtureRanges alloc] initWithURL:url session:nil];
+    client.bytes=fixture;client.audio=audio;client.delayUsec=50000;
+    RBFixturePublication *book=[[RBFixturePublication alloc] initWithURL:url session:nil];
+    [book setValue:client forKey:@"client"];
+    NSString *folder=[baseFolder stringByAppendingPathComponent:@"adaptive-read-ranges"];
+    NSFileManager *fm=[NSFileManager defaultManager];
+    @try {
+        BOOL created=[fm createDirectoryAtPath:folder withIntermediateDirectories:YES attributes:nil error:nil];
+        BOOL prepared=created&&[book prepare:nil];
+        NSDictionary *summary=book.rangeSummary?:@{};
+        NSUInteger preparedRequests=client.requests;uint64_t preparedSent=client.sent;
+        RBTextAudit *reader=prepared?[book openForReading:nil]:nil;
+        NSDictionary *page=reader?[reader renderChapter:ChapterName(0) error:nil]:nil;
+        NSString *text=page[@"selectableText"]?:page[@"text"];
+        BOOL firstCached=reader&&[book hasCachedChapter:ChapterName(0) inFolder:reader.cache];
+        unsigned selected=[summary[@"selected"] unsignedIntValue];
+        unsigned peak=[summary[@"peak"] unsignedIntValue];
+        BOOL sampled=[summary[@"sampled"] boolValue];
+        report[@"adaptiveReadPreparesLargeCoreSelection"]=@(prepared&&reader.chapterPaths.count==7);
+        double one=[summary[@"Mbps1"] doubleValue],two=[summary[@"Mbps2"] doubleValue],three=[summary[@"Mbps3"] doubleValue];
+        unsigned expected=RBParallelTarget(one,two,three);
+        report[@"adaptiveReadSamplesOneTwoThreeLanes"]=@(sampled&&[summary[@"rounds"] unsignedIntegerValue]==1&&one>0&&two>0&&three>0);
+        NSUInteger tailLength=(NSUInteger)MIN((uint64_t)client.bytes.length,65557ULL);
+        uint64_t tailOffset=client.size-tailLength;
+        NSData *tail=[client.bytes subdataWithRange:NSMakeRange((NSUInteger)tailOffset,tailLength)];
+        RBZIPDirectory directory={0};
+        BOOL located=RBZIPLocate(tail.bytes,tail.length,client.size,&directory);
+        NSUInteger centralBytes=located&&directory.offset<tailOffset?directory.length:0;
+        NSUInteger extraRequests=1+(centralBytes?1:0);
+        uint64_t extraBytes=tailLength+centralBytes;
+        report[@"adaptiveReadSelectsMeasuredBestLane"]=@(selected==expected&&peak==3&&client.peakReads>=2&&client.peakReads<=3);
+        report[@"adaptiveReadNeverExceedsThreeConcurrentRanges"]=@(client.peakReads>=1&&client.peakReads<=3);
+        report[@"adaptiveReadTransfersExactBytesOnce"]=@(located&&[summary[@"bytes"] unsignedLongLongValue]>12ULL*1024*1024&&
+            preparedSent==[summary[@"bytes"] unsignedLongLongValue]+extraBytes&&
+            preparedRequests==[summary[@"requests"] unsignedIntegerValue]+extraRequests);
+        report[@"adaptiveReadRendersFirstChapterFromPreparedStructure"]=@(page&&[text containsString:@"Chapter 0."]&&
+            firstCached&&client.sent==preparedSent&&client.requests==preparedRequests);
+        BOOL ok=YES;for(NSString *key in report)ok=ok&&[report[key] boolValue];
+        report[@"ok"]=@(ok);
+    }@finally {
+        [book cancel];
+        NSString *root=[book valueForKey:@"root"];
+        if(root.lastPathComponent.length==64&&[root.stringByDeletingLastPathComponent.lastPathComponent isEqual:@"MinstrelOnline-v1"])
+            [fm removeItemAtPath:root error:nil];
+        [fm removeItemAtPath:folder error:nil];
+    }
+    return report;
+}
+
+static BOOL MaterializedCacheBudget(NSString *baseFolder) {
+    NSRange audio;NSUInteger bootstrap;
+    NSData *fixture=Fixture(&audio,&bootstrap,NO,NO,NO);
+    NSURL *url=[NSURL URLWithString:[NSString stringWithFormat:@"https://fixture.invalid/%@.epub",[NSUUID UUID].UUIDString]];
+    RBFixtureRanges *client=[[RBFixtureRanges alloc] initWithURL:url session:nil];
+    client.bytes=fixture;client.audio=audio;
+    RBFixturePublication *book=[[RBFixturePublication alloc] initWithURL:url session:nil];
+    [book setValue:client forKey:@"client"];
+    NSString *folder=[baseFolder stringByAppendingPathComponent:@"materialized-cache-budget"];
+    NSFileManager *fm=[NSFileManager defaultManager];
+    BOOL ok=NO;
+    @try {
+        BOOL created=[fm createDirectoryAtPath:folder withIntermediateDirectories:YES attributes:nil error:nil];
+        BOOL prepared=created&&[book prepare:nil];
+        RBTextAudit *reader=prepared?[book openForReading:nil]:nil;
+        NSString *cache=reader.cache;
+        NSMutableData *oneMiB=[NSMutableData dataWithLength:1024*1024];
+        NSMutableData *twoMiB=[NSMutableData dataWithLength:2*1024*1024];
+        for(unsigned i=0;i<6&&cache.length;i++){
+            NSString *member=ChapterName(i),*path=[cache stringByAppendingPathComponent:member];
+            [fm createDirectoryAtPath:path.stringByDeletingLastPathComponent withIntermediateDirectories:YES attributes:nil error:nil];
+            [oneMiB writeToFile:path atomically:YES];
+            [fm setAttributes:@{NSFileModificationDate:[NSDate dateWithTimeIntervalSince1970:(i==5?100:(i==4?101:102+i))]} ofItemAtPath:path error:nil];
+        }
+        NSString *style=[cache stringByAppendingPathComponent:@"Text/style.css"];
+        [twoMiB writeToFile:style atomically:YES];
+        NSString *unknown=[cache stringByAppendingPathComponent:@"unknown.tmp"];
+        [oneMiB writeToFile:unknown atomically:YES];
+        [book setVisibleChapter:ChapterName(5)];
+        BOOL trimmed=reader&&[book trimMaterializedInFolder:cache keeping:ChapterName(4)
+            maximumBytes:3ULL*1024*1024 maximumFiles:3];
+        BOOL oldestRemoved=YES,retainedRecent=YES;
+        for(unsigned i=0;i<3;i++)
+            oldestRemoved=oldestRemoved&&![fm fileExistsAtPath:[cache stringByAppendingPathComponent:ChapterName(i)]];
+        for(unsigned i=3;i<6;i++)
+            retainedRecent=retainedRecent&&[fm fileExistsAtPath:[cache stringByAppendingPathComponent:ChapterName(i)]];
+        NSDictionary *styleAttributes=[fm attributesOfItemAtPath:style error:nil];
+        NSDictionary *unknownAttributes=[fm attributesOfItemAtPath:unknown error:nil];
+        ok=trimmed&&oldestRemoved&&retainedRecent&&
+            [styleAttributes[NSFileSize] unsignedLongLongValue]==2ULL*1024*1024&&
+            [unknownAttributes[NSFileSize] unsignedLongLongValue]==1024*1024;
+    }@finally {
+        [book cancel];
+        NSString *root=[book valueForKey:@"root"];
+        if(root.lastPathComponent.length==64&&[root.stringByDeletingLastPathComponent.lastPathComponent isEqual:@"MinstrelOnline-v1"])
+            [fm removeItemAtPath:root error:nil];
+        [fm removeItemAtPath:folder error:nil];
+    }
+    return ok;
+}
+
+static BOOL AudioCacheBudget(void) {
+    NSRange audio;NSUInteger bootstrap;
+    NSData *fixture=Fixture(&audio,&bootstrap,NO,NO,NO);
+    NSURL *url=[NSURL URLWithString:[NSString stringWithFormat:@"https://fixture.invalid/%@.epub",[NSUUID UUID].UUIDString]];
+    RBFixtureRanges *client=[[RBFixtureRanges alloc] initWithURL:url session:nil];client.bytes=fixture;client.audio=audio;
+    RBFixturePublication *book=[[RBFixturePublication alloc] initWithURL:url session:nil];[book setValue:client forKey:@"client"];
+    NSFileManager *fm=[NSFileManager defaultManager];BOOL ok=NO;
+    @try {
+        if(![book prepare:nil])return NO;
+        NSString *root=[book valueForKey:@"root"];
+        NSDictionary *ordinals=[book valueForKey:@"ordinals"];
+        NSArray *members=@[Sound,ChapterName(0),ChapterName(1),ChapterName(2)];
+        NSMutableDictionary *paths=[NSMutableDictionary dictionary];
+        NSMutableData *archive=[NSMutableData dataWithLength:1024*1024];
+        NSUInteger ordinal=0;
+        for(NSString *member in members){
+            NSNumber *index=ordinals[member];if(!index)return NO;
+            NSString *path=[root stringByAppendingPathComponent:[NSString stringWithFormat:@"member-%lu.zip",(unsigned long)index.unsignedIntegerValue]];
+            if(![archive writeToFile:path atomically:YES])return NO;
+            [fm setAttributes:@{NSFileModificationDate:[NSDate dateWithTimeIntervalSince1970:100+ordinal++]} ofItemAtPath:path error:nil];
+            paths[member]=path;
+        }
+        book.activeAudioMembers=[NSSet setWithObject:Sound];
+        NSString *current=paths[ChapterName(0)];[book trimAudioKeeping:current];
+        NSUInteger retained=0;
+        for(NSString *path in paths.allValues)if([fm fileExistsAtPath:path])retained++;
+        ok=retained==2&&[fm fileExistsAtPath:paths[Sound]]&&[fm fileExistsAtPath:current]&&
+            ![fm fileExistsAtPath:paths[ChapterName(1)]]&&![fm fileExistsAtPath:paths[ChapterName(2)]];
+    }@finally {
+        [book cancel];NSString *root=[book valueForKey:@"root"];
+        if(root.lastPathComponent.length==64&&[root.stringByDeletingLastPathComponent.lastPathComponent isEqual:@"MinstrelOnline-v1"])
+            [fm removeItemAtPath:root error:nil];
+    }
+    return ok;
 }
 
 static BOOL WarmCancelled(RBRemotePublication *book,RBFixtureRanges *client,NSString *folder) {
@@ -443,7 +599,7 @@ static NSDictionary *Exercise(void) {
     NSURL *url=[NSURL URLWithString:[NSString stringWithFormat:@"https://fixture.invalid/%@.epub",[NSUUID UUID].UUIDString]];
     NSRange audio;NSUInteger prefix;
     RBFixtureRanges *client=[[RBFixtureRanges alloc] initWithURL:url session:nil];
-    client.bytes=Fixture(&audio,&prefix,NO,NO);client.audio=audio;
+    client.bytes=Fixture(&audio,&prefix,NO,NO,NO);client.audio=audio;
     RBFixturePublication *book=[[RBFixturePublication alloc] initWithURL:url session:nil];
     [book setValue:client forKey:@"client"];
     NSFileManager *fm=[NSFileManager defaultManager];
@@ -465,6 +621,10 @@ static NSDictionary *Exercise(void) {
         checks[@"onlineExpandedCompactPreviewPreparedInBackground"]=expandedPreview[@"ok"]?:@NO;
         for(NSString *key in expandedPreview)if(![key isEqual:@"ok"])
             checks[[NSString stringWithFormat:@"onlineExpandedCompactPreview.%@",key]]=expandedPreview[key];
+        NSDictionary *adaptive=AdaptiveReadRanges(folder);
+        checks[@"onlineAdaptiveReadRanges"]=adaptive[@"ok"]?:@NO;
+        for(NSString *key in adaptive)if(![key isEqual:@"ok"])
+            checks[[NSString stringWithFormat:@"onlineAdaptiveReadRanges.%@",key]]=adaptive[key];
         NSString *style=[folder stringByAppendingPathComponent:@"Text/style.css"];
         checks[@"onlineCompactRepairAvoidsNetwork"]=@([book materialize:@"Text/style.css" inFolder:folder error:nil]&&
             Damage(style,4)&&[book materialize:@"Text/style.css" inFolder:folder error:nil]&&
@@ -488,6 +648,8 @@ static NSDictionary *Exercise(void) {
             [cancelBook prepare:nil];
         BOOL cancelled=cancelPrepared&&WarmCancelled(cancelBook,cancelClient,cancelFolder);
         checks[@"onlineMemoryPressureCancelsQueuedWarmup"]=@(cancelled);
+        checks[@"onlineMaterializedCacheBudget"]=@(MaterializedCacheBudget(folder));
+        checks[@"onlineAudioCachePreservesActiveAndCurrent"]=@(AudioCacheBudget());
         [cancelBook cancel];
         if(!warmed)return checks;
         NSUInteger sent=client.sent;

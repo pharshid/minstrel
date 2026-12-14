@@ -165,6 +165,19 @@ Use only the separate Minstrel Checks 0.39.1 app. Each launch requires the paire
 4. For a read-only connectivity check, run `python3 -B tests/online-fixture.py health health.plist`. Checks contacts the dev server over Wi-Fi and requires a healthy HTTP 200 response with the iPad’s existing system trust. This step requires no sign-in and saves only the outcome, status and response size.
 5. For a live, read-only check, use `python3 -B tests/online-fixture.py live live.plist`. Complete the temporary device authorization yourself in Storyteller on dev. Keep any code private. Checks requests the signed catalog, requires the unique pinned Moby Dick read-along, measures a cold and a primed open, loads the title illustration and checks two adjacent chapters. It silently prepares both narration tracks, verifies cached forward and back navigation and removes its temporary publication caches. Compare `preparedForwardSeconds` and `preparedBackSeconds` with `adjacentChapterSeconds` and `backRenderSeconds`. The latter pair measures independent renders to check the text and cue mappings. These worker timings exclude UIKit page layout and screen drawing. It uses a bounded two-track test, separate from the reader’s automatic prefetch policy. Neither a full download nor a shared position update is requested. The host accepts only fresh, allowlisted measurements and test outcomes.
 
+### Online cache acceptance
+
+The automatic reader suite includes the isolated online publication fixture.
+Require onlineAdaptiveReadRanges, onlineMaterializedCacheBudget,
+onlineAudioCachePreservesActiveAndCurrent and
+onlineMemoryPressureCancelsQueuedWarmup to be true. These checks cover
+measured 1/2/3-lane range selection, ordered exact-byte writes, bounded
+chapter/artwork materialization, active audio preservation and cancellation
+of queued speculative work. They use synthetic .invalid publications and
+do not contact Storyteller or modify a user's saved positions. They do not
+replace actual OS low-memory, long background/foreground, full cache
+saturation or live-book performance tests.
+
 ### Privacy
 
 Requests travel over the paired USB connection through the validation app's shared Documents folder. The app accepts bundled suite names and starts no network listener. The host's `device reports` command copies the **entire validation Documents folder**, including prior reports, fixture books and any manually added files. Keep reports, screenshots, IP addresses, installation receipts, backups and logs private. Export only reviewed, sanitized summaries. Report copies remain on the device until cleaned up.

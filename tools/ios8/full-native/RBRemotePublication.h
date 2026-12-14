@@ -5,6 +5,11 @@
 // an offline acquisition and cannot authorize a Storyteller position update.
 @interface RBRemotePublication : NSObject
 @property(nonatomic,readonly,copy) NSString *structurePath,*readingKey;
+// Last bounded structure/chapter read batch. Rates are decimal Mbps; a small
+// request intentionally stays on one lane and reports sampled=NO.
+@property(atomic,readonly,copy) NSDictionary *rangeSummary;
+// Playback resources remain leased while a decoder may still be reading them.
+@property(atomic,copy) NSSet *activeAudioMembers;
 @property(nonatomic,readonly,strong) NSURL *fileURL;
 @property(nonatomic,readonly,strong) RBStorytellerSession *account;
 @property(nonatomic,copy) void (^warmArtwork)(NSString *chapter);
@@ -22,6 +27,8 @@
 - (instancetype)initWithURL:(NSURL *)url session:(RBStorytellerSession *)session;
 // Worker-only. A missing or corrupt cached chapter never triggers a fetch.
 - (BOOL)hasCachedChapter:(NSString *)member inFolder:(NSString *)folder;
+- (void)setVisibleChapter:(NSString *)member;
+- (BOOL)trimMaterializedInFolder:(NSString *)folder keeping:(NSString *)member maximumBytes:(uint64_t)maximumBytes maximumFiles:(NSUInteger)maximumFiles;
 - (void)beginPreview;
 - (RBTextAudit *)openForReading:(NSError **)error;
 - (BOOL)prepare:(NSError **)error;

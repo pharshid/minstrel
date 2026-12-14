@@ -16,3 +16,13 @@ size_t RBOnlineCacheNeighborOrder(size_t current,size_t count,int direction,size
     }
     return result;
 }
+
+size_t RBOnlineCacheAudioPrefetchCount(uint64_t freeBytes,unsigned measuredLanes) {
+    const uint64_t reserve=128ULL*1024*1024;
+    const uint64_t maximumTrack=64ULL*1024*1024;
+    if(freeBytes<=reserve||!measuredLanes)return 0;
+    if(measuredLanes>2)measuredLanes=2;
+    uint64_t slots=(freeBytes-reserve)/maximumTrack;
+    if(slots>measuredLanes)slots=measuredLanes;
+    return (size_t)slots;
+}
