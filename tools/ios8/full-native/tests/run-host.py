@@ -91,7 +91,7 @@ def verify():
                    "test-minstrel-launch.py", "test-minstrel-client.py",
                    "test-minstrel-observations.py", "test-reader-backup.py",
                    "test-reader-restore.py", "test-reader-update.py",
-                   "test-reader-preservation.py", "background/test-companion.py"):
+                   "test-reader-preservation.py", "test-keychain-signing.py", "background/test-companion.py"):
         print("Running", script, flush=True)
         subprocess.run([sys.executable, "-B", native / "tests" / script], check=True)
 

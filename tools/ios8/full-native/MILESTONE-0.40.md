@@ -31,7 +31,8 @@
 - [x] Confirm on the foreground, unlocked iPad that default, WhenUnlocked, WhenUnlockedThisDeviceOnly and AfterFirstUnlockThisDeviceOnly synthetic Keychain adds/queries return -25308, while complete-protection file read/write succeeds. Filtered Security service diagnostics matched missing-entitlement errors during the reader suite. The iOS 6 provisioning inventory contains zero profiles. See [KEYCHAIN-RECOVERY.md](KEYCHAIN-RECOVERY.md).
 - [x] Implement read-only secure-storage retry and safe same-account/missing-record decision checks; isolated reader and full host checks pass. This does not resolve persistent Keychain access.
 - [ ] Determine the actual iOS 6.1.3 Keychain access-group requirement with a supported signing identity and matching application identifier.
-- [ ] Add profile/entitlement-aware signing only when the correct developer-supplied identity and access group are available; do not guess an access-group prefix or weaken device security.
+- [x] Prepare the isolated Apple signing helper and verify its offline profile authorization and unsigned-package gates.
+- [ ] Execute profile/entitlement-aware Apple signing when a genuine developer-supplied identity and profile are available; the helper has not yet been run on macOS, and iOS 6.1.3 compatibility remains unverified.
 - [ ] Verify add/read/update/delete and readback after a fresh process on the isolated Checks bundle.
 - [ ] Verify expiry, server-side token rejection, account switch, origin switch, interrupted approval and recovery.
 - [x] Keep session-only login available and clearly explain when persistent sign-in is unavailable. Actual secure-storage acceptance remains a separate gate.

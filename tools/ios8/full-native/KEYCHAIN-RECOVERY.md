@@ -47,6 +47,60 @@ entitlements against the profile and bundle identifier, and verify
 the actual install before testing. Do not copy private keys into the repo,
 logs or release archive. Do not replace the ordinary reader while testing.
 
+### Authorized signing handoff
+
+The isolated unsigned IPA from the tested Keychain-retry candidate is
+`minstrel-040-checks-keychain-retry/MinstrelText-unsigned.ipa`,
+SHA-256 `05cd4e679e8a39d6463af14274b0232a0e0b420df12fe3fd5dfafe4f4a2130c7`.
+The ordinary reader and unverified adaptive-cache changes are not part of this
+experiment.
+
+1. In Apple's Certificates, Identifiers & Profiles, register the actual iPad
+   and the existing Checks bundle ID. Create an iOS App Development profile
+   selecting that App ID, device, and a valid development certificate.
+   Install the corresponding development signing identity in a compatible Mac
+   signing keychain. Use a genuine profile downloaded directly from Apple.
+2. Keep the profile and device-ID file local and private. Use the certificate's
+   fingerprint as the identity selector; do not export or share its private key.
+3. On the Mac signing environment, run the prepared helper (Python 3.8+):
+
+   ```sh
+   python3 -B tests/keychain_signing.py \
+     --ipa /path/to/MinstrelText-unsigned.ipa \
+     --sha256 05cd4e679e8a39d6463af14274b0232a0e0b420df12fe3fd5dfafe4f4a2130c7 \
+     --profile /private/path/MinstrelChecks.mobileprovision \
+     --identity YOUR_DEVELOPMENT_CERTIFICATE_SHA1 \
+     --device-id-file /private/path/ipad-device-id.txt \
+     --output /private/path/MinstrelChecks-signed.ipa
+   ```
+
+The helper rejects a different bundle, pre-signed binary, mismatched digest,
+invalid date/device/certificate, distribution profile, and unauthorized
+Keychain group. It derives the exact application identifier from the supplied
+profile (not the Team ID), grants only the Checks app's own group, and asks
+Apple's codesign to sign using the installed matching identity. It checks
+the resulting signature against an Apple-anchor requirement, embedded
+entitlements, actual signing certificate, and original embedded profile.
+It never installs anything. The resulting signed IPA includes the profile
+and its device identifiers; treat it as private, not a public release.
+
+Offline policy and unsigned-payload checks passed on dev. No Apple signing
+identity or profile is available here, and the macOS signing stage has not
+been executed. Decoding the profile and verifying a host signature are not
+proof that the profile or modern certificate chain is compatible with iOS
+6.1.3. A compatible legacy signing environment and a physical installation
+are still necessary. Do not retry with invented entitlements or weakened
+security if device installation rejects the package. If the upgrade of
+Checks is rejected for its prior application identifier, stop and review
+the isolated container/backup before considering replacement; never apply
+this procedure to the ordinary reader.
+
+Apple instructions:
+- https://developer.apple.com/help/account/devices/register-a-single-device/
+- https://developer.apple.com/help/account/provisioning-profiles/create-a-development-provisioning-profile/
+- https://developer.apple.com/library/archive/technotes/tn2415/
+- https://developer.apple.com/documentation/technotes/tn3161-inside-code-signing-certificates/
+
 Required isolated acceptance: item-not-found before add; successful
 add/read/update/delete, matching device-only accessibility; successful
 readback after a fresh process; correct origin/account isolation and
