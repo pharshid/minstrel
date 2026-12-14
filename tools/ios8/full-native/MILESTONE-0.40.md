@@ -28,11 +28,13 @@
 - [x] Confirm no plaintext credential persistence or shared URL credential storage.
 - [x] Identify the signing limitation: shipped reader and Checks binaries have no embedded entitlements; historical device evidence records `errSecMissingEntitlement (-34018)`.
 - [x] Exercise the actual isolated-device Keychain path. The current run returned `errSecInteractionNotAllowed (-25308)` and retained the session-only fallback.
+- [x] Confirm on the foreground, unlocked iPad that default, WhenUnlocked, WhenUnlockedThisDeviceOnly and AfterFirstUnlockThisDeviceOnly synthetic Keychain adds/queries return -25308, while complete-protection file read/write succeeds. Filtered Security service diagnostics matched missing-entitlement errors during the reader suite. The iOS 6 provisioning inventory contains zero profiles. See [KEYCHAIN-RECOVERY.md](KEYCHAIN-RECOVERY.md).
+- [x] Implement read-only secure-storage retry and safe same-account/missing-record decision checks; isolated reader and full host checks pass. This does not resolve persistent Keychain access.
 - [ ] Determine the actual iOS 6.1.3 Keychain access-group requirement with a supported signing identity and matching application identifier.
 - [ ] Add profile/entitlement-aware signing only when the correct developer-supplied identity and access group are available; do not guess an access-group prefix or weaken device security.
 - [ ] Verify add/read/update/delete and readback after a fresh process on the isolated Checks bundle.
 - [ ] Verify expiry, server-side token rejection, account switch, origin switch, interrupted approval and recovery.
-- [ ] Keep session-only login available and clearly explain when persistent sign-in is unavailable.
+- [x] Keep session-only login available and clearly explain when persistent sign-in is unavailable. Actual secure-storage acceptance remains a separate gate.
 
 ### B. Instant remote reading
 

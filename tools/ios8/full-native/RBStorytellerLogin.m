@@ -110,6 +110,12 @@ static NSDictionary *SessionRecord(NSURL *origin,id input) {
     return @{@"version":@1,@"origin":origin.absoluteString,@"token":[token copy],
         @"userID":[user copy],@"username":[name copy]};
 }
+// Retry is read-only. An approved session must not overwrite a saved
+// session for another account, or an inaccessible/malformed record.
+static BOOL KeychainCanRememberAfterRetry(OSStatus status,NSDictionary *stored,NSString *userID) {
+    return status==errSecItemNotFound||
+        (status==errSecSuccess&&userID.length&&[stored[@"userID"] isEqual:userID]);
+}
 // All local read/replace/delete sequences use the same lock, including
 // rejection callbacks from the serialized transfer worker.
 static NSObject *KeychainLock(void) {
@@ -353,12 +359,32 @@ static OSStatus ForgetRemembered(NSURL *origin,NSString *expectedToken,NSString 
 - (void)checkRemembered {
     OSStatus status=errSecSuccess;self.rememberedAccount=ReadRemembered(self.origin,&status);
     if(self.rememberedAccount){
+        self.keychainUnavailable=NO;
         [self setMessage:@"A remembered account is available for this HTTPS server. Choose Resume to verify it online, or Forget to remove it."];
         return;
     }
-    if(status==errSecItemNotFound){[self begin];return;}
+    if(status==errSecItemNotFound){self.keychainUnavailable=NO;[self begin];return;}
     self.keychainUnavailable=YES;
-    [self setMessage:@"The remembered-account store could not be read. You can try to forget this server's saved account or use a temporary session."];
+    [self showKeychainFailure:status];
+}
+- (void)showKeychainFailure:(OSStatus)status {
+    if(status==errSecInteractionNotAllowed&&!UIApplication.sharedApplication.protectedDataAvailable){
+        [self setMessage:@"Secure storage is locked. Unlock the iPad and retry, or use a temporary session."];
+    }else{
+        [self setMessage:@"Secure storage is unavailable. Retry secure storage, or use a temporary session. No credentials will be saved outside the Keychain."];
+    }
+}
+- (void)retryKeychain {
+    if(self.closed||self.request||self.authorization||!self.keychainUnavailable)return;
+    if(!self.approvedSession.isValid){[self checkRemembered];return;}
+    OSStatus status=errSecSuccess;
+    NSDictionary *stored=ReadRemembered(self.origin,&status);
+    if(KeychainCanRememberAfterRetry(status,stored,self.approvedSession.userID)){
+        self.keychainUnavailable=NO;
+        [self setMessage:@"Secure storage is available. You may remember this account or continue temporarily."];
+    }else if(status==errSecSuccess&&stored){
+        [self setMessage:@"A different account is saved. Continue temporarily, or reopen sign-in to review the saved account."];
+    }else [self showKeychainFailure:status];
 }
 - (void)resumeRemembered {
     if(self.request||!self.rememberedAccount)return;
@@ -439,9 +465,10 @@ static OSStatus ForgetRemembered(NSURL *origin,NSString *expectedToken,NSString 
 - (void)completeLoginRemembering:(BOOL)remember {
     if(self.request||!self.approvedSession.isValid||self.closed)return;
     if(remember){
-        if(self.keychainUnavailable||[self.approvedSession remember]!=errSecSuccess){
+        OSStatus status=self.keychainUnavailable?errSecNotAvailable:[self.approvedSession remember];
+        if(status!=errSecSuccess){
             self.keychainUnavailable=YES;
-            [self setMessage:@"Could not confirm a saved account in the device Keychain. Continue temporarily, or go back and use Forget remembered account to retry removal."];
+            [self showKeychainFailure:status];
             return;
         }
     }
@@ -455,6 +482,7 @@ static OSStatus ForgetRemembered(NSURL *origin,NSString *expectedToken,NSString 
     if(self.approvedSession.isValid){
         [rows addObject:@{@"title":@"Continue to catalog",@"detail":self.approvedSession.username,@"action":@4}];
         if(!self.keychainUnavailable)[rows addObject:@{@"title":@"Remember this iPad and continue",@"detail":@"Keep this account for future visits",@"action":@5}];
+        else [rows addObject:@{@"title":@"Retry secure storage",@"detail":@"Check Keychain access without changing your approved account",@"action":@8}];
     }else if(self.rememberedAccount){
         [rows addObject:@{@"title":@"Resume remembered account",@"detail":self.rememberedAccount[@"username"],@"action":@6}];
         [rows addObject:@{@"title":@"Forget remembered account",@"detail":@"Remove this server’s saved sign-in",@"action":@7}];
@@ -464,7 +492,10 @@ static OSStatus ForgetRemembered(NSURL *origin,NSString *expectedToken,NSString 
         [rows addObject:@{@"title":@"Check approval",@"detail":@"After approving in your browser",@"action":@2}];
         [rows addObject:@{@"title":@"Request new code",@"detail":@"Replace the code shown above",@"action":@3}];
     }else if(!self.request){
-        if(self.keychainUnavailable)[rows addObject:@{@"title":@"Forget remembered account",@"detail":@"Retry removal for this server",@"action":@7}];
+        if(self.keychainUnavailable){
+            [rows addObject:@{@"title":@"Retry secure storage",@"detail":@"Check whether the remembered account is accessible",@"action":@8}];
+            [rows addObject:@{@"title":@"Forget remembered account",@"detail":@"Explicitly remove any saved account for this server",@"action":@7}];
+        }
         [rows addObject:@{@"title":@"Request new code",@"detail":@"Retry device authorization",@"action":@3}];
     }
     return rows;
@@ -499,7 +530,7 @@ static OSStatus ForgetRemembered(NSURL *origin,NSString *expectedToken,NSString 
     if(action==1){
         NSURL *url=self.authorization[@"verification"];
         if(RBStorytellerSameOrigin(self.origin,url))[[UIApplication sharedApplication] openURL:url];
-    }else if(action==2)[self checkApproval];else if(action==3)[self begin];else if(action==4)[self completeLoginRemembering:NO];else if(action==5)[self completeLoginRemembering:YES];else if(action==6)[self resumeRemembered];else if(action==7)[self forgetAccount];
+    }else if(action==2)[self checkApproval];else if(action==3)[self begin];else if(action==4)[self completeLoginRemembering:NO];else if(action==5)[self completeLoginRemembering:YES];else if(action==6)[self resumeRemembered];else if(action==7)[self forgetAccount];else if(action==8)[self retryKeychain];
 }
 @end
 
@@ -596,6 +627,50 @@ NSDictionary *RBStorytellerLoginNativeValidation(void) {
 }
 
 
+// Only synthetic records, under fresh random names in the Checks app.
+// This diagnostic never changes the accessibility policy for real sessions.
+static NSDictionary *KeychainProtectionProbes(void) {
+    NSMutableDictionary *results=[NSMutableDictionary dictionary];
+    NSArray *cases=@[@[@"default",[NSNull null]],
+        @[@"whenUnlocked",(__bridge id)kSecAttrAccessibleWhenUnlocked],
+        @[@"whenUnlockedDeviceOnly",(__bridge id)kSecAttrAccessibleWhenUnlockedThisDeviceOnly],
+        @[@"afterFirstUnlockDeviceOnly",(__bridge id)kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly]];
+    for(NSArray *test in cases){
+        NSString *nonce=NSUUID.UUID.UUIDString;
+        NSString *service=[[NSBundle mainBundle].bundleIdentifier stringByAppendingFormat:@".storyteller.protection-probe.%@",nonce];
+        NSData *bytes=[nonce dataUsingEncoding:NSUTF8StringEncoding];
+        NSDictionary *base=@{(__bridge id)kSecClass:(__bridge id)kSecClassGenericPassword,
+            (__bridge id)kSecAttrService:service,(__bridge id)kSecAttrAccount:nonce};
+        NSMutableDictionary *read=[base mutableCopy];read[(__bridge id)kSecReturnData]=@YES;
+        read[(__bridge id)kSecMatchLimit]=(__bridge id)kSecMatchLimitOne;
+        CFTypeRef value=NULL;OSStatus before=SecItemCopyMatching((__bridge CFDictionaryRef)read,&value);
+        if(value){CFRelease(value);value=NULL;}
+        NSMutableDictionary *add=[base mutableCopy];add[(__bridge id)kSecValueData]=bytes;
+        if(test[1]!=[NSNull null])add[(__bridge id)kSecAttrAccessible]=test[1];
+        OSStatus written=SecItemAdd((__bridge CFDictionaryRef)add,NULL);
+        OSStatus loaded=errSecNotAvailable,removed=errSecNotAvailable,after=errSecNotAvailable;
+        BOOL equal=NO;
+        if(written==errSecSuccess){
+            loaded=SecItemCopyMatching((__bridge CFDictionaryRef)read,&value);
+            equal=loaded==errSecSuccess&&value&&[(__bridge id)value isEqual:bytes];
+            if(value){CFRelease(value);value=NULL;}
+            removed=SecItemDelete((__bridge CFDictionaryRef)base);
+            after=SecItemCopyMatching((__bridge CFDictionaryRef)read,&value);
+            if(value){CFRelease(value);value=NULL;}
+        }
+        results[test[0]]=@{@"before":@(before),@"add":@(written),@"read":@(loaded),@"equal":@(equal),@"delete":@(removed),@"after":@(after)};
+    }
+    NSString *path=[NSTemporaryDirectory() stringByAppendingPathComponent:[NSString stringWithFormat:@"minstrel-protection-%@",NSUUID.UUID.UUIDString]];
+    NSData *sample=[@"Minstrel disposable file-protection probe" dataUsingEncoding:NSUTF8StringEncoding];
+    NSError *error=nil;
+    BOOL wrote=[sample writeToFile:path options:NSDataWritingFileProtectionComplete error:&error];
+    NSDictionary *attrs=[[NSFileManager defaultManager] attributesOfItemAtPath:path error:nil];
+    BOOL equal=wrote&&[[NSData dataWithContentsOfFile:path] isEqual:sample];
+    BOOL removed=!wrote||[[NSFileManager defaultManager] removeItemAtPath:path error:nil];
+    results[@"completeProtectionFile"]=@{@"write":@(wrote),@"readEqual":@(equal),@"protectionAttribute":attrs[NSFileProtectionKey]?:@"unavailable",@"removed":@(removed),@"errorCode":@(error.code)};
+    return results;
+}
+
 NSDictionary *RBStorytellerKeychainNativeValidation(void) {
     NSMutableDictionary *report=[NSMutableDictionary dictionary];
     NSMutableDictionary *checks=[NSMutableDictionary dictionary];report[@"checks"]=checks;
@@ -612,6 +687,68 @@ NSDictionary *RBStorytellerKeychainNativeValidation(void) {
         &&[query[(__bridge id)kSecAttrSynchronizable] isEqual:@NO]
 #endif
     );
+    // Diagnose the Security server independently of the session schema. The
+    // probe uses a random service/account and nonce, never a credential, and
+    // deletes the item before returning. Separate return-data/attributes
+    // queries distinguish keybag/accessibility failure from query-shape bugs.
+    if([[NSBundle mainBundle].bundleIdentifier isEqual:@"local.dev.minstreltext.validation"]){
+        NSMutableDictionary *probe=[NSMutableDictionary dictionary];
+        UIApplication *app=[UIApplication sharedApplication];
+        report[@"protectedDataAvailable"]=@(app.protectedDataAvailable);
+        report[@"applicationState"]=@(app.applicationState);
+        report[@"mainThread"]=@([NSThread isMainThread]);
+        report[@"protectionProbes"]=KeychainProtectionProbes();
+        NSString *nonce=NSUUID.UUID.UUIDString;
+        NSString *service=[[NSBundle mainBundle].bundleIdentifier stringByAppendingFormat:@".storyteller.keychain.probe.%@",nonce];
+        NSString *account=nonce;
+        NSData *payload=[nonce dataUsingEncoding:NSUTF8StringEncoding];
+        NSDictionary *base=@{(__bridge id)kSecClass:(__bridge id)kSecClassGenericPassword,
+            (__bridge id)kSecAttrService:service,(__bridge id)kSecAttrAccount:account};
+        NSMutableDictionary *dataQuery=[base mutableCopy];
+        dataQuery[(__bridge id)kSecMatchLimit]=(__bridge id)kSecMatchLimitOne;
+        dataQuery[(__bridge id)kSecReturnData]=@YES;
+        NSMutableDictionary *attributesQuery=[base mutableCopy];
+        attributesQuery[(__bridge id)kSecMatchLimit]=(__bridge id)kSecMatchLimitOne;
+        attributesQuery[(__bridge id)kSecReturnAttributes]=@YES;
+        NSMutableDictionary *bothQuery=[dataQuery mutableCopy];
+        bothQuery[(__bridge id)kSecReturnAttributes]=@YES;
+        CFTypeRef value=NULL;
+        OSStatus dataBefore=SecItemCopyMatching((__bridge CFDictionaryRef)dataQuery,&value);
+        if(value){CFRelease(value);value=NULL;}
+        OSStatus attributesBefore=SecItemCopyMatching((__bridge CFDictionaryRef)attributesQuery,&value);
+        if(value){CFRelease(value);value=NULL;}
+        OSStatus bothBefore=SecItemCopyMatching((__bridge CFDictionaryRef)bothQuery,&value);
+        if(value){CFRelease(value);value=NULL;}
+        NSDictionary *add=@{(__bridge id)kSecValueData:payload,
+            (__bridge id)kSecAttrAccessible:(__bridge id)kSecAttrAccessibleWhenUnlockedThisDeviceOnly};
+        NSMutableDictionary *addQuery=[base mutableCopy];[addQuery addEntriesFromDictionary:add];
+        OSStatus addStatus=SecItemAdd((__bridge CFDictionaryRef)addQuery,NULL);
+        OSStatus dataAfter=errSecNotAvailable,attributesAfter=errSecNotAvailable,bothAfter=errSecNotAvailable;
+        BOOL roundtrip=NO;
+        if(addStatus==errSecSuccess){
+            value=NULL;dataAfter=SecItemCopyMatching((__bridge CFDictionaryRef)dataQuery,&value);
+            NSData *loaded=value?CFBridgingRelease(value):nil;value=NULL;
+            value=NULL;attributesAfter=SecItemCopyMatching((__bridge CFDictionaryRef)attributesQuery,&value);
+            NSDictionary *attributes=value?CFBridgingRelease(value):nil;value=NULL;
+            value=NULL;bothAfter=SecItemCopyMatching((__bridge CFDictionaryRef)bothQuery,&value);
+            NSDictionary *combined=value?CFBridgingRelease(value):nil;value=NULL;
+            roundtrip=dataAfter==errSecSuccess&&[loaded isEqual:payload]&&
+                attributesAfter==errSecSuccess&&[attributes[(__bridge id)kSecAttrAccessible] isEqual:(__bridge id)kSecAttrAccessibleWhenUnlockedThisDeviceOnly]&&
+                bothAfter==errSecSuccess&&[combined[(__bridge id)kSecValueData] isEqual:payload];
+        }
+        OSStatus deleteStatus=SecItemDelete((__bridge CFDictionaryRef)base);
+        probe[@"dataQueryBeforeAdd"]=@(dataBefore);probe[@"attributesQueryBeforeAdd"]=@(attributesBefore);
+        probe[@"combinedQueryBeforeAdd"]=@(bothBefore);probe[@"addStatus"]=@(addStatus);
+        probe[@"dataQueryAfterAdd"]=@(dataAfter);probe[@"attributesQueryAfterAdd"]=@(attributesAfter);
+        probe[@"combinedQueryAfterAdd"]=@(bothAfter);probe[@"roundtrip"]=@(roundtrip);
+        probe[@"deleteStatus"]=@(deleteStatus);probe[@"nonceOnly"]=@YES;
+        report[@"storageProbe"]=probe;
+    }
+    checks[@"keychainRetryAllowsMissingRecord"]=@(KeychainCanRememberAfterRetry(errSecItemNotFound,nil,identity[@"id"]));
+    checks[@"keychainRetryAllowsSameAccount"]=@(KeychainCanRememberAfterRetry(errSecSuccess,record,identity[@"id"]));
+    checks[@"keychainRetryRejectsDifferentAccount"]=@(!KeychainCanRememberAfterRetry(errSecSuccess,record,@"fixture-different"));
+    checks[@"keychainRetryRejectsUnavailableRecord"]=@(!KeychainCanRememberAfterRetry(errSecInteractionNotAllowed,nil,identity[@"id"])&&
+        !KeychainCanRememberAfterRetry(errSecDecode,nil,identity[@"id"]));
     checks[@"sessionOnlySignOutNeverRequiresKeychain"]=@(old.isValid&&[old forgetAndInvalidate]&&!old.isValid);
     old=[[RBStorytellerSession alloc] initWithOrigin:origin token:@"fixture-keychain-token-a" identity:identity];
     // Actual Security.framework mutations are limited to the separate

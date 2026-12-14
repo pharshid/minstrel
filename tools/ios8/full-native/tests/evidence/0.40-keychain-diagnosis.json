@@ -1,0 +1,128 @@
+{
+  "baseCommit": "54e8d79eb8d94bb088edcf5e7f9d997be73e91a9",
+  "checksReaderPassed": true,
+  "date": "2026-12-14",
+  "deliveryVerification": true,
+  "filteredSecuritydLog": {
+    "markers": {
+      "access_group": 0,
+      "application_identifier": 0,
+      "interaction_not_allowed": 0,
+      "keybag": 0,
+      "keychain": 0,
+      "missing_entitlement": 14,
+      "secitem": 14
+    },
+    "readerExit": 0,
+    "relayAvailable": true,
+    "securitydLines": 24
+  },
+  "host": {
+    "nativeCSuites": 24,
+    "passed": true,
+    "pythonCases": 220
+  },
+  "keychain": {
+    "applicationState": 0,
+    "available": false,
+    "checks": {
+      "keychainRecordRequiresExactOriginAndValidSchema": 1,
+      "keychainRetryAllowsMissingRecord": true,
+      "keychainRetryAllowsSameAccount": true,
+      "keychainRetryRejectsDifferentAccount": 1,
+      "keychainRetryRejectsUnavailableRecord": 1,
+      "keychainScopeUsesBundleAndNonsynchronizingOrigin": 1,
+      "keychainUnavailableLeavesSessionOnlyUsable": true,
+      "sessionOnlySignOutNeverRequiresKeychain": 1
+    },
+    "initialStatus": -25308,
+    "mainThread": true,
+    "protectedDataAvailable": true,
+    "protectionProbes": {
+      "afterFirstUnlockDeviceOnly": {
+        "add": -25308,
+        "after": -25291,
+        "before": -25308,
+        "delete": -25291,
+        "equal": false,
+        "read": -25291
+      },
+      "completeProtectionFile": {
+        "errorCode": 0,
+        "protectionAttribute": "NSFileProtectionComplete",
+        "readEqual": true,
+        "removed": true,
+        "write": true
+      },
+      "default": {
+        "add": -25308,
+        "after": -25291,
+        "before": -25308,
+        "delete": -25291,
+        "equal": false,
+        "read": -25291
+      },
+      "whenUnlocked": {
+        "add": -25308,
+        "after": -25291,
+        "before": -25308,
+        "delete": -25291,
+        "equal": false,
+        "read": -25291
+      },
+      "whenUnlockedDeviceOnly": {
+        "add": -25308,
+        "after": -25291,
+        "before": -25308,
+        "delete": -25291,
+        "equal": false,
+        "read": -25291
+      }
+    },
+    "storageExercised": true,
+    "storageProbe": {
+      "addStatus": -25308,
+      "attributesQueryAfterAdd": -25291,
+      "attributesQueryBeforeAdd": -25308,
+      "combinedQueryAfterAdd": -25291,
+      "combinedQueryBeforeAdd": -25308,
+      "dataQueryAfterAdd": -25291,
+      "dataQueryBeforeAdd": -25308,
+      "deleteStatus": -25308,
+      "nonceOnly": true,
+      "roundtrip": false
+    }
+  },
+  "limitations": [
+    "Security daemon marker counts were collected during the isolated reader suite, not attributed to an individual call or PID. No raw syslog retained.",
+    "No authorized development identity/profile was available for a correctly provisioned signing experiment.",
+    "Retry decision fixtures passed; a successful actual Keychain save/read/update/delete and fresh-process restoration remain unverified.",
+    "No ordinary-reader installation or live account mutation.",
+    "Unrelated cache-budget work remains unverified and is excluded from this candidate."
+  ],
+  "loginSourceSHA256": "7a3060f4c8c3c4d45b87075295a596f01b4af10f408c6fa1799068e1add5fd1e",
+  "packages": {
+    "checks": {
+      "bytes": 2548951,
+      "sha256": "acf0e1b1bafced9c6679393b7ff5705f6b76baabbe0266186b81eebd8a7c18a4"
+    },
+    "reader": {
+      "bytes": 2427966,
+      "sha256": "21830ac1bf8c806bdc7bc6b99ff94d86d9256b5c26b75fd21f202325227aa99f"
+    }
+  },
+  "persistentAuthenticationAccepted": false,
+  "provisioningInventory": {
+    "checksMatches": 0,
+    "installedProfiles": 0,
+    "legacyCopySucceeded": true,
+    "localMatchingProfileFound": false,
+    "readerMatches": 0,
+    "unexpiredProfiles": 0
+  },
+  "target": {
+    "arch": "ARMv7",
+    "model": "iPad2,6",
+    "os": "6.1.3"
+  }
+}
