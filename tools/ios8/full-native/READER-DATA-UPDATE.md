@@ -142,3 +142,7 @@ This procedure verifies the selected development caption/preview update and its
 data preservation. It does not finish the separate 0.40 release workstreams,
 claim persistent Keychain availability, or replace physical interaction and
 full release acceptance checks.
+
+## Local Keychain reader update — 14 December 2026
+
+The verified local-device candidate uses the exact existing reader bundle, build and version with its separate private Keychain group. It was built with the opt-in local signing option on the already-jailbroken iPad; no Apple profile or system tweak was installed. The updater reused the strict gate with the reviewed candidate digest `0a22a984379ff9a51ce99930f8724dcc04f7ba4b13a3c8ae3da1ecb8083a8bc4` and the installed caption reader rollback digest `29853234659dcf890e509934eab5b4a6d827c20180de2fb1c27d1ba2ddea5e0f`. A fresh full snapshot and independent host restore rehearsal passed for six files, 1,236,155,729 bytes, two SQLite databases and all 346 rows. Every durable file matched before ordinary launch. Normal startup rendered the saved publication with zero audio-session activation attempts. The first postlaunch snapshot stopped on a concurrent change; the final complete snapshot and separate review verified the only strict difference, a relocated RBLastPublicationPath pointing to the same book in the new app container. All other preference values and reading/listening fields were preserved. See [local reader update evidence](tests/evidence/0.40-local-keychain-reader-update.json). No real Storyteller session has yet been remembered.

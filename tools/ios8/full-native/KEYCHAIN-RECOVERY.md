@@ -150,3 +150,7 @@ References:
 
 See tests/evidence/0.40-keychain-diagnosis.json for sanitized acceptance
 and exact artifact digests. The original unsigned diagnostic failed; the local iPad solution is recorded above.
+
+### Ordinary reader deployment
+
+The separate local reader candidate was installed in place after a fresh six-file backup and host restore rehearsal; the complete prelaunch comparison passed. Normal startup rendered the existing book with no audio-session activation attempts. A complete final postlaunch snapshot and specific review confirmed only the relocated saved book path; both databases and other preferences were preserved. See [ordinary update evidence](tests/evidence/0.40-local-keychain-reader-update.json). The user must approve a real Storyteller sign-in and explicitly choose Remember this iPad to exercise real-account persistence. No credentials were collected during testing.
