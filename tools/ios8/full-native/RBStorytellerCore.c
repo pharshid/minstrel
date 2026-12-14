@@ -86,3 +86,37 @@ RBSTPositionOrder RBSTComparePositions(double incoming,double stored,bool sameLo
     if(incoming>stored)return RBSTLater;
     return sameLocator?RBSTIdempotent:RBSTEqualConflict;
 }
+
+static bool ValidRemoteStamp(RBSTRemoteStamp stamp) {
+    switch(stamp.state){
+        case RBSTRemoteUnknown:
+        case RBSTRemoteMissing:return stamp.timestamp==0;
+        case RBSTRemotePresent:return RBSTValidTimestamp(stamp.timestamp);
+        default:return false;
+    }
+}
+RBSTPendingDecision RBSTReconcilePendingPosition(double proposed,
+    RBSTRemoteStamp reviewed,RBSTRemoteStamp observed,
+    bool exactProposalLocator,bool exactReviewedLocator,
+    bool verifiedBinding,bool retryAuthorized) {
+    if(!verifiedBinding||!RBSTValidTimestamp(proposed)||
+       !ValidRemoteStamp(reviewed)||!ValidRemoteStamp(observed)||
+       observed.state==RBSTRemoteUnknown)return RBSTPendingBlocked;
+    // A verified exact server copy acknowledges an earlier uncertain write.
+    // This is read-only reconciliation, including after consent is revoked.
+    if(observed.state==RBSTRemotePresent&&
+       RBSTComparePositions(proposed,observed.timestamp,exactProposalLocator)==RBSTIdempotent)
+        return RBSTPendingAcknowledged;
+    if(!retryAuthorized)return RBSTPendingBlocked;
+    // No preflight proof, creation/deletion, or a different remote locator
+    // needs a new review. A later client timestamp alone is not consent.
+    if(reviewed.state==RBSTRemoteUnknown||reviewed.state!=observed.state)
+        return RBSTPendingReviewRemote;
+    if(observed.state==RBSTRemoteMissing)return RBSTPendingRetryOriginal;
+    if(reviewed.timestamp!=observed.timestamp||!exactReviewedLocator||
+       RBSTComparePositions(proposed,observed.timestamp,exactProposalLocator)!=RBSTLater)
+        return RBSTPendingReviewRemote;
+    // Only the unchanged, previously reviewed remote permits replaying the
+    // exact original proposal. Storyteller still decides timestamp conflicts.
+    return RBSTPendingRetryOriginal;
+}

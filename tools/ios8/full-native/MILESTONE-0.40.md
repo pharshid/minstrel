@@ -58,10 +58,10 @@
 
 ### D. Opt-in synchronization
 
-- [ ] Audit the existing explicit Storyteller sync path and companion-store/journal semantics.
-- [ ] Define opt-in policy and per-record ownership for reading position, listening position, annotations, bookmarks and supported appearance metadata.
-- [ ] Keep manual reading and listening anchors independent.
-- [ ] Implement idempotent retry, stable IDs, deletion markers and explicit conflict resolution.
+- [x] Audit the existing explicit Storyteller sync path and companion-store/journal semantics. Existing position API is single-sentence and timestamp-ordered, not compare-and-swap; the pull-required preference marker does not persist a full pending proposal.
+- [x] Define opt-in policy and ownership: one selected shared-sentence anchor for Storyteller, separate private WebDAV study/appearance snapshots; default disabled, no implicit pulls applied, no write on restoration or reflow. See STORYTELLER-INTEGRATION.md.
+- [-] Existing explicit sync keeps manual reading and listening anchors independent; automatic integration and two-client verification remain pending.
+- [-] Add portable pending-proposal recovery classification and 20 targeted cases. Durable journal, opt-in controls/scheduler, stable operation IDs and automatic WebDAV integration remain pending; existing manual WebDAV study merge has stable IDs and explicit tombstones.
 - [ ] Exercise writes only against generated isolated accounts and synthetic publications.
 - [ ] Verify two-client convergence and interruption after each local/remote commit.
 - [ ] Preserve all existing personal Storyteller positions; no live Moby Dick writes without fresh approval.
@@ -90,7 +90,7 @@
 - [x] Build ordinary reader and isolated Checks bundle for iOS 6.1 / ARMv7 (201 and 203 native source files respectively).
 - [x] Verify pinned dependencies, deterministic two-path IPA/object builds and reader/Checks bundle separation. Both fresh retry reproducibility runs and the delivery verifier passed.
 - [x] Refresh the deterministic source-package archive after the caption and first-page fixes. Its external manifest records the exact exported commit, archive SHA-256 and tested candidate digests. The earlier `71f574954c13` archive remains historical.
-- [ ] Refresh the deterministic source-package archive after the local-Keychain and bounded-cache commits.
+- [x] Refresh the deterministic source-package archive for the verified local-Keychain/bounded-cache r3 candidate (source commit 6ff16c95af7ea4519d01c3820dcfcaa794ff28e9).
 - [x] Run native Windows MinGW C suites (14 passed, including the bounded-cache policy) and 222 Windows Python cases (218 passed, four skipped). Eleven libxml2-dependent cases could not initialize because Windows MinGW lacks development headers; those cases passed in the complete Linux host runner. Two offline OPDS cases were not included in the Windows subset.
 - [x] Run isolated iPad Checks suites: reliability, reader, catalog-synthetic, appearance, SMIL and plain EPUB all passed.
 - [x] Run offline synthetic Storyteller position and synchronization fixtures. No server position write was attempted.
@@ -101,7 +101,7 @@
 - [ ] Measure ordinary Moby Dick cold/prepared open, adjacent navigation and memory; a current authenticated session is required.
 - [x] Update user guide, transfer guide, verification, source-package instructions, remote validation and implementation-plan cross-reference.
 - [x] The previous caption source archive was exported from a clean committed tree and verified.
-- [ ] Export the current cache-budget source from a clean committed tree; verify ZIP CRC, commit marker and every payload SHA-256 with only selected sanitized evidence.
+- [x] Export the verified cache-budget r3 source from a clean committed tree; 422 payload files plus two metadata files, ZIP CRC, commit marker and every payload SHA-256 verified. Subsequent sync-policy development is not included in this deployed-candidate archive.
 - [ ] Produce release manifest and SHA-256 sums; retain the prior release and verified rollback artifacts.
 - [x] Upgrade ordinary Minstrel Text in place with the local-Keychain candidate after the fresh backup and restore rehearsal; the bounded-cache r2 candidate was subsequently upgraded in place after a second backup/rehearsal.
 - [x] Re-verify ordinary app identity, normal startup, publication bytes, reading/listening fields, databases and preferences after both the local-Keychain and bounded-cache r2 updates. The atomic range-summary r3 follow-up has also passed installation and preservation review.
@@ -125,3 +125,5 @@
 - 14 December 2026 cache-budget candidate: Linux passed 24 native C suites and 235 Python cases with warnings as errors. Windows MinGW passed 14 C suites and 222 Python cases (218 passed, four skipped); 11 libxml2-dependent cases were unavailable due missing Windows development headers. Reader (201 objects) and Checks (203 objects) builds reproduced across two staging paths. Physical Checks r3 reader/reliability suites passed all four cache assertions. The ordinary reader r3 atomic range-summary follow-up is installed, reproducible and preserved; strict comparison found only the independently verified container-path relocation. See tests/evidence/0.40-cache-budget.json.
 
 - Bounded-cache acceptance on 14 December 2026: 64 MiB / 64-file materialized LRU, two 64 MiB audio slots, 128 MiB free-space reserve, active-audio protection, and adaptive 1/2/3 range scheduling passed the isolated iPad Checks reader suite. Full cache saturation and actual OS memory-warning/background stress remain pending. See [cache evidence](tests/evidence/0.40-cache-budget.json).
+
+- The cache-r3 development source archive is MinstrelText-0.40-source-6ff16c95af7e.zip (1,943,400 bytes; SHA-256 6c227ba665fd67008694b6b25fd2ed17bac23ca51c9e39a2ab4bdde8fb549db4). The external manifest records both exact verified IPA digests. The next sync-policy increment is separate, host-only development; no further ordinary reader installation or live position write occurred.

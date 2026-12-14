@@ -405,3 +405,71 @@ The [0.21 device report](MILESTONE-0.21.md) supersedes the earlier pending live 
 ## 0.22 production reader controls
 
 The [0.22 milestone](MILESTONE-0.22.md) adds manual reader-facing pull/publish, exact sentence preview and store-first independent anchor application. The physical iPad passed 77/77 top-level assertions, including all 20 new reader UI checks, and all existing nested suites. The synthetic remote envelopes exercise the real native reader and SQLite commits, not live API requests through these controls. The 0.21 transport acceptance is separate. Real-account use through production controls, actual secure session persistence and extended/manual acceptance remain pending. The ordinary 0.14 database was byte-identical.
+
+## 0.40 synchronization audit and pending-write recovery policy — 14 December 2026
+
+The installed 2.14.23 integration retains a single shared read-aloud sentence
+per account/book. The existing explicit position controller freezes the local
+snapshot and render options, verifies the acquired edition through local SHA-256,
+detail/range/detail, and separately previews/apply reading or listening.
+RBStorytellerSync preserves the proposed timestamp within one operation and
+classifies uncertain writes. The controller persists a pull-required marker
+before publication, but does not persist the complete proposal across process
+death. The existing preference set is bounded to 128 bindings and is not a
+durable pending-write journal. WebDAV has independent pending/outgoing/base
+files, conditional writes, stable study record IDs and explicit tombstones.
+
+### Policy for the next implementation increment
+
+- Default to disabled. A per-origin/account/book/edition opt-in chooses at most
+  one local anchor (reading or listening) to publish as Storyteller's shared
+  sentence. Never equate the server sentence with both local anchors. A pulled
+  sentence is a preview; applying it requires an explicit anchor choice and
+  must not start audio, change the other anchor, or enqueue an echo.
+- Eligible local intent is a genuine user navigation/playback advance committed
+  to the existing store, not initial restore, reflow, cache warming, search
+  preview, remote application, or UI state restoration. Coalesce only eligible
+  newer local intents before a write; never change a staged operation's timestamp.
+  Bind an immutable proposal, UUID, original timestamp, reviewed remote baseline
+  (verified absence or exact locator/timestamp), source anchor and edition to a
+  separate durable journal. Do not retain tokens or passwords in it. Stage and
+  verify the journal before any POST. Fail closed if staging fails, the account
+  changes, opt-in is revoked, edition differs or the captured intent is stale.
+- On reconnect or process restart, first revalidate the exact scope and edition,
+  then read the current position. Match the entire validated locator and the
+  original timestamp. A matching remote is an acknowledgement, not an instruction
+  to move either local anchor. Distinguish authenticated 404 from an unknown
+  response. Only an unchanged previously reviewed remote baseline and current
+  authorization can make the original proposal eligible for replay. Creation,
+  deletion, changed locator or timestamp, conflict, unavailable baseline and
+  edition change require review. Do not refresh an old timestamp to force it to
+  win. No automatic write is currently enabled.
+- Storyteller timestamp ordering is not compare-and-swap. A new remote edit can
+  race between GET and POST; the server rejects an older or equal conflicting
+  timestamp but does not reject every unseen concurrent edit. The recovery
+  classifier alone cannot guarantee lossless multi-client convergence.
+- Notes, highlights, vocabulary, bookmarks and supported appearance remain
+  separate from Storyteller positions. Use the existing explicitly configured
+  private HTTPS WebDAV snapshot contract, not invented Storyteller endpoints.
+  Preserve separate local reading/listening fields, per-record stable IDs,
+  explicit deletion markers, conditional ETags and reviewed conflict decisions.
+  Missing rows do not imply deletion. Any automatic upload needs its own opt-in,
+  durable revision journal, capability check and interruption/convergence tests.
+  Do not auto-apply an incoming appearance or delete a local record merely because
+  it is absent remotely.
+- Before wiring a scheduler, exercise synthetic isolated accounts and editions:
+  crashes before stage/after stage/before send/after accepted POST/before local
+  acknowledgement; lost responses; two-client edits with earlier/equal/later
+  timestamps; changed/deleted remote; account and edition replacement; opt-out;
+  independent reading/listening anchors; conditional WebDAV conflicts and
+  tombstones. Personal account writes are excluded.
+
+The first offline foundation is RBSTReconcilePendingPosition in
+RBStorytellerCore.c. Its decision tests exercise 20 recovery cases, including
+an exact prior acknowledgement, unchanged reviewed baseline, competing edits,
+creation/deletion, unknown GET, opt-out and invalid binding/timestamps. It
+does not persist a journal, make requests, apply anchors or enable automatic
+sync. Production integration, device validation of the new policy and
+two-client service tests remain pending.
+
+Host verification: focused Storyteller C suite and the complete Linux host runner passed with -O2 -Wall -Wextra -Werror. No production transport caller or device build was changed for this recovery-policy increment.

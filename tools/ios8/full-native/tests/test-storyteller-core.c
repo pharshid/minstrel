@@ -4,7 +4,43 @@
 #include <stdio.h>
 #include <string.h>
 
+static void PendingRecovery(void) {
+    const double t=1796817600123.0;
+    RBSTRemoteStamp unknown={RBSTRemoteUnknown,0},missing={RBSTRemoteMissing,0};
+    RBSTRemoteStamp base={RBSTRemotePresent,t-10},olderEdit={RBSTRemotePresent,t-5};
+    RBSTRemoteStamp sent={RBSTRemotePresent,t},newer={RBSTRemotePresent,t+1};
+    // Lost acknowledgement: exact original timestamp and locator are enough
+    // to confirm the previous save, but neither anchor is changed.
+    assert(RBSTReconcilePendingPosition(t,base,sent,true,false,true,true)==RBSTPendingAcknowledged);
+    assert(RBSTReconcilePendingPosition(t,unknown,sent,true,false,true,false)==RBSTPendingAcknowledged);
+    // A read failure is not proof of remote absence; revoked consent blocks retries.
+    assert(RBSTReconcilePendingPosition(t,base,unknown,false,false,true,true)==RBSTPendingBlocked);
+    assert(RBSTReconcilePendingPosition(t,base,base,false,true,true,false)==RBSTPendingBlocked);
+    // Exact unchanged reviewed baseline, or known absent on both reads.
+    assert(RBSTReconcilePendingPosition(t,base,base,false,true,true,true)==RBSTPendingRetryOriginal);
+    assert(RBSTReconcilePendingPosition(t,missing,missing,false,false,true,true)==RBSTPendingRetryOriginal);
+    // A second client may edit even before our proposal timestamp: do not
+    // overwrite an unseen edit just because the server would permit it.
+    assert(RBSTReconcilePendingPosition(t,base,olderEdit,false,false,true,true)==RBSTPendingReviewRemote);
+    assert(RBSTReconcilePendingPosition(t,base,base,false,false,true,true)==RBSTPendingReviewRemote);
+    assert(RBSTReconcilePendingPosition(t,base,newer,false,false,true,true)==RBSTPendingReviewRemote);
+    assert(RBSTReconcilePendingPosition(t,base,sent,false,false,true,true)==RBSTPendingReviewRemote);
+    assert(RBSTReconcilePendingPosition(t,newer,newer,false,true,true,true)==RBSTPendingReviewRemote);
+    // Creation, deletion, or no known reviewed baseline need review.
+    assert(RBSTReconcilePendingPosition(t,base,missing,false,false,true,true)==RBSTPendingReviewRemote);
+    assert(RBSTReconcilePendingPosition(t,missing,olderEdit,false,false,true,true)==RBSTPendingReviewRemote);
+    assert(RBSTReconcilePendingPosition(t,unknown,missing,false,false,true,true)==RBSTPendingReviewRemote);
+    // Edition/account mismatch, corrupt journal, seconds or NaN fail closed.
+    assert(RBSTReconcilePendingPosition(t,base,sent,true,false,false,true)==RBSTPendingBlocked);
+    assert(RBSTReconcilePendingPosition(t,base,base,false,true,false,true)==RBSTPendingBlocked);
+    assert(RBSTReconcilePendingPosition(t,(RBSTRemoteStamp){RBSTRemotePresent,NAN},base,false,true,true,true)==RBSTPendingBlocked);
+    assert(RBSTReconcilePendingPosition(t,base,(RBSTRemoteStamp){RBSTRemoteMissing,t},false,false,true,true)==RBSTPendingBlocked);
+    assert(RBSTReconcilePendingPosition(t,base,(RBSTRemoteStamp){99,0},false,false,true,true)==RBSTPendingBlocked);
+    assert(RBSTReconcilePendingPosition(1796817600.0,base,base,false,true,true,true)==RBSTPendingBlocked);
+}
+
 int main(void) {
+    PendingRecovery();
     char out[RBSTHrefLimit+1],back[RBSTMemberLimit+1];
     const char *member="EPUB/Text/Chapter \xc3\xa9.xhtml";
     assert(RBSTEncodeMember(member,out,sizeof(out)));
@@ -38,6 +74,6 @@ int main(void) {
     assert(RBSTComparePositions(1796817600123.0,1796817600123.0,true)==RBSTIdempotent);
     assert(RBSTComparePositions(1796817600124.0,1796817600123.0,false)==RBSTLater);
     assert(RBSTComparePositions(0,1796817600123.0,false)==RBSTInvalidOrder);
-    puts("Storyteller exact-member, SHA-256 and millisecond ordering checks passed");
+    puts("Storyteller exact-member, SHA-256, millisecond ordering and pending-write recovery checks passed");
     return 0;
 }
