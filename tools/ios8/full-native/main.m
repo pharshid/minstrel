@@ -89,6 +89,9 @@ static void RBSetValidationArguments(NSArray *arguments) {
 #import "RBStorytellerLogin.h"
 #import "RBStorytellerAcquisition.h"
 #import "RBStorytellerPosition.h"
+#ifdef RB_VALIDATION_MAILBOX
+#import "RBStorytellerJournalValidation.h"
+#endif
 #import "RBArchiveService.h"
 #import "RBRealInterruptionValidation.h"
 #import "RBBackgroundFallbackValidation.h"
@@ -3981,6 +3984,11 @@ UIViewController *RBSTMakeLiveReader(void){
         BOOL restore=[args containsObject:@"--verify-native-keychain-restore"];
         NSDictionary *result=RBStorytellerKeychainRestartValidation(restore);
         return [result writeToFile:RBReportPath(restore?@"native-keychain-restore.plist":@"native-keychain-seed.plist") atomically:YES];
+    }
+    if([args containsObject:@"--verify-native-journal-seed"]||[args containsObject:@"--verify-native-journal-restore"]){
+        BOOL restore=[args containsObject:@"--verify-native-journal-restore"];
+        NSDictionary *result=RBStorytellerJournalRestartValidation(restore);
+        return [result writeToFile:RBReportPath(restore?@"native-journal-restore.plist":@"native-journal-seed.plist") atomically:YES];
     }
     if([name isEqual:@"storyteller-network"]){
         // The interface-only probe is synchronous. Keep server arguments out

@@ -40,6 +40,26 @@
     "notes": "Run after keychain-seed in a different process. Verify the exact synthetic record, remove it and confirm item-not-found. No network or personal session is used."
   },
   {
+    "name": "journal-seed",
+    "args": [
+      "--verify-native-journal-seed"
+    ],
+    "report": "native-journal-seed.plist",
+    "timeout": 60,
+    "group": "cold",
+    "notes": "Create a private disposable database; stage two synthetic records with independent anchor choices and commit one dispatch marker. No network request is made."
+  },
+  {
+    "name": "journal-restore",
+    "args": [
+      "--verify-native-journal-restore"
+    ],
+    "report": "native-journal-restore.plist",
+    "timeout": 60,
+    "group": "cold",
+    "notes": "After journal-seed in a different process, verify exact original records, reject stale edition and premature acknowledgement, reconcile a synthetic acknowledgement and explicitly abandon the unsent fixture. Remove only the fixture database."
+  },
+  {
     "name": "catalog-synthetic",
     "args": [
       "--verify-native-catalog",

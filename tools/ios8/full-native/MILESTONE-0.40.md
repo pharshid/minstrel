@@ -61,7 +61,7 @@
 - [x] Audit the existing explicit Storyteller sync path and companion-store/journal semantics. Existing position API is single-sentence and timestamp-ordered, not compare-and-swap; the pull-required preference marker does not persist a full pending proposal.
 - [x] Define opt-in policy and ownership: one selected shared-sentence anchor for Storyteller, separate private WebDAV study/appearance snapshots; default disabled, no implicit pulls applied, no write on restoration or reflow. See STORYTELLER-INTEGRATION.md.
 - [-] Existing explicit sync keeps manual reading and listening anchors independent; automatic integration and two-client verification remain pending.
-- [-] Add portable pending-proposal recovery classification and 20 targeted cases. Durable journal, opt-in controls/scheduler, stable operation IDs and automatic WebDAV integration remain pending; existing manual WebDAV study merge has stable IDs and explicit tombstones.
+- [-] Add portable pending-proposal recovery classification and 20 targeted cases. Durable SQLite journal storage with immutable operation IDs, dispatch marker and exact-record completion now passes host and isolated physical restart tests. Canonical digest adapter, production store integration, opt-in controls/scheduler and automatic WebDAV integration remain pending; existing manual WebDAV study merge has stable IDs and explicit tombstones.
 - [ ] Exercise writes only against generated isolated accounts and synthetic publications.
 - [ ] Verify two-client convergence and interruption after each local/remote commit.
 - [ ] Preserve all existing personal Storyteller positions; no live Moby Dick writes without fresh approval.
@@ -127,3 +127,5 @@
 - Bounded-cache acceptance on 14 December 2026: 64 MiB / 64-file materialized LRU, two 64 MiB audio slots, 128 MiB free-space reserve, active-audio protection, and adaptive 1/2/3 range scheduling passed the isolated iPad Checks reader suite. Full cache saturation and actual OS memory-warning/background stress remain pending. See [cache evidence](tests/evidence/0.40-cache-budget.json).
 
 - The cache-r3 development source archive is MinstrelText-0.40-source-6ff16c95af7e.zip (1,943,400 bytes; SHA-256 6c227ba665fd67008694b6b25fd2ed17bac23ca51c9e39a2ab4bdde8fb549db4). The external manifest records both exact verified IPA digests. The next sync-policy increment is separate, host-only development; no further ordinary reader installation or live position write occurred.
+
+- Synchronization journal increment: 25 Linux C suites / 236 Python cases passed. Native Checks journal-seed, journal-restore (distinct process and mailbox sessions, SQLite 3.7.13) and reader suites passed. The storage API is not yet wired to live transport or the ordinary reader; see tests/evidence/0.40-sync-journal.json.

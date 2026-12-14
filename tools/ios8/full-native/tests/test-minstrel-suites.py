@@ -171,6 +171,21 @@ class SuiteContract(unittest.TestCase):
         self.assertIn("RBStorytellerKeychainRestartValidation", self.sources["main.m"])
         self.assertIn('@"fixture-keychain-cold-restart"', self.sources["RBStorytellerLogin.m"])
 
+    def test_journal_restart_pair(self):
+        names = [s["name"] for s in self.rows]
+        self.assertLess(names.index("journal-seed"), names.index("journal-restore"))
+        for phase in ("seed", "restore"):
+            suite = self.by_name["journal-" + phase]
+            self.assertEqual(suite["group"], "cold")
+            self.assertEqual(suite["args"], ["--verify-native-journal-" + phase])
+            self.assertEqual(suite["report"], "native-journal-" + phase + ".plist")
+            self.assertNotIn("reference", suite)
+        self.assertIn("RBStorytellerJournalRestartValidation", self.sources["main.m"])
+        fixture = self.sources["RBStorytellerJournalValidation.m"]
+        self.assertIn('#ifdef RB_VALIDATION_MAILBOX', fixture)
+        self.assertIn('@"local.dev.minstreltext.validation"', fixture)
+        self.assertIn('@"Validation-Pending-Position-v1"', fixture)
+
     def test_audiobook_variants(self):
         variants = [("", [], "automatic"), ("-background", ["--audiobook-background"], "background"),
                     ("-seed", ["--audiobook-persistence=seed"], "cold"),

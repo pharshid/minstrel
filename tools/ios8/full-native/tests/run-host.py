@@ -66,6 +66,7 @@ def verify():
          [native / "tests/catalog-fields.opf"]),
         ("test-opds-core", ["RBOPDSCore.c"], xml, []),
         ("test-storyteller-core", ["RBStorytellerCore.c"], ["-lm"], []),
+        ("test-storyteller-journal", ["RBStorytellerJournal.c", "RBStorytellerCore.c"], [*sqlite, "-lm"], []),
         ("test-comic-policy", ["RBComicPolicy.c"], [], []),
         ("test-abz-playlist", ["RBABZPlaylist.c"], [], []),
     ]
@@ -80,7 +81,8 @@ def verify():
             if subprocess.run(command).returncode:
                 raise SystemExit(f"{name} compilation failed. See compiler diagnostics and "
                                  "host development prerequisites in VERIFICATION.md.")
-            subprocess.run([binary, *arguments], check=True)
+            actual_arguments = [Path(directory) / "pending-position-test.sqlite"] if name == "test-storyteller-journal" else arguments
+            subprocess.run([binary, *actual_arguments], check=True)
 
     print("Running offline OPDS catalog tests", flush=True)
     subprocess.run([sys.executable, "-B", "-m", "unittest", "discover", "-v",

@@ -1,0 +1,81 @@
+{
+  "baseCommit": "5594f2e394a20af9670452b0e93bdf200867db88",
+  "date": "2026-12-14",
+  "host": {
+    "actualChildExitRecoveryPassed": true,
+    "capacityLimit": 128,
+    "completeRunnerPassed": true,
+    "databaseFullRollbackPassed": true,
+    "nativeCSuites": 25,
+    "pythonCases": 236,
+    "warningsAsErrors": true
+  },
+  "limitations": [
+    "Storage API requires caller-owned serialized initialized private SQLite connection and canonical digests derived from validated metadata.",
+    "Acknowledgement and explicit-abandon arguments are caller assertions; they are not independent server proof.",
+    "Native test uses two independent synthetic book scopes, one reading and one listening operation; it does not exercise production account or position state.",
+    "No automatic scheduler, canonical digest adapter, production journal integration, WebDAV sync or live server convergence was implemented.",
+    "No ordinary reader installation or personal network writes. Power-loss durability, Windows regression of the new journal suite and deterministic rebuild of this Checks candidate remain unverified."
+  ],
+  "package": {
+    "build": "41",
+    "bundle": "local.dev.minstreltext.validation",
+    "bytes": 2578150,
+    "nativeObjects": 205,
+    "sha256": "de64ef9a4c705a341d9aaa23d5e958ec9997e2c01af5961b0c381a9a1a9f7833",
+    "version": "0.39.1"
+  },
+  "physical": {
+    "distinctProcessAndMailboxSession": true,
+    "keychainAvailable": true,
+    "readerPassed": true,
+    "restore": {
+      "bothFixtureRecordsCleared": true,
+      "conflictingEditionAndPrematureAcknowledgementBlocked": true,
+      "databaseClosed": true,
+      "fixtureDirectoryRemoved": true,
+      "freshProcess": true,
+      "journalInitialized": true,
+      "ok": true,
+      "originalRecordsExact": true,
+      "otherAnchorUnaffected": true,
+      "restore": true,
+      "sqliteVersion": "3.7.13",
+      "syntheticAcknowledgement": true
+    },
+    "seed": {
+      "bothStaged": true,
+      "databaseClosed": true,
+      "dispatchMarkerCommitted": true,
+      "exactBeforeExit": true,
+      "journalInitialized": true,
+      "ok": true,
+      "readyForProcessTermination": true,
+      "restore": false,
+      "sqliteVersion": "3.7.13"
+    },
+    "suites": [
+      {
+        "name": "journal-seed",
+        "seconds": 6.83,
+        "state": "passed"
+      },
+      {
+        "name": "journal-restore",
+        "seconds": 6.84,
+        "state": "passed"
+      },
+      {
+        "name": "reader",
+        "seconds": 66.78,
+        "state": "passed"
+      }
+    ]
+  },
+  "target": {
+    "arch": "ARMv7",
+    "model": "iPad2,6",
+    "os": "6.1.3",
+    "sqliteVersion": "3.7.13"
+  }
+}

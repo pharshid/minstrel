@@ -473,3 +473,45 @@ sync. Production integration, device validation of the new policy and
 two-client service tests remain pending.
 
 Host verification: focused Storyteller C suite and the complete Linux host runner passed with -O2 -Wall -Wextra -Werror. No production transport caller or device build was changed for this recovery-policy increment.
+
+### Durable pending-position storage
+
+RBStorytellerJournal.c adds an isolated SQLite schema (version 1) with
+rollback journaling and FULL synchronous commits. The caller must open a
+dedicated private database, initialize each connection and serialize access.
+It does not migrate or reuse the ordinary reading database.
+
+One immutable pending operation per origin/account/book scope retains the
+edition and local-intent digests, operation UUID, anchor choice, original
+millisecond timestamp, canonical XHTML href, verified sentence fragment and
+reviewed remote baseline (authenticated absence or whole-locator digest and
+timestamp). No arbitrary request body, credentials or authorization URL is
+part of the record schema. The caller must supply canonical digests from
+verified data; their construction and production store wiring remain pending.
+An attempted write is marked durably before any send. Only this marker can
+change while an operation is pending. Re-staging the same operation is
+idempotent; competing proposals, stale operation IDs/editions and invalid
+records fail closed. Capacity is 128 pending scopes with no eviction.
+Completion requires the matching current record and either a verified
+acknowledgement of a dispatched operation or explicit abandonment.
+These are caller assertions, not a substitute for trusted HTTPS revalidation,
+fresh user intent or the recovery classifier.
+
+Linux host tests exercise process exits after committed stage and dispatch,
+uncommitted dispatch/deletion rollback, database-full failure, capacity,
+competing connections and malformed stored values. All 25 C suites and 236
+Python cases passed. The isolated journal-seed / journal-restore pair on
+iPad2,6 / iOS 6.1.3 reopened the fixture with SQLite 3.7.13 across distinct
+processes and mailbox sessions, verified the immutable records and dispatch
+marker, refused conflicting editions and premature acknowledgement, cleared
+only the intended fixture operation, and removed the disposable database.
+The native reader suite and Keychain availability passed. See
+tests/evidence/0.40-sync-journal.json.
+
+Only the isolated Checks package was installed. No real account data,
+production reading database, server positions, or production journal were
+modified. The ordinary reader remains on the cache-r3 candidate. Next steps:
+canonical scope/edition/intent and complete-locator digest adapter, a private
+production store wrapper and explicit opt-in controls, transport preflight
+and acknowledgement integration, then isolated two-client interruption tests.
+Automatic synchronization remains disabled.
