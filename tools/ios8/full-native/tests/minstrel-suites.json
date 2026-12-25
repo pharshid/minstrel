@@ -112,6 +112,16 @@
     "notes": "Checks independent position storage, playback controls, follow mode, section handoffs and reopen using three narrated sections and one untimed section."
   },
   {
+    "name": "gaps",
+    "args": [
+      "--verify-native-gaps"
+    ],
+    "report": "native-gaps-result.plist",
+    "timeout": 240,
+    "group": "automatic",
+    "notes": "Uses a bundled synthetic book. Checks Play from an untimed cover with Follow on and off, continuing past silent sections, and unusable timing entries."
+  },
+  {
     "name": "speed",
     "args": [
       "--verify-native-speed"

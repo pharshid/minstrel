@@ -17,6 +17,7 @@
 #import "RBListeningPolicy.h"
 #import "RBListeningValidation.h"
 #import "RBP0ReaderValidation.h"
+#import "RBNarrationGapValidation.h"
 #import "RBSpeedValidation.h"
 #import "RBHardwareValidationObserver.h"
 #import "RBMediaControls.h"
@@ -249,6 +250,7 @@ static NSUInteger RBContinuousLineIndex(NSArray *lines,CGFloat y) {
 @property(nonatomic) BOOL displayLoading;
 @property(nonatomic) BOOL openingListening;
 @property(nonatomic) BOOL p0Testing;
+@property(nonatomic) BOOL gapTesting;
 @property(nonatomic) BOOL p0TestStarted;
 @property(nonatomic) BOOL speedTesting;
 @property(nonatomic) BOOL speedTestStarted;
@@ -395,6 +397,7 @@ static double RBListeningUptime(void){return [NSProcessInfo processInfo].systemU
     self.abzTesting=[args containsObject:@"--verify-native-abz"];
     self.audiobookTesting=[[NSBundle mainBundle].bundleIdentifier isEqual:@"local.dev.minstreltext.validation"]&&[args containsObject:@"--verify-native-audiobook"];
     self.p0Testing=[args containsObject:@"--verify-native-p0"];
+    self.gapTesting=[args containsObject:@"--verify-native-gaps"];
     self.speedTesting=[args containsObject:@"--verify-native-speed"];
     self.enduranceSeconds=180;self.enduranceRate=1;
     for(NSString *arg in args)if([arg hasPrefix:@"--endurance-rate="])self.enduranceRate=RBClampedPlaybackRate([[arg substringFromIndex:17] doubleValue]);
@@ -436,10 +439,10 @@ static double RBListeningUptime(void){return [NSProcessInfo processInfo].systemU
     [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(restoreBookBrightness:) name:UIApplicationWillResignActiveNotification object:nil];
     self.view.backgroundColor=RBReadingBackground(self.typographyOptions);
     NSError *storeError=nil;
-    NSString *database=self.audiobookTesting?@"native-audiobook-reader-test.sqlite":self.storytellerLiveReaderTesting?@"native-storyteller-reader-live.sqlite":self.listeningTesting?@"native-listening-test.sqlite":self.appearanceTesting?@"native-appearance-test.sqlite":self.p0Testing?@"native-p0-test.sqlite":self.readerUITesting?@"native-reader-ui-test.sqlite":self.textLibraryTesting?@"native-plain-test.sqlite":self.libraryTesting?@"native-library-test.sqlite":((self.storageWriteTest||self.storageRestoreTest)?@"native-reading-test.sqlite":@"native-reading.sqlite");
+    NSString *database=self.audiobookTesting?@"native-audiobook-reader-test.sqlite":self.storytellerLiveReaderTesting?@"native-storyteller-reader-live.sqlite":self.listeningTesting?@"native-listening-test.sqlite":self.appearanceTesting?@"native-appearance-test.sqlite":self.p0Testing?@"native-p0-test.sqlite":self.gapTesting?@"native-gaps-test.sqlite":self.readerUITesting?@"native-reader-ui-test.sqlite":self.textLibraryTesting?@"native-plain-test.sqlite":self.libraryTesting?@"native-library-test.sqlite":((self.storageWriteTest||self.storageRestoreTest)?@"native-reading-test.sqlite":@"native-reading.sqlite");
     // Independent validation launches always begin at their fixture's initial
     // chapter. Reopening books within a run still exercises saved positions.
-    if(self.audiobookTesting||self.p0Testing||self.readerUITesting||self.appearanceTesting||self.listeningTesting||self.storytellerLiveReaderTesting)[[NSFileManager defaultManager] removeItemAtPath:RBReportPath(database) error:nil];
+    if(self.audiobookTesting||self.p0Testing||self.gapTesting||self.readerUITesting||self.appearanceTesting||self.listeningTesting||self.storytellerLiveReaderTesting)[[NSFileManager defaultManager] removeItemAtPath:RBReportPath(database) error:nil];
     if(!self.abzTesting&&!self.comicTesting&&!self.smilTesting&&!self.catalogTesting&&!self.testing&&!self.transitionTesting&&!self.cacheRepairTest&&!self.lifecycleTesting&&!self.realInterruptionTesting&&!self.backgroundFallbackTesting&&!self.speedTesting)
         self.readingStore=[[RBReadingStore alloc] initWithPath:RBReportPath(database) error:&storeError];
     self.storageFailed=storeError!=nil;
@@ -608,6 +611,7 @@ static double RBListeningUptime(void){return [NSProcessInfo processInfo].systemU
     if(self.abzTesting){self.status.text=@"Preparing audiobook archive verification…";[self controls];return;}
     if(self.comicTesting){self.status.text=@"Preparing comic verification…";[self controls];return;}
     if(self.smilTesting){RBRunSMILValidation(self);return;}
+    if(self.gapTesting){RBRunNarrationGapValidation(self);return;}
     if(reliabilityValidation){
         self.status.text=@"Checking EPUB and reading progress fixtures…";
         NSDictionary *study=RBStudyValidation(),*webDAV=RBWebDAVValidation(),*merge=RBStudyMergeValidation(),*language=RBLocalizationValidation();
@@ -723,9 +727,26 @@ static double RBListeningUptime(void){return [NSProcessInfo processInfo].systemU
 }
 - (void)dealloc {[[NSNotificationCenter defaultCenter] removeObserver:self];}
 - (BOOL)isTestLaunch {
-    return self.audiobookTesting||self.storytellerLiveReaderTesting||self.abzTesting||self.comicTesting||self.smilTesting||self.listeningTesting||self.appearanceTesting||self.catalogTesting||self.p0Testing||self.speedTesting||self.testing||self.transitionTesting||self.lifecycleTesting||self.libraryTesting||self.textLibraryTesting||self.storageWriteTest||self.storageRestoreTest||self.cacheRepairTest||self.readerUITesting||self.realInterruptionTesting||self.backgroundFallbackTesting;
+    return self.audiobookTesting||self.storytellerLiveReaderTesting||self.abzTesting||self.comicTesting||self.smilTesting||self.listeningTesting||self.appearanceTesting||self.catalogTesting||self.p0Testing||self.gapTesting||self.speedTesting||self.testing||self.transitionTesting||self.lifecycleTesting||self.libraryTesting||self.textLibraryTesting||self.storageWriteTest||self.storageRestoreTest||self.cacheRepairTest||self.readerUITesting||self.realInterruptionTesting||self.backgroundFallbackTesting;
 }
 - (BOOL)hasNarration {return self.publication.timedChapterCount>0||self.listeningCues.count>0;}
+// First narrated section at or after an index. Supplements and sections
+// without audio are passed over; NSNotFound means nothing is left to hear.
+- (NSInteger)narratedIndexFrom:(NSInteger)index {
+    NSArray *chapters=self.publication.chapterPaths;
+    if(index<0||!self.publication.timedChapterCount)return NSNotFound;
+    for(;index<(NSInteger)chapters.count;index++){
+        NSString *path=chapters[index];
+        if(![self.publication.nonlinearChapters containsObject:path]&&[self.publication.cuesByChapter[path] count])return index;
+    }
+    return NSNotFound;
+}
+// A cover or another silent page has nothing to play itself. Before any
+// listening place exists, Play starts the next narrated section instead.
+- (NSInteger)narrationStartIndex {
+    if(!self.chapter||self.listeningCues.count||self.positionCoordinator.listeningPosition||[self.chapter[@"cues"] count])return NSNotFound;
+    return [self narratedIndexFrom:self.chapterIndex+1];
+}
 - (void)clearReaderSelection {
     [self.reader clearSelection];
     self.captionsView.textView.selectedRange=NSMakeRange(0,0);[self.captionsView.textView resignFirstResponder];
@@ -2717,9 +2738,8 @@ static NSString *RBBookmarkExcerpt(NSString *text, NSUInteger anchor) {
         NSString *asset=cues[i][@"audio"];if(![asset isEqual:current]){next=asset;break;}
     }
     if(!next){
-        NSInteger index=self.listeningChapterIndex+1;
-        while(index<(NSInteger)self.publication.chapterPaths.count&&[self.publication.nonlinearChapters containsObject:self.publication.chapterPaths[index]])index++;
-        if(index<(NSInteger)self.publication.chapterPaths.count){
+        NSInteger index=[self narratedIndexFrom:self.listeningChapterIndex+1];
+        if(index!=NSNotFound){
             nextChapter=self.publication.chapterPaths[index];
             next=[self.publication.cuesByChapter[nextChapter] firstObject][@"audio"];
         }
@@ -2788,7 +2808,7 @@ static NSString *RBBookmarkExcerpt(NSString *text, NSUInteger anchor) {
 
 - (void)updatePlaybackControls {
     if(!self.playbackControls)return;
-    BOOL listening=self.listeningCues.count>0||self.positionCoordinator.listeningPosition!=nil||(self.publication.online&&[self.chapter[@"cues"] count]>0);
+    BOOL listening=self.listeningCues.count>0||self.positionCoordinator.listeningPosition!=nil||[self.chapter[@"cues"] count]>0||[self narrationStartIndex]!=NSNotFound;
     RBPlaybackState state=self.playback.state;
     [self.playbackControls updateState:state time:self.playback.chapterTime duration:self.playback.chapterDuration rate:self.playback.playbackRate following:self.positionCoordinator.followsPlayback listeningAvailable:listening];
     [self.playbackControls updateSleepMode:_listeningPolicy.mode remaining:RBSleepRemaining(&_listeningPolicy,RBListeningWall(),RBListeningUptime()) rewind:_listeningPolicy.rewindSeconds available:listening&&self.readingKey.length>0];
@@ -3048,7 +3068,10 @@ static NSString *RBBookmarkExcerpt(NSString *text, NSUInteger anchor) {
 - (void)advanceListeningChapter {
     if([self expireSleepAtSectionEnd:YES])return;
     [self recordListeningPosition];[self savePosition];
-    NSInteger next=self.listeningChapterIndex+1;
+    // Continue past silent sections such as part titles. Only when no narration
+    // remains does playback stop at the next section and show its text.
+    NSInteger next=[self narratedIndexFrom:self.listeningChapterIndex+1];
+    if(next==NSNotFound)next=self.listeningChapterIndex+1;
     while(next<(NSInteger)self.publication.chapterPaths.count&&[self.publication.nonlinearChapters containsObject:self.publication.chapterPaths[next]])next++;
     if(next>=(NSInteger)self.publication.chapterPaths.count){RBSleepCancel(&_listeningPolicy);[self updatePlaybackControls];return;}
     NSString *path=self.publication.chapterPaths[next];BOOL timed=[self.publication.cuesByChapter[path] count]>0;
@@ -3819,10 +3842,16 @@ static NSString *RBBookmarkExcerpt(NSString *text, NSUInteger anchor) {
         _listeningPolicy.stoppedAtBoundary=false;
         [self.playback play];return;
     }
+    NSInteger start=NSNotFound;
     NSDictionary *position=self.positionCoordinator.listeningPosition;
     NSUInteger index=[self.publication.chapterPaths indexOfObject:position[@"chapter"]?:@""];
     if(index!=NSNotFound)[self openListeningChapter:(NSInteger)index cue:[position[@"cue"] unsignedIntegerValue] offset:[position[@"offset"] doubleValue] autoplay:YES];
     else if([self.chapter[@"cues"] count])[self openListeningChapter:self.chapterIndex cue:0 offset:0 autoplay:YES];
+    else if((start=[self narrationStartIndex])!=NSNotFound){
+        self.pendingStoppedReadingChapterPath=nil;
+        self.pendingFollowChapterPath=self.positionCoordinator.followsPlayback?self.publication.chapterPaths[start]:nil;
+        [self openListeningChapter:start cue:0 offset:0 autoplay:YES];
+    }
 }
 - (void)toggle {
     if(self.auditRunning)return;

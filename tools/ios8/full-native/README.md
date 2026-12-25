@@ -637,8 +637,11 @@ untimed sections. EPUB 2 NCX and EPUB 3 XHTML navigation are parsed into
 fragment-aware native Contents rows, including nested labels and a
 chapter fallback for items not represented in navigation. Nonlinear
 spine items remain accessible manually; automatic narration skips these
-supplements and stops at untimed linear sections, displaying their text
-without autoplay. Fixed-layout and encrypted/obfuscated resources remain
+supplements and untimed linear sections, such as part titles, and continues
+with the next narrated section. After the last narrated section it stops and
+displays the following text without autoplay. On a page before any listening
+place exists, Play starts the next narrated section. A timing entry with
+malformed, empty or out-of-range clip times loses only its own audio. Fixed-layout and encrypted/obfuscated resources remain
 unsupported. Supported EPUB 2 external doctype declarations are
 recognized without loading their DTDs, and are removed from the XML
 before rendering. Arbitrary external entities are not supported.

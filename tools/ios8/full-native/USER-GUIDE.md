@@ -10,7 +10,7 @@ At first launch, tap **Next** to see four tips, **Back** to review one or **Skip
 
 - **Move around.** Swipe to turn pages, or open **Contents** to jump to a chapter. Tap **Aa** to adjust the page.
 - **Mark text.** Touch and hold a word, drag the handles and choose **Highlight**. Find it again under **More → Notes & highlights**.
-- **Follow narration.** Tap **Play** to listen. Turn **Follow** on to see the narrated passage or off to see your separate reading place.
+- **Follow narration.** Tap **Play** to listen. From a cover or another silent page, this starts the next narrated section. Sections without audio are skipped as you listen. Turn **Follow** on to see the narrated passage or off to see your separate reading place.
 - **Get more help.** Choose **All topics** for the full offline guide.
 
 ## Open your first book

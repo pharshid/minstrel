@@ -19,9 +19,9 @@ void RBRunSMILValidation(UIViewController *host) {
         // position store is opened. Rebuilding the disposable publication
         // cache is expected when changing between fixtures.
         NSArray *names=@[@"empty-end",@"past-eof",@"undeclared",@"invalid-clock",@"valid"];
-        NSDictionary *expectedErrors=@{@"empty-end":@"Invalid SMIL clock",
-            @"past-eof":@"invalid resolved audio interval",@"undeclared":@"Unsupported or invalid timed audio reference",
-            @"invalid-clock":@"Invalid SMIL clock"};
+        // Unusable times lose only that passage's audio. An undeclared
+        // resource is a reference error and still rejects the book.
+        NSDictionary *expectedErrors=@{@"undeclared":@"Unsupported or invalid timed audio reference"};
         for(NSString *name in names){@autoreleasepool{
             NSString *path=[documents stringByAppendingPathComponent:[NSString stringWithFormat:@"Minstrel-smil-%@.epub",name]];
             if(![fm fileExistsAtPath:path]){checks[name]=@NO;details[name]=@"Fixture missing";continue;}
@@ -40,8 +40,10 @@ void RBRunSMILValidation(UIViewController *host) {
             checks[[name stringByAppendingString:@"ProbeCleanup"]]=@(cleaned);
             if(![name isEqual:@"valid"]){
                 NSString *message=error.localizedDescription?:@"";
-                checks[name]=@(!prepared&&[message containsString:expectedErrors[name]]);
-                details[name]=@{@"error":message,@"durationProbeCount":@(publication.durationProbeCount),@"durationProbeBytes":@(publication.durationProbeBytes)};
+                NSString *expected=expectedErrors[name];
+                checks[name]=@(expected?!prepared&&[message containsString:expected]:
+                    prepared&&publication.chapterPaths.count==1&&publication.timedChapterCount==0&&publication.skippedCueCount==1);
+                details[name]=@{@"error":message,@"skippedCueCount":@(publication.skippedCueCount),@"durationProbeCount":@(publication.durationProbeCount),@"durationProbeBytes":@(publication.durationProbeBytes)};
                 continue;
             }
             checks[@"validPrepared"]=@(prepared);

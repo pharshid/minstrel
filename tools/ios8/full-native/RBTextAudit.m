@@ -258,6 +258,7 @@ static NSAttributedString *RBReaderTypography(NSAttributedString *source,NSDicti
 @property(nonatomic,readwrite) NSDictionary *chapterTitles;
 @property(nonatomic,readwrite) NSUInteger omittedSpineCount;
 @property(nonatomic,readwrite) NSUInteger timedChapterCount;
+@property(nonatomic,readwrite) NSUInteger skippedCueCount;
 @property(nonatomic,readwrite) NSArray *navigationEntries;
 @property(nonatomic,readwrite) NSSet *nonlinearChapters;
 @property(nonatomic,readwrite) NSString *publicationIdentity;
@@ -619,7 +620,7 @@ static NSString *RBPublicationCacheRoot(void) {
     NSSet *archiveMembers=[NSSet setWithArray:archiveEntries];
     NSSet *declaredAssets=[NSSet setWithArray:manifest.allValues];
     NSMutableSet *requiresDuration=[NSMutableSet set];
-    NSUInteger cueCount=0;
+    NSUInteger cueCount=0,skipped=0;
     for(NSString *member in orderedOverlays){
         if(self.online.cancelled)return RBFail(error,@"Opening cancelled.");
         __block NSString *failure=nil;
@@ -683,6 +684,10 @@ static NSString *RBPublicationCacheRoot(void) {
                 RBSMILStatus status=RBSMILVisitDocument(smil,100000-cueCount,RBVisitParBlock,(__bridge void *)visit,&visited);
                 if(status!=RBSMILOK&&!failure)failure=[NSString stringWithUTF8String:RBSMILStatusText(status)];
                 cueCount+=visited;
+                skipped+=visited-MIN(visited,(size_t)timeline.count);
+                // Entries were present but none had usable times. Keep the
+                // chapter readable as text instead of refusing the book.
+                if(!failure&&visited&&!timeline)cues[chapterOverlay[member]]=@[];
                 xmlFreeDoc(smil);
             }
         }
@@ -702,18 +707,22 @@ static NSString *RBPublicationCacheRoot(void) {
         durations[member]=duration;
     }
     if(durations.count)for(NSString *chapter in chapters){
-        NSMutableArray *timeline=cues[chapter];
+        NSMutableArray *timeline=cues[chapter];NSMutableIndexSet *unusable=[NSMutableIndexSet indexSet];
         for(NSUInteger i=0;i<timeline.count;i++){
             NSDictionary *cue=timeline[i];
             NSNumber *end=cue[@"end"],*duration=durations[cue[@"audio"]];double resolved=0;
-            if(!RBSMILResolveClip([cue[@"begin"] doubleValue],end!=nil,end.doubleValue,duration!=nil,duration.doubleValue,&resolved))
-                return RBFail(error,[NSString stringWithFormat:@"%@: invalid resolved audio interval",chapter]);
+            if(!RBSMILResolveClip([cue[@"begin"] doubleValue],end!=nil,end.doubleValue,duration!=nil,duration.doubleValue,&resolved)){
+                // The clip starts at or after the end of its audio file.
+                [unusable addIndex:i];continue;
+            }
             if(!end||end.doubleValue!=resolved){
                 NSMutableDictionary *updated=[cue mutableCopy];
                 updated[@"end"]=@(resolved);timeline[i]=updated;
             }
         }
+        if(unusable.count){[timeline removeObjectsAtIndexes:unusable];skipped+=unusable.count;}
     }
+    self.skippedCueCount=skipped;
     NSMutableDictionary *titles=[NSMutableDictionary dictionary],*byChapter=[NSMutableDictionary dictionary];
     void (^appendNav)(NSString *,NSString *,NSString *,NSUInteger)=^(NSString *base,NSString *ref,NSString *label,NSUInteger depth){
         if(!ref.length||!label.length)return;

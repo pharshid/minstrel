@@ -87,8 +87,18 @@ int main(int argc,char **argv){
     CHECK(parse(ROOT "<other>" CLIP "</other>" END,&capture,8)==RBSMILInvalidSequence);
     CHECK(parse(ROOT "<par><text src=\"a.xhtml#one\"/></par>" END,&capture,8)==RBSMILUnsupportedPar);
     CHECK(parse(ROOT "<par><text src=\"a.xhtml#one\"/><audio src=\"a.m4a\"/><audio src=\"b.m4a\"/></par>" END,&capture,8)==RBSMILUnsupportedPar);
-    CHECK(parse(ROOT "<par><text src=\"a.xhtml#one\"/><audio src=\"a.m4a\" clipEnd=\"1e3\"/></par>" END,&capture,8)==RBSMILInvalidClock);
-    CHECK(parse(ROOT "<par><text src=\"a.xhtml#one\"/><audio src=\"a.m4a\" clipEnd=\"0\"/></par>" END,&capture,8)==RBSMILInvalidClock);
+    // Unusable times skip one passage; the rest of the document is kept.
+#define BAD(clocks) "<par><text src=\"a.xhtml#bad\"/><audio src=\"a.m4a\" " clocks "/></par>"
+    static const char *skipped[]={ROOT CLIP BAD("clipEnd=\"1e3\"") CLIP END,ROOT CLIP BAD("clipEnd=\"0\"") CLIP END,
+        ROOT CLIP BAD("clipEnd=\"\"") CLIP END,ROOT CLIP BAD("clipBegin=\"-1s\" clipEnd=\"2s\"") CLIP END,
+        ROOT CLIP BAD("clipBegin=\"2s\" clipEnd=\"1s\"") CLIP END,ROOT CLIP BAD("clipBegin=\"2s\" clipEnd=\"2s\"") CLIP END};
+    for(size_t i=0;i<sizeof(skipped)/sizeof(*skipped);i++){
+        capture.count=0;CHECK(parse(skipped[i],&capture,8)==RBSMILOK&&capture.count==2);
+        CHECK(capture.begin[0]==1.5&&capture.begin[1]==1.5);
+    }
+    // They still count toward the budget, and alone leave no timed passage.
+    capture.count=0;CHECK(parse(ROOT BAD("clipEnd=\"0\"") CLIP END,&capture,1)==RBSMILLimit&&!capture.count);
+    capture.count=0;CHECK(parse(ROOT BAD("clipEnd=\"0\"") END,&capture,8)==RBSMILOK&&!capture.count);
     CHECK(parse(ROOT "<par><text src=\"a.xhtml#one\"/><audio clipEnd=\"1s\"/></par>" END,&capture,8)==RBSMILInvalidReference);
     CHECK(parse(ROOT "<par><text src=\"a.xhtml#one\"/><audio src=\"a.m4a\"/><seq/></par>" END,&capture,8)==RBSMILUnsupportedPar);
     CHECK(parse("<!DOCTYPE smil [<!ENTITY x 'test'>]>" ROOT CLIP END,&capture,8)==RBSMILInvalidDocument);

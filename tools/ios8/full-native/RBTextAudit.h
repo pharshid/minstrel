@@ -12,6 +12,8 @@
 @property(nonatomic,readonly) NSDictionary *chapterTitles;
 @property(nonatomic,readonly) NSUInteger omittedSpineCount;
 @property(nonatomic,readonly) NSUInteger timedChapterCount;
+// Timing entries ignored while indexing. Zero when a cached index was reused.
+@property(nonatomic,readonly) NSUInteger skippedCueCount;
 @property(nonatomic,readonly) NSArray *navigationEntries;
 @property(nonatomic,readonly) NSSet *nonlinearChapters;
 @property(nonatomic,readonly) NSString *publicationIdentity;

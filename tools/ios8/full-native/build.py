@@ -313,6 +313,7 @@ if a.validation_bundle:
                                "CFBundleURLSchemes":["minstrel371-checks"]}]
     shutil.copy2(here/"tests/minstrel-suites.json",app/"MinstrelSuites.json")
     sp.run([sys.executable,"-B",here/"tests/make-reliability-fixtures.py",app/"R1"],check=True)
+    sp.run([sys.executable,"-B",here/"tests/make-gap-fixture.py",app/"Gaps/Minstrel-gaps.epub"],check=True)
     info.update(CFBundleIdentifier="local.dev.minstreltext.validation",CFBundleName="MinstrelValidation",CFBundleDisplayName="Minstrel Checks")
 # Reuse the project's original opaque iPad artwork for Home, Spotlight and Settings.
 icon_names=("icon-small","icon-40","icon-76")

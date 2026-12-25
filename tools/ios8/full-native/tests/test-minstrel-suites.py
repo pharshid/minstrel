@@ -144,7 +144,7 @@ class SuiteContract(unittest.TestCase):
     def test_foreground_and_storage_reports(self):
         # Lock down the nonuniform report paths, including final reports that
         # share a prefix with an earlier diagnostic or progress file.
-        names = "reliability reader catalog appearance smil p0 speed listening comics abz library plain text playback prepared"
+        names = "reliability reader catalog appearance smil p0 gaps speed listening comics abz library plain text playback prepared"
         cold = ["storage-write", "storage-restore", "cache-repair"]
         aliases = {"reader": "reader-ui", "plain": "plain-books"}
         reports = {"reader": "reader-ui-result", "p0": "p0-reader-result", "comics": "comic-result",

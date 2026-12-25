@@ -2,6 +2,9 @@
 #define RB_SMIL_TREE_H
 // Document-order traversal of the audio+text EPUB media-overlay subset.
 // No external resolution, audio extraction, UI, or Objective-C dependency.
+// A par whose clip times are malformed, empty or backwards counts toward the
+// document total but is not visited: its text stays readable without audio.
+// Structural and reference errors still reject the document.
 #include <libxml/tree.h>
 #include "RBSMILTiming.h"
 
@@ -18,7 +21,7 @@ typedef bool (*RBSMILVisitor)(const RBSMILPar *,void *);
 
 typedef enum {
     RBSMILOK=0,RBSMILInvalidDocument,RBSMILInvalidSequence,RBSMILUnsupportedPar,
-    RBSMILInvalidReference,RBSMILInvalidClock,RBSMILLimit,RBSMILVisitorRejected
+    RBSMILInvalidReference,RBSMILLimit,RBSMILVisitorRejected
 } RBSMILStatus;
 
 static inline const char *RBSMILStatusText(RBSMILStatus status) {
@@ -28,7 +31,6 @@ static inline const char *RBSMILStatusText(RBSMILStatus status) {
         case RBSMILInvalidSequence:return "Unsupported SMIL sequence structure";
         case RBSMILUnsupportedPar:return "Expected one text and one audio child; TTS and embedded media are not supported";
         case RBSMILInvalidReference:return "SMIL text or audio source is missing";
-        case RBSMILInvalidClock:return "Invalid SMIL clock or clip interval";
         case RBSMILLimit:return "SMIL depth or cue budget exceeded";
         case RBSMILVisitorRejected:return "SMIL reference rejected by publication";
     }
@@ -67,7 +69,7 @@ static inline RBSMILStatus RBSMILVisitPar(xmlNodePtr par,RBSMILVisitor visit,voi
     RBSMILStatus status=RBSMILOK;
     if(!t||!*t||!a||!*a)status=RBSMILInvalidReference;
     else if((b&&!RBSMILClockAttribute(b,&item.begin))||
-            (e&&(!RBSMILClockAttribute(e,&item.end)||item.end<=item.begin)))status=RBSMILInvalidClock;
+            (e&&(!RBSMILClockAttribute(e,&item.end)||item.end<=item.begin))){} // Unusable clip.
     else if(!visit(&item,context))status=RBSMILVisitorRejected;
     if(t)xmlFree(t);
     if(a)xmlFree(a);
