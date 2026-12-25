@@ -31,6 +31,7 @@ Include the following paths, using an explicit file allowlist:
 | `tools/ios8/full-native/tests/evidence/0.40-cache-r3-reader-update.json` | Sanitized atomic range-summary follow-up deployment and independent preservation review. |
 | `tools/ios8/full-native/RBStorytellerJournal.c`, `RBStorytellerJournal.h`, `tests/test-storyteller-journal.c` | Dedicated immutable pending-position journal and host transaction/recovery fixtures. |
 | `tools/ios8/full-native/RBStorytellerJournalValidation.m`, `RBStorytellerJournalValidation.h`, `tests/evidence/0.40-sync-journal.json` | Isolated native restart validation and sanitized results. |
+| `tools/ios8/full-native/icons/` | Unmodified outlines from Tabler Icons v3.62.0 with their MIT license, and the script that converts them to `RBIconPaths.h`. The build checks that the header is current. |
 | `tools/ios8/full-native/fonts/libron/` | Pinned upstream Libron v0.33 four standard TTF faces, OFL.txt and provenance README. These are app resources, not private media or generated build artifacts. |
 | `tools/ios8/native/` | `RBArchiveService.h`, `RBArchiveService.m`, `RBArchiveService.limits.h`. |
 | `cordova/src_plugins/readbeyond-plugin-unzipper/src/ios/MiniZip/` | `crypt.h`, `ioapi.c`, `ioapi.h`, `unzip.c`, `unzip.h`, `zip.c`, `zip.h`, with their source notices intact. |

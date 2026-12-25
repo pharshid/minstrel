@@ -54,7 +54,7 @@ NSDictionary *RBValidatePlaybackControls(void) {
         if(wide){
             layoutOK=layoutOK&&fabs(height-48)<.5&&fabs(view.sleepButton.frame.origin.y-2)<.5&&fabs(view.followButton.frame.origin.y-2)<.5;
         }else{
-            layoutOK=layoutOK&&fabs(height-88)<.5&&fabs(view.followButton.frame.origin.y-44)<.5&&fabs(view.sleepButton.frame.origin.y)<.5&&fabs(view.followButton.frame.size.width-88)<.5;
+            layoutOK=layoutOK&&fabs(height-88)<.5&&fabs(view.followButton.frame.origin.y-44)<.5&&fabs(view.sleepButton.frame.origin.y)<.5&&fabs(view.followButton.frame.size.width-44)<.5;
         }
     }
     checks[@"allDockTargetsAtLeast44PointsAndNonOverlapping"]=@(layoutOK);
@@ -63,23 +63,23 @@ NSDictionary *RBValidatePlaybackControls(void) {
     checks[@"dockAccessibilityOrderMatchesLayout"]=@(accessibilityOrderOK);
     checks[@"dockUses48PointWideAnd88PointNarrowLayouts"]=@([RBPlaybackControls heightForWidth:768]==48&&[RBPlaybackControls heightForWidth:700]==48&&[RBPlaybackControls heightForWidth:699]==88&&[RBPlaybackControls heightForWidth:320]==88);
     checks[@"obsoleteDrawerActionsRemoved"]=@(![view respondsToSelector:@selector(readingButton)]&&![view respondsToSelector:@selector(listeningButton)]&&![view respondsToSelector:@selector(moreButton)]&&view.accessibilityElements.count==7);
-    checks[@"followAndSleepArePrimaryControls"]=@(view.sleepButton.bounds.size.width==56&&view.sleepButton.bounds.size.height==44&&view.followButton.bounds.size.width==88&&view.followButton.bounds.size.height==44);
-    BOOL followTitleVisible=YES;
+    checks[@"followAndSleepArePrimaryControls"]=@(view.sleepButton.bounds.size.width==44&&view.sleepButton.bounds.size.height==44&&view.followButton.bounds.size.width==44&&view.followButton.bounds.size.height==44);
+    BOOL followIconVisible=YES;
     for(NSString *theme in @[@"day",@"sepia",@"night"]){
         [view applyReadingOptions:@{@"theme":theme}];
         for(NSNumber *width in @[@320,@768,@1024]){
             view.frame=CGRectMake(0,0,width.doubleValue,[RBPlaybackControls heightForWidth:width.doubleValue]);[view setNeedsLayout];[view layoutIfNeeded];
             for(NSNumber *following in @[@NO,@YES]){
                 update(RBPlaybackPlaying,60,following.boolValue);
-                UIButton *button=view.followButton;NSString *enabledTitle=button.currentTitle?:@"";
-                button.enabled=NO;[button setNeedsLayout];[button layoutIfNeeded];UILabel *label=button.titleLabel;
-                NSString *expectedTitle=following.boolValue?@"Follow: On":@"Follow: Off";
-                BOOL visible=[enabledTitle isEqual:expectedTitle]&&[button.currentTitle isEqual:expectedTitle]&&[label.text isEqual:expectedTitle]&&label.numberOfLines==1&&!button.hidden&&button.alpha>0&&!label.hidden&&label.alpha>0&&label.bounds.size.width>0&&label.bounds.size.height>0&&CGRectContainsRect(button.bounds,label.frame)&&label.textColor&&CGColorGetAlpha(label.textColor.CGColor)>0;
-                followTitleVisible=followTitleVisible&&visible;
+                UIButton *button=view.followButton;[button setNeedsLayout];[button layoutIfNeeded];
+                UIImage *icon=[button imageForState:UIControlStateNormal];
+                BOOL visible=!button.currentTitle.length&&icon.size.width==24&&icon==RBReaderIconForOptions(following.boolValue?@"follow":@"follow-off",24,@{@"theme":theme})&&
+                    !button.hidden&&button.alpha>0&&!button.imageView.hidden&&CGRectContainsRect(button.bounds,button.imageView.frame);
+                followIconVisible=followIconVisible&&visible;
             }
         }
     }
-    checks[@"followOnOffTitlesRemainVisibleInEveryThemeAndWidth"]=@(followTitleVisible);
+    checks[@"followOnOffIconsRemainVisibleInEveryThemeAndWidth"]=@(followIconVisible);
 #ifdef RB_IOS6
     // The last update above left the dock playing on night paper.
     NSData *nightPause=UIImagePNGRepresentation([view.playButton imageForState:UIControlStateNormal]);
@@ -101,12 +101,29 @@ NSDictionary *RBValidatePlaybackControls(void) {
     update(RBPlaybackPlaying,60,YES);
     BOOL followOn=view.followButton.selected&&(view.followButton.accessibilityTraits&UIAccessibilityTraitSelected)&&[view.followButton.accessibilityValue hasPrefix:@"On."]&&[view.followButton backgroundImageForState:UIControlStateNormal]!=offBackground;
     checks[@"followToggleHasDistinctOnOffStylesAndSelectedTrait"]=@(followOff&&followOn);
+    // The difference must not depend on color alone.
+    checks[@"followStatesUseDifferentShapes"]=@(![UIImagePNGRepresentation(RBReaderIcon(@"follow",24)) isEqual:UIImagePNGRepresentation(RBReaderIcon(@"follow-off",24))]);
+    BOOL iconsReady=!RBReaderIcon(@"unknown-icon",24);
+    for(NSString *name in [@"library contents appearance help more back forward scroll-up scroll-down play pause skip-back skip-forward sleep sleep-on follow follow-off bookmark search check close headphones caption expand collapse settings download note highlight vocabulary parallel backup select media continuous swap finish guide sync catalog" componentsSeparatedByString:@" "])
+        iconsReady=iconsReady&&RBReaderIcon(name,24).size.width==24&&![UIImagePNGRepresentation(RBReaderIcon(name,24)) isEqual:UIImagePNGRepresentation(RBReaderIconForOptions(name,24,@{@"theme":@"night"}))];
+    checks[@"everyIconRendersInDayAndNight"]=@(iconsReady);
+    // The longest countdown must fit beside its icon in both layouts.
+    BOOL timerFits=YES;
+    for(NSNumber *width in @[@320,@768]){
+        view.frame=CGRectMake(0,0,width.doubleValue,[RBPlaybackControls heightForWidth:width.doubleValue]);
+        [view updateSleepMode:RBSleepCountdown remaining:7200 rewind:0 available:YES];[view setNeedsLayout];[view layoutIfNeeded];
+        UIButton *button=view.sleepButton;[button layoutIfNeeded];CGSize needed=[button.titleLabel sizeThatFits:CGSizeMake(200,44)];
+        timerFits=timerFits&&[button.currentTitle isEqual:@"120m"]&&button.selected&&CGRectContainsRect(button.bounds,button.titleLabel.frame)&&
+            button.titleLabel.frame.size.width+.5>=needed.width&&CGRectGetMaxX(button.imageView.frame)<=CGRectGetMinX(button.titleLabel.frame)+.5&&
+            !CGRectIntersectsRect(button.frame,view.followButton.frame)&&!CGRectIntersectsRect(button.frame,view.seekSlider.frame);
+    }
+    checks[@"longestSleepTimerFitsBesideIcon"]=@(timerFits);
     [view updateSleepMode:RBSleepCountdown remaining:65 rewind:15 available:YES];
     BOOL countdown=[[view.sleepButton titleForState:UIControlStateNormal] isEqual:@"2m"]&&[view.sleepButton.accessibilityValue containsString:@"2 minutes remaining"]&&[view.sleepButton.accessibilityValue containsString:@"15 seconds"]&&!view.sleepButton.hidden;
     [view updateSleepMode:RBSleepSectionEnd remaining:0 rewind:0 available:YES];
     BOOL sectionEnd=[[view.sleepButton titleForState:UIControlStateNormal] isEqual:@"End"]&&[view.sleepButton.accessibilityValue containsString:@"End of listening section"];
     [view updateSleepMode:RBSleepOff remaining:0 rewind:0 available:YES];
-    checks[@"sleepTimerStatusRemainsVisibleAndAccessible"]=@(countdown&&sectionEnd&&[[view.sleepButton titleForState:UIControlStateNormal] isEqual:@"Sleep"]&&[view.sleepButton.accessibilityValue containsString:@"Automatic rewind: Off"]);
+    checks[@"sleepTimerStatusRemainsVisibleAndAccessible"]=@(countdown&&sectionEnd&&![view.sleepButton titleForState:UIControlStateNormal].length&&!view.sleepButton.selected&&view.sleepButton.accessibilityLabel.length&&[view.sleepButton.accessibilityValue containsString:@"Automatic rewind: Off"]);
     BOOL clearance=YES;
     for(UIButton *button in @[view.playButton,view.rateButton,view.sleepButton,view.followButton]){
         [button layoutIfNeeded];unsigned char edge[4]={0};CGColorSpaceRef rgb=CGColorSpaceCreateDeviceRGB();

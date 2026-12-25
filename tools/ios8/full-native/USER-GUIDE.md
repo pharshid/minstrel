@@ -100,14 +100,14 @@ In a compatible fixed-layout book, move with the previous and next controls. Use
 
 ## Read and listen independently
 
-In a book with synchronized narration, **Play** controls the sound and **Follow** controls what you see. Try this sequence.
+In a book with synchronized narration, **Play** controls the sound and **Follow**, the target icon, controls what you see. The target has a solid center while Follow is on. Try this sequence.
 
 1. Touch and hold a narrated word, then choose **Listen from here**. Audio starts at the beginning of that narrated passage. An ordinary tap leaves audio alone.
 2. Turn a page or jump to another section. Follow switches off automatically. Keep reading while the audio continues.
 3. Tap **Pause**, then turn **Follow** on. The reader shows the listening place and stays paused. Tap **Play** to resume.
 4. Turn **Follow** off to return to your separate reading place. The sound keeps its current state.
 
-Use the slider to seek in the listening section. Use the skip buttons to go back 15 seconds or ahead 30 seconds. Tap the speed value to change speed. Under **Sleep**, set a countdown or stop at the end of the listening section. The countdown includes pauses. Tap the active timer to turn it off.
+Use the slider to seek in the listening section. Use the skip buttons to go back 15 seconds or ahead 30 seconds. Tap the speed value to change speed. Under **Sleep**, the moon icon, set a countdown or stop at the end of the listening section. The countdown includes pauses. Tap the active timer to turn it off.
 
 For the current narrated passage alone, choose **More → Read-along captions**. Pause before selecting text so the next passage cannot replace it. Choose **More → Return to book pages** to leave captions.
 

@@ -79,7 +79,7 @@ static BOOL RBAudioReadableFile(NSString *path) {
         self.playButton=[UIButton buttonWithType:UIButtonTypeSystem];RBStyleActionButton(self.playButton,@"play",nil,@"Play audiobook");
         self.forwardButton=[UIButton buttonWithType:UIButtonTypeSystem];RBStyleActionButton(self.forwardButton,@"skip-forward",nil,@"Forward thirty seconds");
         self.rateButton=[UIButton buttonWithType:UIButtonTypeSystem];RBStyleActionButton(self.rateButton,nil,@"1×",@"Playback speed");
-        self.sleepButton=[UIButton buttonWithType:UIButtonTypeSystem];RBStyleActionButton(self.sleepButton,nil,@"Sleep timer: Off",@"Sleep timer");
+        self.sleepButton=[UIButton buttonWithType:UIButtonTypeSystem];RBStyleActionButton(self.sleepButton,@"sleep",@"Sleep timer: Off",@"Sleep timer");
         self.playButton.backgroundColor=RBReaderAccent(nil);self.playButton.tintColor=[UIColor whiteColor];self.playButton.layer.cornerRadius=28;
         [self.backButton addTarget:self action:@selector(skipBack) forControlEvents:UIControlEventTouchUpInside];
         [self.playButton addTarget:self action:@selector(togglePlayback) forControlEvents:UIControlEventTouchUpInside];
@@ -254,6 +254,7 @@ static BOOL RBAudioReadableFile(NSString *path) {
     self.playButton.accessibilityLabel=session.playing?@"Pause audiobook":@"Play audiobook";
     [self.rateButton setTitle:RBPlaybackRateLabel(session.playbackRate) forState:UIControlStateNormal];self.rateButton.accessibilityValue=RBPlaybackRateLabel(session.playbackRate);
     NSString *sleep=session.sleepMode==RBSleepCountdown?[NSString stringWithFormat:@"Sleep: %@ remaining",RBPlaybackTimeLabel(session.sleepRemaining)]:session.sleepMode==RBSleepSectionEnd?@"Sleep: End of this track":@"Sleep timer: Off";
+    [self.sleepButton setImage:RBReaderIcon(session.sleepMode==RBSleepOff?@"sleep":@"sleep-on",24) forState:UIControlStateNormal];
     [self.sleepButton setTitle:sleep forState:UIControlStateNormal];self.sleepButton.accessibilityValue=sleep;
     NSString *hint=session.errorMessage?:session.streamStatus?:session.loading?@"Preparing audio and chapter markers…":session.finished?@"Finished. Play starts this track again.":session.path?@"Keep listening with the screen locked or while you read.":@"Choose an audiobook to listen.";
     BOOL hintChanged=![self.playbackHint.text isEqual:hint];self.playbackHint.text=hint;

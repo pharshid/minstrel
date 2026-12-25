@@ -36,12 +36,6 @@ static NSString *RBSpokenPlaybackTime(double seconds) {
 - (void)accessibilityDecrement {[self adjustBy:-15];}
 @end
 
-@interface RBFollowPagesButton : UIButton
-@end
-@implementation RBFollowPagesButton
-- (CGRect)titleRectForContentRect:(CGRect)contentRect {return contentRect;}
-@end
-
 @interface RBPlaybackControls ()
 @property(nonatomic,readwrite,strong) UIButton *playButton,*backButton,*forwardButton,*rateButton,*sleepButton,*followButton;
 @property(nonatomic,readwrite,strong) UISlider *seekSlider;
@@ -50,6 +44,7 @@ static NSString *RBSpokenPlaybackTime(double seconds) {
 @property(nonatomic,copy) NSDictionary *readingOptions;
 @property(nonatomic,readwrite) BOOL scrubbing;
 @property(nonatomic) BOOL following,showsPause;
+@property(nonatomic,copy) NSString *sleepTitle;
 @property(nonatomic) double sourceTime,sourceDuration;
 @end
 @implementation RBPlaybackControls
@@ -67,15 +62,10 @@ static NSString *RBSpokenPlaybackTime(double seconds) {
         _forwardButton=[self button:nil label:@"Skip forward 30 seconds" action:@selector(forward)];
         _playButton.layer.cornerRadius=22;_playButton.accessibilityIdentifier=@"reader.play";
         _rateButton=[self button:@"1×" label:@"Playback speed" action:@selector(rate)];
-        _sleepButton=[self button:@"Sleep" label:@"Sleep timer and automatic rewind" action:@selector(listeningOptions)];
+        _sleepButton=[self button:nil label:@"Sleep timer and automatic rewind" action:@selector(listeningOptions)];
         _sleepButton.accessibilityHint=@"Choose a countdown, stop at the end of the listening section, or adjust automatic rewind.";
         [self updateSleepMode:RBSleepOff remaining:0 rewind:0 available:NO];
-        _followButton=[[RBFollowPagesButton alloc] initWithFrame:CGRectZero];
-        RBStyleActionButton(_followButton,nil,@"Follow: On",@"Follow text with narration");
-        [_followButton addTarget:self action:@selector(follow) forControlEvents:UIControlEventTouchUpInside];[self addSubview:_followButton];
-        _followButton.titleLabel.font=[UIFont systemFontOfSize:14];_followButton.titleLabel.numberOfLines=1;
-        _followButton.titleLabel.adjustsFontSizeToFitWidth=NO;_followButton.titleLabel.textAlignment=NSTextAlignmentCenter;
-        _followButton.titleLabel.lineBreakMode=NSLineBreakByTruncatingTail;
+        _followButton=[self button:nil label:@"Follow text with narration" action:@selector(follow)];
         _seekSlider=[[RBChapterSeekSlider alloc] initWithFrame:CGRectZero];_seekSlider.continuous=YES;
         _seekSlider.isAccessibilityElement=YES;_seekSlider.minimumValue=0;_seekSlider.maximumValue=1;
         _seekSlider.accessibilityLabel=@"Position in listening section";
@@ -94,49 +84,65 @@ static NSString *RBSpokenPlaybackTime(double seconds) {
 }
 - (void)layoutSubviews {
     [super layoutSubviews];
-    CGFloat w=MAX(0,self.bounds.size.width),gap=4;
+    // An active timer shows its remaining time beside the moon.
+    CGFloat w=MAX(0,self.bounds.size.width),gap=4,sleepWidth=self.sleepTitle?76:44;
     self.topRule.frame=CGRectMake(8,0,MAX(0,w-16),1/[UIScreen mainScreen].scale);
     if(w>=700){
         CGFloat inset=12,x=inset,y=2,timeWidth=50;
         self.playButton.frame=CGRectMake(x,y,44,44);x+=48;
         self.backButton.frame=CGRectMake(x,y,44,44);x+=48;
         self.timeLabel.frame=CGRectMake(x,y,timeWidth,44);x+=timeWidth+gap;
-        CGFloat sliderWidth=MAX(44,w-inset-x-gap-50-gap-44-gap-48-gap-56-gap-88);
+        CGFloat sliderWidth=MAX(44,w-inset-x-gap-50-gap-44-gap-48-gap-sleepWidth-gap-44);
         self.seekSlider.frame=CGRectMake(x,y,sliderWidth,44);x+=sliderWidth+gap;
         self.durationLabel.frame=CGRectMake(x,y,50,44);x+=54;
         self.forwardButton.frame=CGRectMake(x,y,44,44);x+=48;
         self.rateButton.frame=CGRectMake(x,y,48,44);x+=52;
-        self.sleepButton.frame=CGRectMake(x,y,56,44);x+=60;
-        self.followButton.frame=CGRectMake(x,y,88,44);
+        self.sleepButton.frame=CGRectMake(x,y,sleepWidth,44);x+=sleepWidth+gap;
+        self.followButton.frame=CGRectMake(x,y,44,44);
         self.accessibilityElements=@[self.playButton,self.backButton,self.seekSlider,self.forwardButton,self.rateButton,self.sleepButton,self.followButton];
     }else{
         // Two compact rows preserve 44-point targets even on a 320-point screen.
-        CGFloat groupWidth=4*44+88+4*gap,x=(w-groupWidth)/2,y=44;
+        CGFloat groupWidth=5*44+4*gap,x=(w-groupWidth)/2,y=44;
         self.backButton.frame=CGRectMake(x,y,44,44);x+=48;
         self.playButton.frame=CGRectMake(x,y,44,44);x+=48;
         self.forwardButton.frame=CGRectMake(x,y,44,44);x+=48;
         self.rateButton.frame=CGRectMake(x,y,44,44);x+=48;
-        self.followButton.frame=CGRectMake(x,y,88,44);
+        self.followButton.frame=CGRectMake(x,y,44,44);
         CGFloat inset=8,bottomX=inset,timeWidth=48;
         self.timeLabel.frame=CGRectMake(bottomX,0,timeWidth,44);bottomX+=timeWidth+gap;
-        CGFloat sliderWidth=MAX(44,w-2*inset-(48+48+56+3*gap));
+        CGFloat sliderWidth=MAX(44,w-2*inset-(48+48+sleepWidth+3*gap));
         self.seekSlider.frame=CGRectMake(bottomX,0,sliderWidth,44);bottomX+=sliderWidth+gap;
         self.durationLabel.frame=CGRectMake(bottomX,0,48,44);bottomX+=52;
-        self.sleepButton.frame=CGRectMake(bottomX,0,56,44);
+        self.sleepButton.frame=CGRectMake(bottomX,0,sleepWidth,44);
         self.accessibilityElements=@[self.seekSlider,self.sleepButton,self.backButton,self.playButton,self.forwardButton,self.rateButton,self.followButton];
     }
-    [self updateFollowTitle];
 }
 - (void)updateSleepMode:(RBSleepMode)mode remaining:(double)seconds rewind:(unsigned)rewind available:(BOOL)available {
     self.sleepButton.enabled=available;
-    NSString *timerValue=@"Off",*title=@"Sleep";
+    NSString *timerValue=@"Off",*title=nil;
     if(mode==RBSleepSectionEnd){title=@"End";timerValue=@"End of listening section";}
     else if(mode==RBSleepCountdown){
         unsigned minutes=(unsigned)ceil(MAX(0,MIN(7200,isfinite(seconds)?seconds:0))/60.0);
         title=[NSString stringWithFormat:@"%um",minutes];timerValue=[NSString stringWithFormat:@"%u minutes remaining",minutes];
     }
-    [self.sleepButton setTitle:title forState:UIControlStateNormal];
+    if(title!=self.sleepTitle&&![title isEqual:self.sleepTitle]){
+        self.sleepTitle=title;[self styleSleepButton];[self setNeedsLayout];
+    }
     self.sleepButton.accessibilityValue=[NSString stringWithFormat:@"Timer: %@. Automatic rewind: %@.",timerValue,rewind?[NSString stringWithFormat:@"%u seconds",rewind]:@"Off"];
+}
+- (void)styleSleepButton {
+    UIButton *button=self.sleepButton;BOOL active=self.sleepTitle!=nil;
+    [button setImage:RBReaderIconForOptions(active?@"sleep-on":@"sleep",24,self.readingOptions) forState:UIControlStateNormal];
+    [button setTitle:self.sleepTitle forState:UIControlStateNormal];
+    button.titleLabel.font=[UIFont systemFontOfSize:14];
+    // Whole points keep the text sharp on a 1x display.
+    CGFloat side=4,shift=active?2:0;
+    button.contentEdgeInsets=UIEdgeInsetsMake(0,side,0,side);
+    button.imageEdgeInsets=UIEdgeInsetsMake(0,-shift,0,shift);button.titleEdgeInsets=UIEdgeInsetsMake(0,shift,0,-shift);
+    RBStyleToggleButton(button,active,self.readingOptions);
+}
+- (void)updateFollowIcon {
+    [self.followButton setImage:RBReaderIconForOptions(self.following?@"follow":@"follow-off",24,self.readingOptions) forState:UIControlStateNormal];
 }
 - (void)applyReadingOptions:(NSDictionary *)options {
     self.readingOptions=[options copy];self.backgroundColor=RBReadingBackground(options);self.tintColor=RBReaderAccent(options);
@@ -147,15 +153,14 @@ static NSString *RBSpokenPlaybackTime(double seconds) {
     [self.seekSlider setThumbImage:RBReaderSliderThumb(options,NO) forState:UIControlStateNormal];
     [self.seekSlider setThumbImage:RBReaderSliderThumb(options,YES) forState:UIControlStateHighlighted];
     [self.seekSlider setThumbImage:RBReaderSliderThumb(options,NO) forState:UIControlStateDisabled];
-    [self.backButton setImage:RBReaderIconForOptions(@"skip-back",26,options) forState:UIControlStateNormal];
-    [self.forwardButton setImage:RBReaderIconForOptions(@"skip-forward",26,options) forState:UIControlStateNormal];
+    [self.backButton setImage:RBReaderIconForOptions(@"skip-back",24,options) forState:UIControlStateNormal];
+    [self.forwardButton setImage:RBReaderIconForOptions(@"skip-forward",24,options) forState:UIControlStateNormal];
     [self.playButton setImage:RBReaderIconForOptions(self.showsPause?@"pause":@"play",24,options) forState:UIControlStateNormal];
     RBStyleInsetButton(self.playButton,RBReaderButtonPrimary,options);
     for(UIButton *button in @[self.backButton,self.forwardButton,self.rateButton])RBStyleInsetButton(button,RBReaderButtonQuiet,options);
-    RBStyleInsetButton(self.sleepButton,RBReaderButtonChip,options);
-    self.sleepButton.titleLabel.font=[UIFont systemFontOfSize:14];self.sleepButton.contentEdgeInsets=UIEdgeInsetsMake(0,8,0,8);
+    [self styleSleepButton];
     self.rateButton.titleLabel.font=[UIFont systemFontOfSize:14];
-    self.followButton.contentEdgeInsets=UIEdgeInsetsMake(0,8,0,8);
+    [self updateFollowIcon];
     RBStyleToggleButton(self.followButton,self.following,options);
 }
 - (void)updateState:(RBPlaybackState)state time:(double)time duration:(double)duration rate:(double)rate following:(BOOL)following listeningAvailable:(BOOL)listeningAvailable {
@@ -176,7 +181,7 @@ static NSString *RBSpokenPlaybackTime(double seconds) {
     [self.rateButton setTitle:RBPlaybackRateLabel(rate) forState:UIControlStateNormal];
     self.rateButton.accessibilityValue=[NSString stringWithFormat:@"%.2f times normal speed",RBControlRate(rate)];
     self.followButton.enabled=listeningAvailable;
-    [self updateFollowTitle];self.followButton.accessibilityValue=following?@"On. Tapping turns following off and returns to the saved reading position.":@"Off. Tapping follows the listening position without starting audio.";
+    [self updateFollowIcon];self.followButton.accessibilityValue=following?@"On. Tapping turns following off and returns to the saved reading position.":@"Off. Tapping follows the listening position without starting audio.";
     self.followButton.accessibilityTraits=UIAccessibilityTraitButton|(following?UIAccessibilityTraitSelected:0);
     RBStyleToggleButton(self.followButton,following,self.readingOptions);
     BOOL canSeek=listeningAvailable&&usableTimeline;
@@ -184,10 +189,6 @@ static NSString *RBSpokenPlaybackTime(double seconds) {
     self.seekSlider.enabled=canSeek;self.seekSlider.maximumValue=(float)(self.sourceDuration>0?self.sourceDuration:1);
     if(!self.scrubbing)self.seekSlider.value=(float)self.sourceTime;
     [self updateTimeLabels];
-}
-- (void)updateFollowTitle {
-    NSString *title=self.following?@"Follow: On":@"Follow: Off";
-    [self.followButton setTitle:title forState:UIControlStateNormal];[self.followButton setTitle:title forState:UIControlStateDisabled];
 }
 - (void)updateTimeLabels {
     double time=self.scrubbing?self.seekSlider.value:self.sourceTime;

@@ -1419,7 +1419,7 @@ static NSArray *SavedFeeds(void) {
         cell.textLabel.text=row[@"title"];
         cell.detailTextLabel.text=[NSString stringWithFormat:@"%@ • %@",row[@"searchTemplate"]?@"Search":kind==RBOPDSCatalog?@"Open catalog":!self.storytellerSession&&kind!=RBOPDSEPUB?@"Stream or download":[NSString stringWithFormat:@"Download %@",RBOPDSFormatName(kind)],[row[@"URL"] host]];
         cell.accessoryType=kind==RBOPDSCatalog?UITableViewCellAccessoryDisclosureIndicator:UITableViewCellAccessoryNone;
-        cell.imageView.image=RBReaderIcon(kind==RBOPDSCatalog?@"library":@"download",24);
+        cell.imageView.image=RBReaderIcon(kind==RBOPDSCatalog?@"catalog":@"download",24);
     }
     cell.userInteractionEnabled=!self.transfer;cell.textLabel.enabled=!self.transfer;cell.detailTextLabel.enabled=!self.transfer;
     return cell;

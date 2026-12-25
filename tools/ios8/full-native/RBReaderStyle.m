@@ -1,7 +1,10 @@
 #import "RBReaderStyle.h"
 #import "RBReadingUI.h"
+#import "RBIconPaths.h"
 #import <dispatch/dispatch.h>
 #import <math.h>
+#include <stdlib.h>
+#include <string.h>
 
 static BOOL RBNightAppearance(NSDictionary *options) {return [options[@"theme"] isEqual:@"night"];}
 UIColor *RBReaderAccent(NSDictionary *options) {
@@ -9,8 +12,20 @@ UIColor *RBReaderAccent(NSDictionary *options) {
 }
 UIColor *RBReaderSecondary(NSDictionary *options) {return [UIColor colorWithWhite:RBNightAppearance(options)?0.74:0.36 alpha:1];}
 UIColor *RBReaderSeparator(NSDictionary *options) {return [UIColor colorWithWhite:RBNightAppearance(options)?0.30:0.84 alpha:1];}
-static void RBIconLine(UIBezierPath *path,CGFloat x1,CGFloat y1,CGFloat x2,CGFloat y2) {
-    [path moveToPoint:CGPointMake(x1,y1)];[path addLineToPoint:CGPointMake(x2,y2)];
+// Append generated absolute M, L, C and Z commands to a path.
+static void RBAppendIconPath(UIBezierPath *path,const char *text) {
+    char op=0;
+    while(*text){
+        if(*text>='A'&&*text<='Z')op=*text++;
+        if(op=='Z'){[path closePath];continue;}
+        CGFloat v[6]={0};NSUInteger count=op=='C'?6:2;
+        for(NSUInteger i=0;i<count;i++){char *end=NULL;v[i]=(CGFloat)strtod(text,&end);if(end==text)return;text=end;}
+        CGPoint point=CGPointMake(v[count-2],v[count-1]);
+        if(op=='M')[path moveToPoint:point];
+        else if(op=='L')[path addLineToPoint:point];
+        else if(op=='C')[path addCurveToPoint:point controlPoint1:CGPointMake(v[0],v[1]) controlPoint2:CGPointMake(v[2],v[3])];
+        else return;
+    }
 }
 UIImage *RBReaderIcon(NSString *name,CGFloat side) {
     return RBReaderIconForOptions(name,side,nil);
@@ -30,92 +45,15 @@ UIImage *RBReaderIconForOptions(NSString *name,CGFloat side,NSDictionary *option
     UIColor *ink=[UIColor blackColor];
 #endif
     [ink set];
-    UIBezierPath *path=[UIBezierPath bezierPath];path.lineWidth=1.75;path.lineCapStyle=kCGLineCapRound;path.lineJoinStyle=kCGLineJoinRound;BOOL recognized=YES;
-    if([name isEqual:@"library"]){
-        [path appendPath:[UIBezierPath bezierPathWithRoundedRect:CGRectMake(3,4,5,16) cornerRadius:1]];
-        [path appendPath:[UIBezierPath bezierPathWithRoundedRect:CGRectMake(9.5,4,4.5,16) cornerRadius:1]];
-        RBIconLine(path,17,4,21,19);RBIconLine(path,15.7,4.4,19.5,19.7);
-        RBIconLine(path,4.5,8,6.5,8);RBIconLine(path,11,16,12.5,16);
-    }else if([name isEqual:@"contents"]){
-        for(NSUInteger i=0;i<3;i++){CGFloat y=6+i*6;RBIconLine(path,8,y,21,y);[[UIBezierPath bezierPathWithOvalInRect:CGRectMake(2.5,y-1,2,2)] fill];}
-    }else if([name isEqual:@"appearance"]){
-        UIFont *font=[UIFont fontWithName:@"Georgia" size:18]?:[UIFont systemFontOfSize:18];
-#ifdef RB_IOS6
-        CGSize size=[@"Aa" sizeWithFont:font];
-        [@"Aa" drawAtPoint:CGPointMake((24-size.width)/2,(24-size.height)/2) withFont:font];
-#else
-        NSDictionary *attributes=@{NSFontAttributeName:font,NSForegroundColorAttributeName:ink};
-        CGSize size=[@"Aa" sizeWithAttributes:attributes];[@"Aa" drawAtPoint:CGPointMake((24-size.width)/2,(24-size.height)/2) withAttributes:attributes];
-#endif
-    }else if([name isEqual:@"help"]){
-        [path appendPath:[UIBezierPath bezierPathWithOvalInRect:CGRectMake(3,3,18,18)]];
-#ifdef RB_IOS6
-        [@"?" drawAtPoint:CGPointMake(8,3) withFont:[UIFont boldSystemFontOfSize:14]];
-#else
-        [@"?" drawAtPoint:CGPointMake(8,3) withAttributes:@{NSFontAttributeName:[UIFont boldSystemFontOfSize:14],NSForegroundColorAttributeName:ink}];
-#endif
-    }else if([name isEqual:@"more"]){
-        for(NSUInteger i=0;i<3;i++)[[UIBezierPath bezierPathWithOvalInRect:CGRectMake(4+i*7,10.5,3,3)] fill];
-    }else if([name isEqual:@"back"]||[name isEqual:@"forward"]){
-        BOOL forward=[name isEqual:@"forward"];CGFloat x=forward?8:16,tip=forward?15:9;
-        [path moveToPoint:CGPointMake(x,4)];[path addLineToPoint:CGPointMake(tip,12)];[path addLineToPoint:CGPointMake(x,20)];
-    }else if([name isEqual:@"play"]){
-        [path moveToPoint:CGPointMake(8,4)];[path addLineToPoint:CGPointMake(20,12)];[path addLineToPoint:CGPointMake(8,20)];[path closePath];[path fill];[path removeAllPoints];
-    }else if([name isEqual:@"pause"]){
-        [[UIBezierPath bezierPathWithRoundedRect:CGRectMake(6,4,4,16) cornerRadius:0.6] fill];
-        [[UIBezierPath bezierPathWithRoundedRect:CGRectMake(14,4,4,16) cornerRadius:0.6] fill];
-    }else if([name isEqual:@"skip-back"]||[name isEqual:@"skip-forward"]){
-        BOOL forward=[name isEqual:@"skip-forward"];if(!forward){CGContextTranslateCTM(context,24,0);CGContextScaleCTM(context,-1,1);}
-        [path addArcWithCenter:CGPointMake(12,13) radius:8 startAngle:-M_PI_4 endAngle:M_PI*1.5 clockwise:YES];
-        [path moveToPoint:CGPointMake(8,1)];[path addLineToPoint:CGPointMake(12,5)];[path addLineToPoint:CGPointMake(8,9)];[path stroke];[path removeAllPoints];
-        if(!forward){CGContextTranslateCTM(context,24,0);CGContextScaleCTM(context,-1,1);}
-        NSString *number=forward?@"30":@"15";
-#ifdef RB_IOS6
-        [number drawInRect:CGRectMake(5,8,14,12) withFont:[UIFont boldSystemFontOfSize:8.5]
-            lineBreakMode:NSLineBreakByClipping alignment:NSTextAlignmentCenter];
-#else
-        NSMutableParagraphStyle *style=[NSMutableParagraphStyle new];style.alignment=NSTextAlignmentCenter;
-        [number drawInRect:CGRectMake(5,8.5,14,10) withAttributes:@{NSFontAttributeName:[UIFont boldSystemFontOfSize:8.5],NSForegroundColorAttributeName:ink,NSParagraphStyleAttributeName:style}];
-#endif
-    }else if([name isEqual:@"bookmark"]){
-        [path moveToPoint:CGPointMake(6,3)];[path addLineToPoint:CGPointMake(18,3)];[path addLineToPoint:CGPointMake(18,21)];[path addLineToPoint:CGPointMake(12,17)];[path addLineToPoint:CGPointMake(6,21)];[path closePath];
-    }else if([name isEqual:@"search"]){
-        [path appendPath:[UIBezierPath bezierPathWithOvalInRect:CGRectMake(3,3,13,13)]];RBIconLine(path,14.4,14.4,21,21);
-    }else if([name isEqual:@"scroll-up"]||[name isEqual:@"scroll-down"]){
-        BOOL up=[name isEqual:@"scroll-up"];
-        RBIconLine(path,6,up?15:9,12,up?9:15);RBIconLine(path,12,up?9:15,18,up?15:9);
-    }else if([name isEqual:@"check"]){
-        RBIconLine(path,5,12,10,17);RBIconLine(path,10,17,19,7);
-    }else if([name isEqual:@"close"]){RBIconLine(path,6,6,18,18);RBIconLine(path,18,6,6,18);
-    }else if([name isEqual:@"follow"]){
-        [path appendPath:[UIBezierPath bezierPathWithOvalInRect:CGRectMake(6,6,12,12)]];
-        [[UIBezierPath bezierPathWithOvalInRect:CGRectMake(10,10,4,4)] fill];
-        RBIconLine(path,12,2,12,5);RBIconLine(path,12,19,12,22);RBIconLine(path,2,12,5,12);RBIconLine(path,19,12,22,12);
-    }else if([name isEqual:@"headphones"]){
-        [path addArcWithCenter:CGPointMake(12,12) radius:8 startAngle:M_PI endAngle:0 clockwise:YES];
-        [path appendPath:[UIBezierPath bezierPathWithRoundedRect:CGRectMake(3,11,4,9) cornerRadius:1.5]];
-        [path appendPath:[UIBezierPath bezierPathWithRoundedRect:CGRectMake(17,11,4,9) cornerRadius:1.5]];
-    }else if([name isEqual:@"caption"]){
-        [path appendPath:[UIBezierPath bezierPathWithRoundedRect:CGRectMake(2,4,20,16) cornerRadius:2]];
-        RBIconLine(path,6,9,18,9);RBIconLine(path,6,13,18,13);RBIconLine(path,6,16,13,16);
-    }else if([name isEqual:@"expand"]||[name isEqual:@"collapse"]){
-        BOOL expand=[name isEqual:@"expand"];
-        for(NSUInteger i=0;i<4;i++){CGContextSaveGState(context);CGContextTranslateCTM(context,12,12);CGContextRotateCTM(context,i*M_PI_2);CGContextTranslateCTM(context,-12,-12);
-            UIBezierPath *corner=[UIBezierPath bezierPath];corner.lineWidth=1.75;corner.lineCapStyle=kCGLineCapRound;corner.lineJoinStyle=kCGLineJoinRound;
-            if(expand){[corner moveToPoint:CGPointMake(4,9)];[corner addLineToPoint:CGPointMake(4,4)];[corner addLineToPoint:CGPointMake(9,4)];}
-            else{[corner moveToPoint:CGPointMake(3,8)];[corner addLineToPoint:CGPointMake(8,8)];[corner addLineToPoint:CGPointMake(8,3)];}[corner stroke];CGContextRestoreGState(context);}
-    }else if([name isEqual:@"settings"]){
-        for(NSUInteger i=0;i<3;i++){CGFloat y=5+i*7,x=i==1?15:8;RBIconLine(path,3,y,x-2,y);RBIconLine(path,x+2,y,21,y);[path appendPath:[UIBezierPath bezierPathWithOvalInRect:CGRectMake(x-2,y-2,4,4)]];}
-    }else if([name isEqual:@"download"]){
-        RBIconLine(path,12,3,12,15);[path moveToPoint:CGPointMake(7,10)];[path addLineToPoint:CGPointMake(12,15)];[path addLineToPoint:CGPointMake(17,10)];
-        [path moveToPoint:CGPointMake(4,16)];[path addLineToPoint:CGPointMake(4,21)];[path addLineToPoint:CGPointMake(20,21)];[path addLineToPoint:CGPointMake(20,16)];
-    }else if([name isEqual:@"note"]){
-        [path moveToPoint:CGPointMake(17,3)];[path addLineToPoint:CGPointMake(21,7)];[path addLineToPoint:CGPointMake(9,19)];[path addLineToPoint:CGPointMake(3,21)];[path addLineToPoint:CGPointMake(5,15)];[path closePath];RBIconLine(path,15,5,19,9);RBIconLine(path,5,15,9,19);
-    }else if([name isEqual:@"moon"]){
-        [path moveToPoint:CGPointMake(16.7,3.8)];[path addCurveToPoint:CGPointMake(19.8,18.1) controlPoint1:CGPointMake(10,5.2) controlPoint2:CGPointMake(11,16.3)];
-        [path addCurveToPoint:CGPointMake(3.2,12) controlPoint1:CGPointMake(13.5,24.5) controlPoint2:CGPointMake(3.2,20.2)];[path addCurveToPoint:CGPointMake(16.7,3.8) controlPoint1:CGPointMake(3.2,4.7) controlPoint2:CGPointMake(10.3,0.2)];[path closePath];
-    }else recognized=NO;
-    [path stroke];UIImage *image=recognized?UIGraphicsGetImageFromCurrentImageContext():nil;UIGraphicsEndImageContext();
+    BOOL recognized=NO;const char *wanted=name.UTF8String;
+    for(size_t i=0;i<sizeof(RBIconPaths)/sizeof(*RBIconPaths);i++){
+        if(strcmp(RBIconPaths[i].name,wanted))continue;
+        UIBezierPath *stroke=[UIBezierPath bezierPath],*fill=[UIBezierPath bezierPath];
+        stroke.lineWidth=2;stroke.lineCapStyle=kCGLineCapRound;stroke.lineJoinStyle=kCGLineJoinRound;
+        RBAppendIconPath(stroke,RBIconPaths[i].stroke);RBAppendIconPath(fill,RBIconPaths[i].fill);
+        [stroke stroke];[fill fill];recognized=YES;break;
+    }
+    UIImage *image=recognized?UIGraphicsGetImageFromCurrentImageContext():nil;UIGraphicsEndImageContext();
 #ifndef RB_IOS6
     image=[image imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate];
 #endif

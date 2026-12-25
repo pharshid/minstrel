@@ -1548,10 +1548,10 @@ static NSString *RBBookmarkExcerpt(NSString *text, NSUInteger anchor) {
     NSMutableArray *entries=[NSMutableArray arrayWithArray:@[
         @{@"title":@"Search this book",@"icon":@"search",@"find":@YES},
         @{@"title":@"Bookmarks",@"icon":@"bookmark",@"bookmarks":@YES},
-        @{@"title":@"Notes & highlights",@"icon":@"note",@"annotations":@YES},
-        @{@"title":RBL(@"Vocabulary & export"),@"icon":@"note",@"study":@YES},
-        @{@"title":RBL(@"Parallel & facing pages"),@"icon":@"contents",@"parallel":@YES},
-        @{@"title":RBL(@"Backup & restore"),@"icon":@"bookmark",@"backup":@YES}]];
+        @{@"title":@"Notes & highlights",@"icon":@"highlight",@"annotations":@YES},
+        @{@"title":RBL(@"Vocabulary & export"),@"icon":@"vocabulary",@"study":@YES},
+        @{@"title":RBL(@"Parallel & facing pages"),@"icon":@"parallel",@"parallel":@YES},
+        @{@"title":RBL(@"Backup & restore"),@"icon":@"backup",@"backup":@YES}]];
     RBRemotePublication *online=self.publication.online;
     if(online){
         NSString *state=[RBTransferManager.sharedManager statusForURL:online.fileURL session:online.account];
@@ -1571,19 +1571,19 @@ static NSString *RBBookmarkExcerpt(NSString *text, NSUInteger anchor) {
     RBStandaloneAudioSession *standalone=[RBStandaloneAudioSession sharedSession];
     if(standalone.path.length)[entries insertObject:@{@"title":@"Now playing",@"detail":standalone.title?:@"Audiobook",@"icon":@"play",@"standalone":@YES} atIndex:0];
     if([self hasNarration])[entries addObject:@{@"title":self.captionsMode?@"Return to book pages":@"Read-along captions",@"detail":@"Show the current narrated passage",@"icon":@"caption",@"captions":@YES,@"selected":@(self.captionsMode)}];
-    if(!self.captionsMode)[entries addObject:@{@"title":@"Select text",@"detail":@"Or long press a word on the page",@"icon":@"appearance",@"select":@YES}];
-    if(self.resourcesButton.enabled)[entries addObject:@{@"title":@"Links & media",@"detail":@"Notes, illustrations, and tables in this section",@"icon":@"contents",@"resources":@YES}];
+    if(!self.captionsMode)[entries addObject:@{@"title":@"Select text",@"detail":@"Or long press a word on the page",@"icon":@"select",@"select":@YES}];
+    if(self.resourcesButton.enabled)[entries addObject:@{@"title":@"Links & media",@"detail":@"Notes, illustrations, and tables in this section",@"icon":@"media",@"resources":@YES}];
     [entries addObject:@{@"title":self.fullscreen?@"Exit full screen":@"Full screen",@"icon":self.fullscreen?@"collapse":@"expand",@"fullscreen":@YES}];
-    [entries addObject:@{@"title":@"Continuous reading",@"detail":@"Scroll through adjacent sections without page turns",@"icon":@"contents",@"continuousReading":@YES,@"selected":@([self.typographyOptions[@"continuousReading"] boolValue])}];
+    [entries addObject:@{@"title":@"Continuous reading",@"detail":@"Scroll through adjacent sections without page turns",@"icon":@"continuous",@"continuousReading":@YES,@"selected":@([self.typographyOptions[@"continuousReading"] boolValue])}];
     if([self.typographyOptions[@"continuousReading"] boolValue])
-        [entries addObject:@{@"title":[self.typographyOptions[@"scrollControlsLeft"] boolValue]?@"Move scroll controls to right":@"Move scroll controls to left",@"detail":@"Keep both screen-step buttons within reach of one thumb",@"icon":@"settings",@"scrollControlsLeft":@YES}];
+        [entries addObject:@{@"title":[self.typographyOptions[@"scrollControlsLeft"] boolValue]?@"Move scroll controls to right":@"Move scroll controls to left",@"detail":@"Keep both screen-step buttons within reach of one thumb",@"icon":@"swap",@"scrollControlsLeft":@YES}];
     if(self.previousButton.enabled)[entries addObject:@{@"title":@"Previous section",@"icon":@"back",@"previous":@YES}];
     if(self.nextButton.enabled)[entries addObject:@{@"title":@"Next section",@"icon":@"forward",@"next":@YES}];
-    if([self storytellerBinding])[entries addObject:@{@"title":@"Storyteller sync",@"detail":@"Review shared reading or listening progress",@"storyteller":@YES}];
+    if([self storytellerBinding])[entries addObject:@{@"title":@"Storyteller sync",@"detail":@"Review shared reading or listening progress",@"icon":@"sync",@"storyteller":@YES}];
     if([self atFinalReadingPage])
-        [entries addObject:@{@"title":@"Mark as finished",@"detail":@"Save this last page as your reading place. Listening stays separate.",@"icon":@"bookmark",@"finish":@YES}];
+        [entries addObject:@{@"title":@"Mark as finished",@"detail":@"Save this last page as your reading place. Listening stays separate.",@"icon":@"finish",@"finish":@YES}];
     [entries addObject:@{@"title":@"Reading help",@"icon":@"help",@"help":@YES}];
-    [entries addObject:@{@"title":@"User guide",@"icon":@"help",@"guide":@YES}];
+    [entries addObject:@{@"title":@"User guide",@"icon":@"guide",@"guide":@YES}];
     __weak RBReader *weakSelf=self;
     [self presentSelection:@"Reading tools" entries:entries action:^(NSDictionary *row){
         RBReader *r=weakSelf;

@@ -194,6 +194,11 @@ libron_hashes={
     "Libron-Italic.ttf":"3ab2504b303a7b1ef27d1b5e259a5475c931375e937af998029698ffeb85fd30",
     "Libron-Regular.ttf":"c703edbea33560ed2fe0f8bd494b5d15864791cede7063498b1258e7bfc96d28",
     "OFL.txt":"bc596e272be47691f70c090bca17a8b6e58bd021baada8be18510beceed6cfbd"}
+# Tabler Icons v3.62.0. RBIconPaths.h is generated from icons/tabler.
+sp.run([sys.executable,"-B",here/"icons/make-icons.py","--check"],check=True)
+tabler_license=here/"icons/tabler/LICENSE"
+if hashlib.sha256(tabler_license.read_bytes()).hexdigest()!="b740a1d46122672da62833e97f7e7c8a13fa85cbc7445b584b297cc00dde93db":raise SystemExit("Unexpected Tabler license")
+shutil.copy2(tabler_license,app/"Tabler-Icons-LICENSE.txt")
 for filename,digest in sorted(libron_hashes.items()):
     asset=here/"fonts/libron"/filename
     if hashlib.sha256(asset.read_bytes()).hexdigest()!=digest:
