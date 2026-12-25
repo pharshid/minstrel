@@ -42,7 +42,7 @@ Recorded on 25 December 2026 on the paired iPad mini (iPad2,6, iOS 6.1.3).
 
 This compares text and starts muted playback. It does not judge whether the recorded voice is in time with the text.
 
-The release reader itself had not been installed over the personal library when this record was written.
+The release reader was then installed in place over the personal library, from 0.39.1 build 41, after a fresh backup and host restore rehearsal. All 10 durable files matched after installation, and earlier reading places were unchanged after launch.
 
 # Development record
 
