@@ -1,8 +1,8 @@
-# Minstrel Text 0.40 development source package
+# Minstrel Text 0.40 source package
 
-This development source is based on the installed 0.39.1 build 41 baseline. It is not a release archive; export only from the final committed 0.40 tree.
+Export the release archive with `tests/export-source.py` from the clean, committed 0.40 tree.
 
-Build 41 targets the iPad mini on iOS 6.1.3. The installable reader and isolated tests have different bundle identifiers. Keep the validation bundle separate from the personal library.
+Build 42 targets the iPad mini on iOS 6.1.3. The installable reader and isolated tests have different bundle identifiers. Keep the validation bundle separate from the personal library.
 
 ## Earlier iOS 8 baseline
 

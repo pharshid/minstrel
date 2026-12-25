@@ -10,7 +10,7 @@ builder = Path(__file__).resolve().parents[1] / "build.py"
 with tempfile.TemporaryDirectory(prefix="minstrel-repro-") as tmp:
     builds = [Path(tmp) / name for name in ("first", "second staging directory")]
     for build in builds:
-        subprocess.run([sys.executable, builder, *sys.argv[1:], "--build", build], check=True)
+        subprocess.run([sys.executable, "-B", builder, *sys.argv[1:], "--build", build], check=True)
 
     def objects(build):
         return sorted(path.relative_to(build) for path in (build / "stage/objects").glob("*.o"))

@@ -137,8 +137,8 @@ class LocalIdentityTests(unittest.TestCase):
 class UnsignedPackageTests(unittest.TestCase):
     def package(self, *, signed=False, bundle=BUNDLE, extra=None, symlink=False, damaged=False):
         info = {
-            "CFBundleIdentifier": bundle, "CFBundleVersion": "41",
-            "CFBundleShortVersionString": "0.39.1", "CFBundlePackageType": "APPL",
+            "CFBundleIdentifier": bundle, "CFBundleVersion": "42",
+            "CFBundleShortVersionString": "0.40", "CFBundlePackageType": "APPL",
             "CFBundleExecutable": "NativeText", "UIDeviceFamily": [2],
             "UIFileSharingEnabled": True, "MinimumOSVersion": "6.1",
         }

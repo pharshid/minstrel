@@ -1,6 +1,6 @@
 # Running Minstrel Checks over USB
 
-**Minstrel Checks 0.39.1, build 41** supports USB launch, serial test runs and report collection on a paired iPad running iOS 6.1.3. If developer launch is unavailable, open Checks by hand and use foreground mode.
+**Minstrel Checks 0.40, build 42** supports USB launch, serial test runs and report collection on a paired iPad running iOS 6.1.3. If developer launch is unavailable, open Checks by hand and use foreground mode.
 
 The test app has its own identifier, `local.dev.minstreltext.validation`. The ordinary Minstrel Text reader has no test mailbox. Use the same revision of the host scripts, [suite list](tests/minstrel-suites.json) and installed test build.
 
@@ -36,7 +36,7 @@ CHECKS_SHA=$(sha256sum "$IPA" | cut -d ' ' -f1)
 "${checks[@]}" device status
 ```
 
-For a supplied IPA, use its trusted build digest. The installer checks the package identity, version, architecture and bundled R1 fixtures. It accepts a new installation, an upgrade from Checks 0.37 (37), 0.37.1 (38), 0.38 (39) or 0.39 (40), or a reinstall of 0.39.1 (41). It rejects mismatched version and build pairs. Before upgrading, it copies the validation app's Documents folder to the host. This backup excludes app preferences, private databases and caches.
+For a supplied IPA, use its trusted build digest. The installer checks the package identity, version, architecture and bundled R1 fixtures. It accepts a new installation, an upgrade from Checks 0.37 (37), 0.37.1 (38), 0.38 (39), 0.39 (40) or 0.39.1 (41), or a reinstall of 0.40 (42). It rejects mismatched version and build pairs. Before upgrading, it copies the validation app's Documents folder to the host. This backup excludes app preferences, private databases and caches.
 
 ## Launch and run one check
 
@@ -157,7 +157,7 @@ Expect exit 2 from `test all` even when every eligible automatic check passes. T
 
 ## Optional Wi-Fi checks on dev
 
-Use only the separate Minstrel Checks 0.39.1 app. Each launch requires the paired development iPad on iOS 6.1.3, the mounted matching developer image and an unused report path in a private directory. These checks run separately from the mailbox and automatic suite. Start with Checks closed and run one at a time. After saving its report, the standalone test briefly displays the result and exits so iOS 6 can deliver fresh arguments on the next launch. Run the separate network measurements before starting the long-lived USB mailbox.
+Use only the separate Minstrel Checks 0.40 app. Each launch requires the paired development iPad on iOS 6.1.3, the mounted matching developer image and an unused report path in a private directory. These checks run separately from the mailbox and automatic suite. Start with Checks closed and run one at a time. After saving its report, the standalone test briefly displays the result and exits so iOS 6 can deliver fresh arguments on the next launch. Run the separate network measurements before starting the long-lived USB mailbox.
 
 1. For the synthetic transfer, run `python3 -B tests/online-fixture.py prepare Minstrel-reference-fixture.epub benchmark-0391.epub`. This accepts only the pinned synthetic source and creates an 84,094,247-byte file. Place it in the native Windows Storyteller deployment’s `scratch` folder. The developer-only Windows helper is kept with the server, outside the app package.
 2. In the native Windows deployment run `python.exe -u -B ops/benchmark-0391.py`. The temporary paired hotspot listener on port 18445 accepts only this test file. Once ready, run `python3 -B tests/online-fixture.py run first.plist` from the native reader source. The helper stops on Enter or after two minutes. Check the first and primed render times, all three connection rates, selected width, total rate, retry count, stream digest and independent disk verification.

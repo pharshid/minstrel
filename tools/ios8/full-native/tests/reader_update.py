@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Gated, in-place ordinary-reader caption update for the paired classic iPad.
+"""Gated, in-place ordinary-reader update for the paired classic iPad.
 
-Only the two reviewed package digests below are accepted. A fresh complete
+Only the two reviewed package digests given on the command line are accepted. A fresh complete
 snapshot and successful host restore rehearsal are required before Upgrade.
 There is no uninstall, device restore, signing change, pairing, launch, or
 automatic retry. A separate normal launch follows only a complete receipt.
@@ -19,9 +19,10 @@ import sys
 import reader_backup as backup
 import reader_restore as restore
 
-CANDIDATE = "29853234659dcf890e509934eab5b4a6d827c20180de2fb1c27d1ba2ddea5e0f"
-ROLLBACK = "c538ebdcc27ff9d7faee8f3921b6e10edba08b71d5389a59934cef3adc1a1a27"
-VERSION, BUILD = "0.39.1", "41"
+# Reviewed digests, set from the required command-line options.
+CANDIDATE = ROLLBACK = None
+VERSION, BUILD = "0.39.1", "41"          # Installed before, and in the snapshot.
+NEW_VERSION, NEW_BUILD = "0.40", "42"
 
 
 class UpdateError(ValueError):
@@ -86,7 +87,8 @@ def verify_gate(snapshot, rehearsal):
     return manifest, digest
 
 
-def _package(path, expected):
+def _package(path, expected, version, build):
+    require(isinstance(expected, str) and len(expected) == 64, "reviewed_digest_missing")
     path = restore._safe_host_path(path)
     data = path.read_bytes()
     require(hashlib.sha256(data).hexdigest() == expected, "package_digest_mismatch")
@@ -94,7 +96,7 @@ def _package(path, expected):
         "reader_delivery", Path(__file__).with_name("verify-ios6-delivery.py"))
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
-    result = module.check(path, False)
+    result = module.check(path, False, version, build)
     require(result["sha256"] == expected and result["bundle"] == backup.BUNDLE,
             "package_verification_failed")
     # The installer uses the exact verified bytes retained in memory.
@@ -109,16 +111,17 @@ def prepare(snapshot, rehearsal, candidate, rollback, output):
     require(not any(restore._inside(output, root) or restore._inside(root, output)
                     for root in (snapshot, rehearsal)), "output_overlaps_backup")
     manifest, digest = verify_gate(snapshot, rehearsal)
-    package = _package(candidate, CANDIDATE)
-    prior = _package(rollback, ROLLBACK)
+    package = _package(candidate, CANDIDATE, NEW_VERSION, NEW_BUILD)
+    prior = _package(rollback, ROLLBACK, VERSION, BUILD)
     output.mkdir(mode=0o700)
-    _write(output / "caption-reader.ipa", package)
+    _write(output / "candidate-reader.ipa", package)
     _write(output / "rollback-reader.ipa", prior)
-    require((output / "caption-reader.ipa").read_bytes() == package and
+    require((output / "candidate-reader.ipa").read_bytes() == package and
             (output / "rollback-reader.ipa").read_bytes() == prior,
             "retained_package_mismatch")
     state = dict(schema=1, status="prepared", phase="host-gates-passed",
-                 bundle=backup.BUNDLE, version=VERSION, build=BUILD,
+                 bundle=backup.BUNDLE, version=NEW_VERSION, build=NEW_BUILD,
+                 previous_version=VERSION, previous_build=BUILD,
                  device_udid_sha256=manifest["device_udid_sha256"],
                  snapshot_manifest_sha256=digest, candidate_sha256=CANDIDATE,
                  rollback_sha256=ROLLBACK, installer_complete=False,
@@ -190,7 +193,7 @@ async def perform(dev, prepared):
     require(digest == prepared["manifest_digest"], "snapshot_changed_before_upgrade")
     require(hashlib.sha256(prepared["package"]).hexdigest() == CANDIDATE,
             "package_changed_before_upgrade")
-    for name, expected in (("caption-reader.ipa", CANDIDATE), ("rollback-reader.ipa", ROLLBACK)):
+    for name, expected in (("candidate-reader.ipa", CANDIDATE), ("rollback-reader.ipa", ROLLBACK)):
         _, actual, _, _ = restore._hash_file(output / name)
         require(actual == expected, "retained_package_changed_before_upgrade")
     state.update(phase="preinstall-data-verified", preinstall_data_verified=True)
@@ -210,7 +213,7 @@ async def perform(dev, prepared):
     state.update(phase="installer-complete", installer_complete=True)
     receipt(output, state)
     try:
-        identity = await backup.inspect_reader(dev, VERSION, BUILD)
+        identity = await backup.inspect_reader(dev, NEW_VERSION, NEW_BUILD)
         backup.check_device_binding(identity, manifest)
         async with await dev._services.house.create(
                 lockdown=dev._device, bundle_id=backup.BUNDLE, documents_only=False) as afc:
@@ -235,10 +238,14 @@ async def main(argv=None):
     cli.add_argument("--rehearsal", type=Path, required=True)
     cli.add_argument("--candidate", type=Path, required=True)
     cli.add_argument("--rollback", type=Path, required=True)
+    cli.add_argument("--candidate-sha256", required=True)
+    cli.add_argument("--rollback-sha256", required=True)
     cli.add_argument("--output", type=Path, required=True)
     cli.add_argument("--udid", required=True)
     args = cli.parse_args(argv)
     os.umask(0o077)
+    global CANDIDATE, ROLLBACK
+    CANDIDATE, ROLLBACK = args.candidate_sha256, args.rollback_sha256
     prepared = prepare(args.snapshot, args.rehearsal, args.candidate, args.rollback, args.output)
     async with backup.connect(args.udid) as dev:
         state = await perform(dev, prepared)

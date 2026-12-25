@@ -64,7 +64,7 @@ class UpdateTests(unittest.IsolatedAsyncioTestCase):
                                                             house=SimpleNamespace(create=house)))
         self.package = b"reviewed-package-bytes"
         self.rollback = b"prior-installed-package"
-        (self.output / "caption-reader.ipa").write_bytes(self.package)
+        (self.output / "candidate-reader.ipa").write_bytes(self.package)
         (self.output / "rollback-reader.ipa").write_bytes(self.rollback)
         self.prepared = dict(snapshot=self.snapshot, rehearsal=self.rehearsal, output=self.output,
                              manifest=self.manifest, manifest_digest=self.digest, package=self.package,
@@ -138,7 +138,9 @@ class UpdateTests(unittest.IsolatedAsyncioTestCase):
         path = self.root / "wrong.ipa"
         path.write_bytes(b"wrong-package")
         with self.assertRaises(update.UpdateError):
-            update._package(path, update.CANDIDATE)
+            update._package(path, "a" * 64, "0.40", "42")
+        with self.assertRaises(update.UpdateError):
+            update._package(path, None, "0.40", "42")
         self.assertNotIn("install", self.events)
 
     def test_damaged_rehearsed_raw_copy_forbids_update(self):

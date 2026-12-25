@@ -1,9 +1,54 @@
-# Minstrel Text 0.40 — implementation and acceptance checklist
+# Minstrel Text 0.40 · build 42
+
+Minstrel Text 0.40 targets the first-generation iPad mini on iOS 6.1.3. It improves reading and listening to books stored on the iPad.
+
+## What changed since 0.39.1
+
+- **Play works from a cover.** On a page without audio, Play starts the next narrated section.
+- **Narration continues.** Part titles and other sections without audio are passed over. After the last narrated section the reader shows the text that follows.
+- **One bad timing entry no longer blocks a book.** The passage loses its audio and the rest opens normally. Missing or undeclared audio files are still refused.
+- **The last open book returns after an update.**
+- **New icons** from [Tabler Icons](icons/README.md). Sleep is a moon that shows the time left. Follow is a target with a solid center while on.
+- **Read-along captions** no longer show a square where a book uses an invisible word joiner.
+- **Online reading** prepares nearby sections in the direction of reading, keeps its caches within fixed budgets and can remember a sign-in on this iPad.
+
+## Not in this release
+
+Further server synchronization was removed from the 0.40 scope on 25 December 2026. The manual **More → Storyteller sync** action from earlier versions is unchanged. The pending-position journal is included in the source and tested in Minstrel Checks, but the reader does not use it.
+
+No Storyteller server was running for the final candidate. Items below marked **Deferred** need a live server or a second client and have no 0.40 result: sign-in expiry and account switching, live timing for an online book, automatic or two-client synchronization, and failure tests for interrupted online transfers. Earlier online results on this page and in [0.39.1](MILESTONE-0.39.1.md) belong to the builds they name.
+
+VoiceOver, complex fixed-layout pages and the two-pane workspace still need hands-on checks. See the [implementation checklist](IMPLEMENTATION-PLAN.md).
+
+## Release acceptance
+
+Recorded on 25 December 2026 on the paired iPad mini (iPad2,6, iOS 6.1.3).
+
+| Package | SHA-256 |
+|---|---|
+| Reader | `f599792e52e92adcd24336f6e71365c58abcd17ccb6ba0b7612916513c8ef4d8` |
+| Minstrel Checks | `1645daa81750029398813f906bc502d1b509257a7499db2c12c50248e94501be` |
+
+- Host C and Python suites passed with warnings as errors. Both packages and every object matched across two separate builds, and both passed `verify-ios6-delivery.py`. Archive digests depend on the host zlib, so another system can produce different archives with the same contents.
+- 19 automatic suites and 11 process-restart suites passed on the first 0.40 Checks build. The final Checks build changes only a test expectation; `reader`, `playback`, `text` and `gaps` passed again on it. The server-dependent, background, iOS 8 and hands-on suites were not run.
+- Four complete read-along books were checked in Minstrel Checks. Every narrated passage matched the native text of its page, with no failed sections.
+
+| Book | Sections | Narrated passages |
+|---|---:|---:|
+| Moby Dick | 145 | 10,181 |
+| Dune | 141 | 18,571 |
+| Count Zero | 73 | 7,293 |
+| The Hobbit | 88 | 6,101 |
+
+This compares text and starts muted playback. It does not judge whether the recorded voice is in time with the text.
+
+The release reader itself had not been installed over the personal library when this record was written.
+
+# Development record
 
 **Target:** iPad2,6 / iOS 6.1.3 / ARMv7. Native Objective-C, UIKit, Core Text and DTCoreText.
 **Starting point:** 0.39.1 build 41, source revision `96066229f3976a63b9d6a7285ad5d6828d9193b1`.
-**Implementation state:** development candidates on local `ios8-modernization`; no matching remote branch is published. Candidate results below are not 0.40 release acceptance.
-**Rule:** implementation, host verification, isolated device verification, live service verification and physical observation are separate states. A source change is not a device pass.
+**Rule:** implementation, host verification, isolated device verification, live service verification and physical observation are separate states. A source change is not a device pass. Candidates recorded below advertised 0.39.1 build 41 until the final version change.
 
 ## Preflight
 
@@ -32,9 +77,9 @@
 - [x] Implement read-only secure-storage retry and safe same-account/missing-record decision checks; isolated reader and full host checks pass. The local signing correction subsequently restored persistent access.
 - [x] Verify app-only local signing on this already-jailbroken iOS 6.1.3 device. The matching application identifier and exact private Keychain group restored access without system changes.
 - [x] Prepare the isolated Apple signing helper and verify its offline profile authorization and unsigned-package gates.
-- [ ] Optional Apple-provisioned signing for other environments remains unverified. The current jailbroken device uses the verified app-only local signing option.
+- **Deferred.** Optional Apple-provisioned signing for other environments remains unverified. The current jailbroken device uses the verified app-only local signing option.
 - [x] Verify add/read/update/delete and readback after a fresh process on the isolated Checks bundle. The synthetic session survived distinct process IDs and was removed with confirmed cleanup.
-- [ ] Verify expiry, server-side token rejection, account switch, origin switch, interrupted approval and recovery.
+- **Deferred.** Verify expiry, server-side token rejection, account switch, origin switch, interrupted approval and recovery.
 - [x] Keep session-only login available and clearly explain when persistent sign-in is unavailable. Persistent storage now passes synthetic add/read/update/delete and fresh-process recovery on this jailbroken device; real-account approval remains pending.
 
 ### B. Instant remote reading
@@ -44,7 +89,7 @@
 - [x] Text coalescing retains the existing limits of 2 MiB compressed XHTML, six contiguous text runs and 24 MiB expanded text. Preview indexing additionally requires at most 12 MiB combined expanded structure and text; eligible previews retain the first section. Books outside these limits use foreground preparation without a guaranteed prepared catalog index.
 - [x] Adjacent chapters and narration remain deferred to direction-aware background preparation; artwork remains nonblocking.
 - [x] Preserve final-page pixel regression checks; opening and final pages were visually reviewed on isolated Checks.
-- [ ] Measure cold title open, prepared title open, memory and main-thread work for ordinary Moby Dick with a current authenticated session.
+- **Deferred.** Measure cold title open, prepared title open, memory and main-thread work for ordinary Moby Dick with a current authenticated session.
 
 ### C. Intelligent bounded caching
 
@@ -52,36 +97,36 @@
 - [x] Use the last chapter-navigation direction to prioritize adjacent text and narration preparation; forward and backward order have explicit boundary behavior.
 - [x] Add a memory-warning hook that invalidates queued speculative chapter/artwork/audio preparation while allowing an already active bounded fetch to finish.
 - [x] Add eviction targets, bounded per-member extraction, per-batch range scheduling and queued-warmup cancellation under iOS 6 constraints. Physical synthetic LRU, active-audio protection, 1/2/3-lane sampling and warmup cancellation checks passed.
-- [-] Audit edition/account/origin cache identity and structure/index reuse. The online reading key includes source identity, origin, account, book and edition validators; multi-style/render-profile invalidation and lifecycle stress remain pending.
+- **Deferred.** Audit edition/account/origin cache identity and structure/index reuse. The online reading key includes source identity, origin, account, book and edition validators; multi-style/render-profile invalidation and lifecycle stress remain pending.
 - [x] Add portable C ordering tests and an isolated-device fixture that cancels warmup during a fetch; `onlineMemoryPressureCancelsQueuedWarmup` passed.
-- [ ] Complete full 64 MiB / 64-file saturation, aggregate cross-queue concurrency, actual OS memory-warning, and extended background/foreground stress checks. Eviction targets permit temporary exceptions for protected/active resources.
+- **Deferred.** Complete full 64 MiB / 64-file saturation, aggregate cross-queue concurrency, actual OS memory-warning, and extended background/foreground stress checks. Eviction targets permit temporary exceptions for protected/active resources.
 
 ### D. Opt-in synchronization
 
 - [x] Audit the existing explicit Storyteller sync path and companion-store/journal semantics. Existing position API is single-sentence and timestamp-ordered, not compare-and-swap; the pull-required preference marker does not persist a full pending proposal.
 - [x] Define opt-in policy and ownership: one selected shared-sentence anchor for Storyteller, separate private WebDAV study/appearance snapshots; default disabled, no implicit pulls applied, no write on restoration or reflow. See STORYTELLER-INTEGRATION.md.
-- [-] Existing explicit sync keeps manual reading and listening anchors independent; automatic integration and two-client verification remain pending.
-- [-] Add portable pending-proposal recovery classification and 20 targeted cases. Durable SQLite journal storage with immutable operation IDs, dispatch marker and exact-record completion now passes host and isolated physical restart tests. Canonical digest adapter, production store integration, opt-in controls/scheduler and automatic WebDAV integration remain pending; existing manual WebDAV study merge has stable IDs and explicit tombstones.
-- [ ] Exercise writes only against generated isolated accounts and synthetic publications.
-- [ ] Verify two-client convergence and interruption after each local/remote commit.
-- [ ] Preserve all existing personal Storyteller positions; no live Moby Dick writes without fresh approval.
+- **Deferred.** Existing explicit sync keeps manual reading and listening anchors independent; automatic integration and two-client verification remain pending.
+- **Deferred.** Add portable pending-proposal recovery classification and 20 targeted cases. Durable SQLite journal storage with immutable operation IDs, dispatch marker and exact-record completion now passes host and isolated physical restart tests. Canonical digest adapter, production store integration, opt-in controls/scheduler and automatic WebDAV integration remain pending; existing manual WebDAV study merge has stable IDs and explicit tombstones.
+- **Deferred.** Exercise writes only against generated isolated accounts and synthetic publications.
+- **Deferred.** Verify two-client convergence and interruption after each local/remote commit.
+- **Deferred.** Preserve all existing personal Storyteller positions; no live Moby Dick writes without fresh approval.
 
 ### E. Transfers and recovery
 
-- [ ] Audit range scheduler, connection reuse, ETag/If-Range checks, retry and ordered writes.
+- **Deferred.** Audit range scheduler, connection reuse, ETag/If-Range checks, retry and ordered writes.
 - [x] Preserve adaptive one-to-three concurrency; the physical synthetic trial sampled all three lanes and selected two within the tuner policy.
 - [x] Exercise range scheduling, ordered writes and HTTP/1.1 connection reuse against the temporary synthetic endpoint (21 client requests, zero retries).
-- [ ] Extend failure-injection tests for stale editions, disk-full recovery and interrupted range resume.
+- **Deferred.** Extend failure-injection tests for stale editions, disk-full recovery and interrupted range resume.
 - [x] Measure verified bytes written to the physical iPad, not merely server bytes sent: 84,094,247 bytes were written, fsynced, re-read and SHA-256 verified.
 - [x] Keep completed-file verification separate from transfer progress; the complete 84,094,247-byte file was fsynced and re-read for SHA-256 after transfer.
 
 ### F. Reader ergonomics
 
 - [x] Diagnose the read-along square as U+2060 WORD JOINER and apply an iOS 6 presentation-only compatibility mapping. Native four-font geometry, logical source/offset preservation, other Unicode and appearance-change selection checks passed in the isolated retry candidate.
-- [ ] Review open/read/download/offline/retry transitions for unnecessary dialogs and duplicate work.
-- [ ] Ensure progress, pause/resume and recovery actions are explicit and edition-aware.
-- [ ] Keep offline download optional and avoid blocking first-page display on full-book transfer.
-- [ ] Preserve local library identity, reading positions, notes, bookmarks, preferences and Storyteller associations.
+- **Deferred.** Review open/read/download/offline/retry transitions for unnecessary dialogs and duplicate work.
+- **Deferred.** Ensure progress, pause/resume and recovery actions are explicit and edition-aware.
+- **Deferred.** Keep offline download optional and avoid blocking first-page display on full-book transfer.
+- [x] Preserve local library identity, reading positions, notes, bookmarks and preferences. Verified by complete before-and-after comparison on every in-place update.
 
 ## Verification and release
 
@@ -98,7 +143,7 @@
 - [x] Rehearse restoration on independent host copies: two SQLite databases, 346 rows on the first update, 367 on cache r2 and 372 on cache r3, two reopens each, all six files and publication digest verified.
 - [x] Install cache-budget candidates into isolated Checks and verify physical-device launch. The separate local-Keychain and bounded-cache reader candidates were upgraded in place after their own backup/rehearsal gates. Earlier candidates supplied first- and final-page screenshots and sufficient final-page ink checks; no new screenshot is claimed for the cache-budget candidate.
 - [x] Repeat synthetic physical-device acceptance on the caption retry candidate: native worker first-section render 3.305 seconds cold and 0.117 seconds prepared; transfer rate 35.17 Mbps, one selected lane, 21 requests and zero retries. Independent disk verification took 3.183 seconds afterward. Visible UIKit presentation latency remains unmeasured.
-- [ ] Measure ordinary Moby Dick cold/prepared open, adjacent navigation and memory; a current authenticated session is required.
+- **Deferred.** Measure ordinary Moby Dick cold/prepared open, adjacent navigation and memory; a current authenticated session is required.
 - [x] Update user guide, transfer guide, verification, source-package instructions, remote validation and implementation-plan cross-reference.
 - [x] The previous caption source archive was exported from a clean committed tree and verified.
 - [x] Export the verified cache-budget r3 source from a clean committed tree; 422 payload files plus two metadata files, ZIP CRC, commit marker and every payload SHA-256 verified. Subsequent sync-policy development is not included in this deployed-candidate archive.

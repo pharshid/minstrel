@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check both Minstrel 0.39.1 iPad archives before deployment."""
+"""Check both Minstrel 0.40 iPad archives before deployment."""
 import argparse
 import hashlib
 import json
@@ -14,7 +14,7 @@ def require(condition, reason):
         raise ValueError(reason)
 
 
-def check(path, validation):
+def check(path, validation, version="0.40", build="42"):
     prefix = "Payload/NativeText.app/"
     bundle = "local.dev.minstreltext" + (".validation" if validation else "")
     with zipfile.ZipFile(path) as ipa:
@@ -26,7 +26,7 @@ def check(path, validation):
             return ipa.read(prefix + name)
         info = plistlib.loads(member("Info.plist"))
         properties = dict(CFBundleIdentifier=bundle, CFBundleExecutable="NativeText",
-                          CFBundleVersion="41", CFBundleShortVersionString="0.39.1",
+                          CFBundleVersion=build, CFBundleShortVersionString=version,
                           MinimumOSVersion="6.1", UIDeviceFamily=[2], UIFileSharingEnabled=True)
         for key, expected in properties.items():
             require(info.get(key) == expected, "Unexpected " + key)
@@ -55,7 +55,7 @@ def check(path, validation):
         keys = sum(line.startswith(b"msgid ") for line in template.splitlines()) - 1
         require(keys > 700, "Unexpected localization template")
         epub = [p for p in names if p.endswith(".epub")]
-        require(len(epub) == (8 if validation else 0), "Unexpected number of embedded test books")
+        require(len(epub) == (9 if validation else 0), "Unexpected number of embedded test books")
         require(("CFBundleURLTypes" in info) == validation and
                 (prefix + "MinstrelSuites.json" in names) == validation and
                 (b"RBValidationMailbox" in binary) == validation,

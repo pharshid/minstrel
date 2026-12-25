@@ -3248,6 +3248,11 @@ static NSString *RBBookmarkExcerpt(NSString *text, NSUInteger anchor) {
         double time=self.playback.time;
         BOOL moved=time>self.beforeTime+2.5;
         BOOL changed=self.beforeID.length&&self.currentID.length&&![self.beforeID isEqual:self.currentID];
+        // A long opening passage must still be highlighted at this point.
+        for(NSDictionary *cue in self.listeningCues)if([cue[@"fragment"] isEqual:self.beforeID]){
+            if([cue[@"audio"] isEqual:self.playback.resource]&&[cue[@"end"] doubleValue]>time+.25)changed=[self.beforeID isEqual:self.currentID];
+            break;
+        }
         BOOL visible=self.beforeRects>0&&self.geometryCount>0;
         BOOL ok=moved&&changed&&visible;
         [self.testReport addEntriesFromDictionary:@{@"ok":@(ok),@"audioAdvanced":@(moved),@"cueChanged":@(changed),@"nativeGlyphHighlight":@(visible),@"beforeSeconds":@(self.beforeTime),@"afterSeconds":@(time),@"beforeFragment":self.beforeID?:@"",@"afterFragment":self.currentID?:@"",@"beforeHighlightRects":@(self.beforeRects),@"afterHighlightRects":@(self.geometryCount),@"muted":@YES,@"memory":RBMemory()}];

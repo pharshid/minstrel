@@ -291,14 +291,14 @@ class TransportTests(unittest.IsolatedAsyncioTestCase):
                 usb._verify_ipa(data, digest, "11.0")
             self.assertFalse(self.device.installations)
             self.assertEqual((await link.install(path, digest))["command"], "Install")
-            upgrades = [("0.37", "37"), ("0.37.1", "38"), ("0.38", "39"), ("0.39", "40"), ("0.39.1", "41")]
+            upgrades = [("0.37", "37"), ("0.37.1", "38"), ("0.38", "39"), ("0.39", "40"), ("0.39.1", "41"), ("0.40", "42")]
             for version, build in upgrades:
                 self.device.apps = {usb.BUNDLE: {"CFBundleShortVersionString": version, "CFBundleVersion": build}}
                 result = await link.install(path, digest, self.temp)
                 self.assertEqual(result["command"], "Upgrade")
                 self.assertTrue(result["backup"])
-                self.assertEqual((result["after"]["version"], result["after"]["build"]), ("0.39.1", "41"))
-            for version, build in [("0.38", "40"), ("0.39", "39"), ("0.39", "500"), ("0.39", "41"), ("0.39.1", "40")]:
+                self.assertEqual((result["after"]["version"], result["after"]["build"]), ("0.40", "42"))
+            for version, build in [("0.38", "40"), ("0.39", "39"), ("0.39", "500"), ("0.39", "41"), ("0.39.1", "40"), ("0.40", "41"), ("0.39.1", "42")]:
                 self.device.apps = {usb.BUNDLE: {"CFBundleShortVersionString": version, "CFBundleVersion": build}}
                 with self.assertRaises(ValueError):
                     await link.install(path, digest)

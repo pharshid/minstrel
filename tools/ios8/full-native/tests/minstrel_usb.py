@@ -18,8 +18,8 @@ import uuid
 from zipfile import ZipFile
 
 BUNDLE = "local.dev.minstreltext.validation"
-VERSION = "0.39.1"
-BUILD = "41"
+VERSION = "0.40"
+BUILD = "42"
 CHUNK = 8192
 DOCS = "/Documents"
 REQUEST = "minstrel-request.json"
@@ -255,7 +255,7 @@ class USB:
         _verify_ipa(data, expected_sha256, self.os)
         before = await self.info()
         previous = (before["version"], before["build"])
-        _check(previous in ((None, None), ("0.37", "37"), ("0.37.1", "38"), ("0.38", "39"), ("0.39", "40"), (VERSION, BUILD)),
+        _check(previous in ((None, None), ("0.37", "37"), ("0.37.1", "38"), ("0.38", "39"), ("0.39", "40"), ("0.39.1", "41"), (VERSION, BUILD)),
                "Refusing to replace an unexpected validation build")
         command = "Upgrade" if before["version"] else "Install"
         saved = await self.backup(backup_dir) if backup_dir and before["version"] else None

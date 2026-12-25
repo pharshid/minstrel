@@ -60,12 +60,9 @@ does not claim to prove a complete device restore.
 ## Install the reviewed package in place
 
 `tests/reader_update.py` requires the completed snapshot, its linked successful
-restore report, a new private output directory, and both reviewed IPAs:
-
-| Role | SHA-256 |
-|---|---|
-| Caption/preview candidate | `29853234659dcf890e509934eab5b4a6d827c20180de2fb1c27d1ba2ddea5e0f` |
-| Previously installed release for rollback | `c538ebdcc27ff9d7faee8f3921b6e10edba08b71d5389a59934cef3adc1a1a27` |
+restore report, a new private output directory, and both reviewed IPAs. Give the
+reviewed digests with `--candidate-sha256` and `--rollback-sha256`. The candidate
+must be 0.40 build 42 and the installed reader and rollback 0.39.1 build 41.
 
 Both archives pass the ordinary iOS 6 delivery verifier. The updater retains
 verified copies of both packages and sends the exact verified candidate bytes.

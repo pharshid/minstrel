@@ -1,4 +1,4 @@
-"""USB launch helpers for Minstrel Checks 0.39.1.
+"""USB launch helpers for Minstrel Checks 0.40.
 
 The caller verifies the installed build and waits for a fresh report. Keep the
 idevicedebug child alive while waiting. The Python launchers exit after the

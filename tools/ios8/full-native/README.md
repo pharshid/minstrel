@@ -1,6 +1,6 @@
 # Minstrel Text for iPad on iOS 6.1.3
 
-**[Minstrel Text 0.39.1, build 41](MILESTONE-0.39.1.md)** targets iPad mini 1 on iOS 6.1.3. Tap a Storyteller title to read online, browse nearby sections while content loads and choose Download for a full offline copy. The [native reader](USER-GUIDE.md) adds study tools, illustrated book details, saved CSS, imported fonts, personal backups, downloads, streaming and a two-pane reading workspace. The [implementation checklist](IMPLEMENTATION-PLAN.md) tracks support and remaining limits for the original requests. See [building the iOS 6 reader](SOURCE-PACKAGE.md) and [validating the isolated Checks app over USB](REMOTE-VALIDATION.md). Use `--ios8` for the older secondary build configuration.
+**[Minstrel Text 0.40, build 42](MILESTONE-0.40.md)** targets iPad mini 1 on iOS 6.1.3. Tap a Storyteller title to read online, browse nearby sections while content loads and choose Download for a full offline copy. The [native reader](USER-GUIDE.md) adds study tools, illustrated book details, saved CSS, imported fonts, personal backups, downloads, streaming and a two-pane reading workspace. The [implementation checklist](IMPLEMENTATION-PLAN.md) tracks support and remaining limits for the original requests. See [building the iOS 6 reader](SOURCE-PACKAGE.md) and [validating the isolated Checks app over USB](REMOTE-VALIDATION.md). Use `--ios8` for the older secondary build configuration.
 
 [0.39 online reading and iPad measurements](MILESTONE-0.39.md) · [0.38 validation record](MILESTONE-0.38.md)
 
