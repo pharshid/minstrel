@@ -128,6 +128,20 @@ static NSString *RBReadingLink(NSString *local){
     for(NSDictionary *entry in [self books])if([entry[@"path"] isEqual:path])return YES;
     return NO;
 }
++ (NSString *)currentPathForSavedPath:(NSString *)path {
+    if(![path isKindOfClass:[NSString class]]||!path.length)return nil;
+    if([self containsPath:path])return path;
+    NSString *documents=[NSSearchPathForDirectoriesInDomains(NSDocumentDirectory,NSUserDomainMask,YES) firstObject];
+    NSString *home=documents.stringByDeletingLastPathComponent,*folder=path.stringByDeletingLastPathComponent;
+    NSString *container=folder.stringByDeletingLastPathComponent;
+    // Accept only the Documents folder of a sibling container, whose name is a
+    // UUID. A book deleted from this container must not resolve to another.
+    if(![folder.lastPathComponent isEqual:documents.lastPathComponent]||[container isEqual:home]||
+       ![container.stringByDeletingLastPathComponent isEqual:home.stringByDeletingLastPathComponent]||
+       ![[NSUUID alloc] initWithUUIDString:container.lastPathComponent])return nil;
+    NSString *moved=[documents stringByAppendingPathComponent:path.lastPathComponent];
+    return [self containsPath:moved]?moved:nil;
+}
 @end
 
 static CGFloat RBMenuTextHeight(NSString *text,UIFont *font,CGFloat width) {

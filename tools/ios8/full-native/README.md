@@ -641,7 +641,8 @@ supplements and untimed linear sections, such as part titles, and continues
 with the next narrated section. After the last narrated section it stops and
 displays the following text without autoplay. On a page before any listening
 place exists, Play starts the next narrated section. A timing entry with
-malformed, empty or out-of-range clip times loses only its own audio. Fixed-layout and encrypted/obfuscated resources remain
+malformed, empty or out-of-range clip times loses only its own audio. The last open book is restored after an app
+update moves the Documents folder to a new container. Fixed-layout and encrypted/obfuscated resources remain
 unsupported. Supported EPUB 2 external doctype declarations are
 recognized without loading their DTDs, and are removed from the XML
 before rendering. Arbitrary external entities are not supported.

@@ -644,7 +644,7 @@ static double RBListeningUptime(void){return [NSProcessInfo processInfo].systemU
     if(self.readerUITesting||self.appearanceTesting)path=RBReportPath(@"Minstrel-reader-fixture.epub");
     else if(self.backgroundFallbackTesting)path=RBReportPath(@"Minstrel-background-fallback-fixture.epub");
     else {
-        if(![self isTestLaunch])path=[[NSUserDefaults standardUserDefaults] stringForKey:@"RBLastPublicationPath"];
+        if(![self isTestLaunch])path=[RBLocalLibrary currentPathForSavedPath:[[NSUserDefaults standardUserDefaults] stringForKey:@"RBLastPublicationPath"]];
         if(![RBLocalLibrary containsPath:path])path=[RBLocalLibrary legacyBookPath];
         if(![RBLocalLibrary containsPath:path])path=[[RBLocalLibrary books] firstObject][@"path"];
     }

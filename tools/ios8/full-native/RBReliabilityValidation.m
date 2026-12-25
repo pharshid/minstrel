@@ -86,6 +86,29 @@ static void CheckDisposableCache(RBTextAudit *book,NSMutableDictionary *checks) 
         [[warm renderChapter:chapter error:nil][@"text"] length]>0);
 }
 
+// A saved book path must survive the container change made by an app update.
+static void CheckSavedPaths(NSString *source,NSMutableDictionary *checks) {
+    NSFileManager *fm=[NSFileManager defaultManager];
+    NSString *documents=[NSSearchPathForDirectoriesInDomains(NSDocumentDirectory,NSUserDomainMask,YES) firstObject];
+    NSString *apps=documents.stringByDeletingLastPathComponent.stringByDeletingLastPathComponent,*uuid=[NSUUID UUID].UUIDString;
+    // Checks lists only Minstrel- fixtures; the space covers ordinary titles.
+    NSString *name=[NSString stringWithFormat:@"Minstrel-moved book %@.epub",uuid];
+    NSString *current=[documents stringByAppendingPathComponent:name];
+    NSString *(^at)(NSString *,NSString *)=^(NSString *container,NSString *folder){
+        return [[[apps stringByAppendingPathComponent:container] stringByAppendingPathComponent:folder] stringByAppendingPathComponent:name];
+    };
+    NSString *old=at(uuid,@"Documents");
+    checks[@"savedPathFixture"]=@([fm copyItemAtPath:source toPath:current error:nil]);
+    checks[@"savedPathUnchanged"]=@([[RBLocalLibrary currentPathForSavedPath:current] isEqual:current]);
+    checks[@"savedPathFollowsMovedContainer"]=@([[RBLocalLibrary currentPathForSavedPath:old] isEqual:current]);
+    checks[@"savedPathRejectsOtherFolders"]=@(![RBLocalLibrary currentPathForSavedPath:at(uuid,@"tmp")]&&
+        ![RBLocalLibrary currentPathForSavedPath:at(@"Shared",@"Documents")]&&
+        ![RBLocalLibrary currentPathForSavedPath:[@"/var/mobile/Media/Downloads" stringByAppendingPathComponent:name]]&&
+        ![RBLocalLibrary currentPathForSavedPath:nil]&&![RBLocalLibrary currentPathForSavedPath:@""]);
+    [fm removeItemAtPath:current error:nil];
+    checks[@"savedPathMissingBook"]=@(![RBLocalLibrary currentPathForSavedPath:old]&&![RBLocalLibrary currentPathForSavedPath:current]);
+}
+
 NSDictionary *RBRunReliabilityValidation(void) {
     NSBundle *bundle=[NSBundle mainBundle];
     if(![bundle.bundleIdentifier isEqual:@"local.dev.minstreltext.validation"])return @{@"ok":@NO};
@@ -166,6 +189,7 @@ NSDictionary *RBRunReliabilityValidation(void) {
             if([name isEqual:@"single"])CheckDisposableCache(book,checks);
         }else if(multiple)checks[@"firstPackageOnly"]=@([book.bookTitle isEqual:@"R1 multiple"]);
     }
+    CheckSavedPaths([folder stringByAppendingPathComponent:@"Minstrel-R1-single.epub"],checks);
     catalog=nil;
     checks[@"cleanup"]=@(made&&[fm removeItemAtPath:scratch error:nil]);
     NSUInteger passed=0;

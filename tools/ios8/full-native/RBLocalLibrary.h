@@ -7,6 +7,9 @@
 + (NSArray *)books;
 + (NSString *)legacyBookPath;
 + (BOOL)containsPath:(NSString *)path;
+// Resolve a saved path. An app update moves Documents to a new container, so
+// an old container path is matched by file name. Nil when no book remains.
++ (NSString *)currentPathForSavedPath:(NSString *)path;
 + (NSString *)readingKeyForPath:(NSString *)path identity:(NSString *)identity;
 // A file identity can be associated with an older, fully verified download
 // without changing that file's local reading or study key.
